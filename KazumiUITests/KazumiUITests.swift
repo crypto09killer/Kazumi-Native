@@ -617,6 +617,70 @@ final class KazumiUITests: XCTestCase {
         try XCTSkipUnless(info?.0 == Data("kazumi-local-v1".utf8), "先运行 Scripts/OfflineFixture.py 以启用离线下载测试。")
     }
 
+    // This fixture is a full-colour sunset. A moving time label is not
+    // evidence that the replacement AVPlayerLayer actually displays video.
+    private func checkSunsetFrame(_ name: String) throws {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let image = try XCTUnwrap(shot.image.cgImage)
+        let size = 40
+        let bitmap = try XCTUnwrap(
+            CGContext(
+                data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
+        let pixels = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
+        var colourful = 0
+        for y in 17...22 {
+            for x in 4...35 {
+                let offset = (y * size + x) * 4
+                let red = Int(pixels[offset]), blue = Int(pixels[offset + 2])
+                if max(red, blue) > 70 && abs(red - blue) > 24 { colourful += 1 }
+            }
+        }
+        withExtendedLifetime(bitmap) {}
+        print(name, "有效画面取样", colourful, "/ 192")
+        XCTAssertGreaterThan(colourful, 48, "播放进度已推进，但未显示样片画面")
+    }
+
+    func testAutomaticRecoveryDisplaysNewRoadAndResumesVideo() async throws {
+        try await requireFixture()
+        let app = launch([
+            "-fixtureSources", "-fixtureAdaptivePlayback", "-fixtureHomeRotation", "-TestRunId", UUID().uuidString,
+        ])
+        defer { app.terminate() }
+        let play = app.buttons["playPause"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 20))
+        XCTAssertTrue(play.waitForNonExistence(timeout: 12))
+        try checkSunsetFrame("AutomaticSourceInitial")
+        XCTAssertTrue(play.waitForExistence(timeout: 25))
+        let clock = app.staticTexts["elapsedTime"].firstMatch
+        XCTAssertTrue(clock.waitForExistence(timeout: 3))
+        let position = try app.elapsedPlaybackSeconds()
+        XCTAssertGreaterThanOrEqual(position, 7)
+        XCTAssertLessThan(position, 15)
+        XCTAssertTrue(app.staticTexts["playingChapter"].firstMatch.label.contains("第 2 集"))
+        XCTAssertEqual(play.label, "暂停")
+        try await Task.sleep(for: .milliseconds(1150))
+        // Pause via the video surface so the controls stay visible during inspection.
+        app.pauseAutoplayingVideo()
+        let advanced = try app.elapsedPlaybackSeconds()
+        XCTAssertGreaterThan(advanced, position)
+        try checkSunsetFrame("AutomaticSourceFrame")
+        tap(app.buttons["playerOptions"].firstMatch, "切换后的来源")
+        let source = app.descendants(matching: .any)["currentSource"].firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 6))
+        XCTAssertTrue((source.label + (source.value as? String ?? "")).contains("线路 2"))
+        let rate = app.staticTexts["sourcePerformance"].firstMatch
+        XCTAssertTrue(rate.waitForExistence(timeout: 5))
+        XCTAssertTrue(rate.label.contains("Mbps"))
+        capture("AutomaticSourceRecovery")
+    }
+
     func testStalledPlaybackAutomaticallyReturnsToVideo() async throws {
         try await requireFixture()
         let app = launch(["-fixtureSources", "-fixtureStalledHLS", "-TestRunId", UUID().uuidString])
@@ -642,7 +706,7 @@ final class KazumiUITests: XCTestCase {
         play.tap()
         let value = clock.value as? String
         XCTAssertGreaterThan(Int(value?.split(separator: ":").last ?? "") ?? 0, 9)
-        capture("PlaybackStallRecovered")
+        try checkSunsetFrame("PlaybackStallRecovered")
         tap(app.buttons["closePlayer"].firstMatch, "关闭")
     }
 

@@ -37,7 +37,8 @@ struct PlayerView: View {
             ZStack {
                 Color.black.ignoresSafeArea()
                 VideoSurface(
-                    player: session.engine.player, fill: session.fill, picture: session.picture, rotation: rotation,
+                    player: session.engine.player, video: session.engine.surface, fill: session.fill,
+                    picture: session.picture, rotation: rotation,
                     handleKey: acceptKeys ? playbackKey : nil
                 )
                 .ignoresSafeArea()
@@ -52,7 +53,7 @@ struct PlayerView: View {
                         PlayerOverlay(session: session)
                         PlaybackGestures(session: session, skip: skip)
                     }
-                    if !recovery && (session.engine.buffering || session.resolving) {
+                    if !recovery && (session.engine.buffering || session.resolving || session.recoveringSource) {
                         ProgressView(session.loadingText)
                             .tint(.white).padding(22)
                             .background(.black.opacity(0.53), in: .rect(cornerRadius: 22))

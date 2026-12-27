@@ -1,5 +1,13 @@
 # 开发变更
 
+## 0.2.2 · 实测选源与卡顿续播
+
+2026-12-27 · 构建号 4 · iOS / iPadOS 27+ · [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa.sha256)
+
+- 自动匹配确认同一集后，按实际解码首帧耗时、下载带宽和播放倍速选择线路。播放选项可查看试播结果。
+- 持续或反复缓冲时，在原位置试播备用源。出画并确认缓存充足后再切换。原视频恢复、暂停、拖动或改选时取消换源。
+- 自动试播会增加流量。关闭“播放时自动匹配视频源”可停止试播，保留已有绑定。
+
 ## 0.2.1 · 剧照、选源与续播
 
 2026-12-27 · 构建号 3 · iOS / iPadOS 27+

@@ -2,7 +2,7 @@
 
 [项目首页](README.md) · [用户安装说明](使用说明.md#安装到设备) · [开发交接](HANDOFF.md) · [测试报告](TEST_REPORT.md)
 
-以下内容供修改源码和运行测试的开发者使用。安装已构建的版本可直接[下载 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.1/Kazumi-0.2.1-Unsigned.ipa)，重签后侧载。
+以下内容供修改源码和运行测试的开发者使用。安装已构建的版本可直接[下载 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa)，重签后侧载。
 
 ## 从源码构建
 
@@ -35,6 +35,8 @@ xcrun swift Scripts/SegmentFixture.swift Kazumi/Resources/Dusk.mp4 .builds/hls
 xcrun swift Scripts/AlternateTracks.swift .builds/hls
 python3 Scripts/OfflineFixture.py 5400
 ```
+
+复测自动选源时，保持上述回环服务运行。用 Xcode 在项目专用模拟器上运行 `KazumiTests/MediaSelectionTests` 和 `KazumiUITests/KazumiUITests/testAutomaticRecoveryDisplaysNewRoadAndResumesVideo`。前者覆盖限速、续播、卡顿和取消，后者核对实际播放器显示的线路与下载带宽，并在切换前后分别检查样片画面，防止时间码前进时出现黑屏。样片和限速响应均由本机提供，带宽数值不代表公网表现。断流用例依赖同一个回环服务，请关闭并行测试。
 
 测试端口为 18374、18376 和 18377。Syncplay 用例利用系统 openssl 在本机生成临时证书。服务 90 分钟后关闭，可用 Control-C 提前结束。缺少必要服务时部分用例会跳过。公开目录的界面测试需要网络。
 

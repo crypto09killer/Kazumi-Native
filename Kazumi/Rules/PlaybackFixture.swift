@@ -48,6 +48,24 @@ struct PlaybackFixture: RuleTransport {
         guard active else { return }
         do {
             let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("-fixtureAdaptivePlayback") {
+                try app.ruleStore.install([makeRule()])
+                var firstProbe = true
+                app.resolveTrack = { track in
+                    let backup = track.url.path.hasPrefix("/b/")
+                    if backup && firstProbe {
+                        firstProbe = false
+                        throw MediaError.status(503)
+                    }
+                    let path = backup ? "Dusk.mp4" : "Wait.m3u8"
+                    guard let url = URL(string: "http://127.0.0.1:18374/" + path) else {
+                        throw MediaError.badAddress
+                    }
+                    return url
+                }
+                app.play(Show(id: 63_124, title: title, episodeCount: 2), episode: 2)
+                return
+            }
             if arguments.contains("-fixtureEpisodeList") {
                 guard let url = Bundle.main.url(forResource: "Dusk", withExtension: "mp4") else {
                     throw MediaError.badAddress
@@ -129,12 +147,12 @@ struct PlaybackFixture: RuleTransport {
         guard request.httpMethod == "GET", let url = request.url, url.host() == Self.host else {
             throw MediaError.badAddress
         }
-        if rule.name == Self.unavailable {
-            if Self.home, ProcessInfo.processInfo.arguments.contains("-fixtureSlowLookup") {
-                try await Task.sleep(for: .seconds(20))
-            }
-            throw MediaError.status(503)
+        // Keep every lookup pending for the explicit cancel/manual UI scenario.
+        // The second rule otherwise finishes just as the cancel control appears.
+        if Self.home, ProcessInfo.processInfo.arguments.contains("-fixtureSlowLookup") {
+            try await Task.sleep(for: .seconds(20))
         }
+        if rule.name == Self.unavailable { throw MediaError.status(503) }
         guard rule.name == Self.provider else { throw MediaError.unexpectedData }
         switch url.path {
         case "/search":

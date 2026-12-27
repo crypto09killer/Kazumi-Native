@@ -21,12 +21,18 @@ Dusk.m3u8
 files = {"/" + path.name: path.read_bytes() for path in root.iterdir()
          if path.is_file() and path.suffix in {".m3u8", ".mp4", ".m4s", ".vtt"} and not path.is_symlink()}
 files.update({"/Master.m3u8": master, "/Dusk.mp4": movie.read_bytes(),
-              "/Slow.mp4": movie.read_bytes(), "/ready": b"kazumi-local-v1"})
+              "/Slow.mp4": movie.read_bytes(), "/Paced.mp4": movie.read_bytes(), "/ready": b"kazumi-local-v1"})
 assert "/Dusk.m3u8" in files and "/init.mp4" in files
 # Play the opening eight seconds normally, then hold the third media segment.
 # Only this playlist sees the delay, including when download tests run next.
 files["/Wait.m3u8"] = files["/Dusk.m3u8"].replace(b"\n2.m4s", b"\nwaiting.m4s", 1)
 files["/waiting.m4s"] = files["/2.m4s"]
+# A separate interrupted playlist lets a test resume the original video
+# while its backup resolver is pending, without racing a fixed timer.
+release = threading.Event()
+files["/Resume.m3u8"] = files["/Dusk.m3u8"].replace(b"\n2.m4s", b"\nheld.m4s", 1)
+files["/held.m4s"] = files["/2.m4s"]
+files["/release"] = b"resume"
 receiver = RendererFixture.Renderer()
 files[RendererFixture.location] = RendererFixture.description
 
@@ -56,6 +62,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in files:
             self.send_error(404)
             return
+        if self.path == "/release":
+            release.set()
+        if self.path == "/Resume.m3u8":
+            release.clear()
         data = files[self.path]
         size = len(data)
         kind = "application/vnd.apple.mpegurl" if self.path.endswith(".m3u8") else "video/mp4"
@@ -84,13 +94,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if not head:
             try:
-                if self.path == "/waiting.m4s":
+                if self.path == "/held.m4s":
+                    for i in range(0, min(3072, len(data)), 128):
+                        self.wfile.write(data[i:i+128])
+                        self.wfile.flush()
+                        if release.wait(1):
+                            break
+                    self.wfile.write(data[i+128:])
+                elif self.path == "/waiting.m4s":
                     lead = min(len(data), 1024)
                     for i in range(0, lead, 128):
                         self.wfile.write(data[i:min(i+128, lead)])
                         self.wfile.flush()
                         time.sleep(3)
                     self.wfile.write(data[lead:])
+                elif self.path == "/Paced.mp4":
+                    # Approx. 2 Mbit/s, including range reads. TTFB alone
+                    # can't distinguish this endpoint from the unpaced MP4.
+                    chunk = 8192
+                    for i in range(0, len(data), chunk):
+                        self.wfile.write(data[i:i+chunk])
+                        self.wfile.flush()
+                        time.sleep(chunk / 250000)
                 elif self.path == "/Slow.mp4":
                     chunk = max(256, len(data) // 64)
                     for i in range(0, len(data), chunk):

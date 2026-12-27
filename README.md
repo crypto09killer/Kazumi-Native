@@ -13,10 +13,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.1/Kazumi-0.2.1-Unsigned.ipa"><img src="Documentation/Brand/Download.svg" width="207" alt="下载未签名 IPA"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/Download.svg" width="207" alt="下载未签名 IPA"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.1">v0.2.1</a> · 28.95 MiB · iOS / iPadOS 27+ · <a href="使用说明.md#安装到设备">重签与侧载</a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2">v0.2.2</a> · 29.02 MiB · iOS / iPadOS 27+ · <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa.sha256">SHA-256</a> · <a href="使用说明.md#安装到设备">重签与侧载</a>
 </p>
 
 <p align="center">
@@ -35,11 +35,11 @@
 
 ## 安装到设备
 
-1. [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.1/Kazumi-0.2.1-Unsigned.ipa)。iPhone 和 iPad 共用一个文件，图标已经包含在内。
+1. [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa)。iPhone 和 iPad 共用一个文件，图标已经包含在内。
 2. 将 IPA 导入你信任的侧载工具，用自己的有效签名重签并安装。详细步骤见[安装说明](使用说明.md#安装到设备)。
 3. 打开 Kazumi，点 **＋ → 从“文件”选取** 播放自己的视频。手边没有视频时，选 **播放测试片** 即可试播。
 
-若直链打不开，到[版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.1)展开 **Assets**，选 `Kazumi-0.2.1-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
+若直链打不开，到[版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)展开 **Assets**，选 `Kazumi-0.2.2-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
 
 ## 从找番到续播
 
@@ -47,7 +47,7 @@
 
 **换一批推荐。** 顶部精选每 8 秒翻页，可以暂停。点交叉箭头同时更换精选与公开列表的预览，继续观看和收藏保持原顺序。[首页轮换规则](使用说明.md#首页轮换)
 
-**点播放就能接着看。** 优先沿用已有绑定。没有可用绑定时，先试上次成功的来源，再按启用顺序尝试。自动匹配会向尝试的网站发送公开番名，可在 **设置 → 视频源规则** 关闭。[选源与隐私](Documentation/Privacy.md)
+**点播放就能接着看。** 0.2.2 按视频首帧耗时和实测带宽自动选源，持续卡顿时尝试从当前进度换线。试播会增加流量，可在 **设置 → 视频源规则** 关闭自动匹配。[选源与隐私](Documentation/Privacy.md)
 
 **一次导入整季。** 选 **＋ → 导入文件夹**，核对集号后点 **导入并播放**。同名字幕可随集切换。遇到缺集时，自动连播会停下。[导入与字幕配对](使用说明.md#从文件导入)
 

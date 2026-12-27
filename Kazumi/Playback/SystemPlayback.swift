@@ -193,14 +193,31 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
 
 struct VideoSurface: UIViewRepresentable {
     let player: AVPlayer
+    let video: AVPlayerLayer
     let fill: Bool
     let picture: PictureInPicture
     let rotation: PlaybackRotation
     let handleKey: (@MainActor (String) -> Void)?
 
     final class LayerView: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        var video: AVPlayerLayer { layer as! AVPlayerLayer }
+        private(set) var video: AVPlayerLayer?
+
+        func install(_ next: AVPlayerLayer) {
+            guard video !== next else { return }
+            video?.removeFromSuperlayer()
+            video = next
+            layer.addSublayer(next)
+            setNeedsLayout()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            video?.frame = bounds
+            CATransaction.commit()
+        }
+
         weak var rotation: PlaybackRotation?
         private var responderUpdatePending = false
         var handleKey: (@MainActor (String) -> Void)? {
@@ -253,20 +270,21 @@ struct VideoSurface: UIViewRepresentable {
         let view = LayerView()
         view.rotation = rotation
         view.backgroundColor = .black
-        view.video.player = player
-        view.video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
-        view.handleKey = handleKey
-        picture.bind(to: view.video)
+        updateUIView(view, context: context)
         return view
     }
     func updateUIView(_ view: LayerView, context: Context) {
-        if view.video.player !== player { view.video.player = player }
-        view.video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+        if video.player !== player { video.player = player }
+        if view.video !== video {
+            view.install(video)
+            picture.bind(to: video)
+        }
+        video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
         view.handleKey = handleKey
     }
     static func dismantleUIView(_ uiView: LayerView, coordinator: ()) {
         uiView.handleKey = nil
-        uiView.video.player = nil
+        if uiView.video?.superlayer === uiView.layer { uiView.video?.removeFromSuperlayer() }
     }
 }
 

@@ -282,12 +282,13 @@ final class AutomaticPlaybackTests: XCTestCase {
         try await wait { !other.resolving }
         XCTAssertEqual(other.playback?.binding?.ruleID, "可用")
         let events = await probe.requests
-        XCTAssertEqual(
-            events,
-            [
-                "坏地址/search", "坏地址/show", "坏视频/search", "坏视频/show",
-                "可用/search", "可用/show", "可用/search", "可用/show",
-            ])
+        // Different providers may finish in either order. Within each
+        // provider the chapter request must follow a verified search hit.
+        XCTAssertEqual(events.count, 8)
+        XCTAssertEqual(Array(events.prefix(2)), ["坏地址/search", "坏地址/show"])
+        XCTAssertEqual(events.filter { $0.hasPrefix("坏视频/") }, ["坏视频/search", "坏视频/show"])
+        XCTAssertEqual(events.filter { $0.hasPrefix("可用/") }, ["可用/search", "可用/show", "可用/search", "可用/show"])
+        XCTAssertEqual(Array(events.suffix(2)), ["可用/search", "可用/show"])
     }
 }
 #endif
