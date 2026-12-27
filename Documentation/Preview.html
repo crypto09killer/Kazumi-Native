@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Kazumi · 双端界面</title>
+
+<style>
+:root {
+    color-scheme: light dark;
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+    --paper: #f5f6f8;
+    --ink: #191c23;
+    --muted: #58616d;
+    --quiet: #647180;
+    --line: rgb(77 89 105 / 13%);
+    --panel: rgb(255 255 255 / 62%);
+    --key: #fff;
+    --brand: #007284;
+    --current: #d7eef1;
+    --light: rgb(191 228 227 / 45%);
+    --sun: rgb(250 223 198 / 44%);
+    --shadow: 0 14px 44px -19px rgb(22 31 38 / 35%), 0 4px 14px -8px rgb(43 57 72 / 25%);
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --paper: #141719;
+        --ink: #f4f5f8;
+        --muted: #bec7cc;
+        --quiet: #a6b1b8;
+        --line: rgb(197 218 229 / 14%);
+        --panel: rgb(25 29 34 / 78%);
+        --key: #454b52;
+        --brand: #86dee8;
+        --current: #193941;
+        --light: rgb(37 81 89 / 33%);
+        --sun: rgb(124 76 44 / 20%);
+        --shadow: 0 14px 42px -12px rgb(0 0 0 / 52%);
+    }
+}
+* { box-sizing: border-box }
+body { margin: 0; color: var(--ink); background: var(--paper) }
+button, select, a { color: inherit; font: inherit; -webkit-tap-highlight-color: transparent }
+button { background: none; cursor: pointer; border: 0; padding: 0 }
+button, a, select { touch-action: manipulation }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px }
+[hidden] { display: none !important }
+h1, h2, p, figure { margin: 0 }
+svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round }
+header, .identity, .controls, .step, .bar, footer, .toggle, .dialogBar { display: flex; align-items: center }
+header {
+    position: relative;
+    height: 76px;
+    justify-content: space-between;
+    padding: 0 clamp(22px, 2.55vw, 44px);
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+}
+.identity { gap: 13px }
+#logo { border-radius: 24%; box-shadow: 0 2px 9px -3px #0a222945, inset 0 0 0 .6px var(--line) }
+.identity b { font-size: 21px; font-weight: 710; letter-spacing: -.7px; line-height: 1.15 }
+.identity small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px }
+.controls, .step { gap: 12px }
+.toggle { background: var(--line); border-radius: 100px; padding: 3px; font-size: 13px; font-weight: 560; gap: 2px }
+.toggle button { min-height: 32px; padding: 0 16px; border-radius: 100px; color: var(--muted); white-space: nowrap }
+.toggle button[aria-pressed=true] { color: var(--ink); background: var(--key); box-shadow: 0 1px 4px #2136381a }
+#mode button { min-height: 28px; padding: 0 13px }
+.round { width: 37px; height: 37px; display: grid; place-items: center; color: var(--ink); border-radius: 50%; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line) }
+.round:disabled { opacity: .35; cursor: default }
+.container { display: grid; grid-template-columns: clamp(204px, 18vw, 264px) minmax(0, 1fr); height: calc(100dvh - 76px); min-height: 452px }
+nav { background: var(--panel); border-right: 1px solid var(--line); padding: 0 14px 16px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+nav h2 { font-size: 12px; color: var(--quiet); margin: 23px 12px 7px; font-weight: 580; letter-spacing: .05em }
+nav button {
+    display: flex; align-items: center;
+    text-align: left;
+    font-size: 14px;
+    padding: 9px 12px;
+    line-height: 20px;
+    width: 100%;
+    border-radius: 11px;
+    margin: 1px 0;
+}
+nav button span { font: 480 12px/1.1 ui-monospace, monospace; color: var(--quiet); width: 30px }
+nav [aria-current] { color: var(--brand); background: var(--current); font-weight: 640 }
+nav [aria-current] span { color: var(--brand) }
+nav [aria-current]::after { content: ""; margin-left: auto; border-radius: 50%; background: currentColor; width: 5px; height: 5px }
+#chapters { display: none }
+main {
+    padding: 0 clamp(26px, 3.2vw, 68px);
+    display: grid;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    background: radial-gradient(ellipse at 95% 75%, var(--light), transparent 65%),
+        radial-gradient(ellipse at 20% 25%, var(--sun), transparent 65%);
+}
+.bar { justify-content: space-between; gap: 24px; padding-top: clamp(20px, 3vh, 40px); align-items: start }
+h1 { font-size: clamp(23px, 2.1vw, 32px); letter-spacing: -.035em; font-weight: 690 }
+#summary { font-size: 14px; color: var(--muted); margin-top: 5px; text-wrap: pretty; max-width: 46em }
+#counter { white-space: nowrap; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; padding: 0 4px }
+.step { gap: 8px; flex: none }
+#stage { min-width: 0; display: flex; gap: clamp(24px, 3.9vw, 80px); padding: clamp(18px, 3vh, 40px) 0; justify-content: center; align-items: center; min-height: 0 }
+figure { text-align: center; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100% }
+figure .shot {
+    border-radius: var(--radius, 20px);
+    max-width: 100%;
+    flex: none;
+    position: relative;
+    box-shadow: var(--shadow);
+    cursor: zoom-in;
+}
+.shot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none }
+.shot img { width: 100%; height: 100%; display: block; border-radius: inherit; image-orientation: from-image }
+figcaption { font-size: 13px; font-weight: 530; color: var(--muted); margin-top: 16px; white-space: nowrap }
+footer { justify-content: space-between; align-items: center; padding: 12px 0 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); gap: 14px }
+footer a { text-decoration: none; display: flex; gap: 4px; align-items: center }
+footer svg { height: 14px; width: 14px }
+#alert { text-align: center; color: var(--muted) }
+dialog { color: #fff; inset: 0; margin: 0; padding: 0; height: 100dvh; width: 100vw; max-width: none; max-height: none; background: #101112f7; border: 0 }
+dialog::backdrop { background: #000b }
+.dialogBar { height: 58px; padding: 0 20px; gap: 14px; background: #171919; font-size: 14px }
+.dialogBar .round { background: #ffffff20; color: white }
+.dialogBar a { margin-left: auto; color: #bce9f0; font-size: 13px; text-decoration: none; white-space: nowrap }
+#viewer { height: calc(100dvh - 58px); width: 100%; overflow: auto; text-align: center; padding: 8px; cursor: zoom-in }
+#viewer img { margin: auto; max-height: 100%; max-width: 100%; border-radius: 12px; image-orientation: from-image }
+#viewer.full { cursor: zoom-out }
+#viewer.full img { max-height: none; max-width: none; border-radius: 0 }
+@media (hover:hover) {
+    nav button:not([aria-current]):hover, .round:not(:disabled):hover { background: var(--line) }
+    a:hover { text-decoration: underline }
+    .toggle button:hover { color: var(--ink) }
+    .shot:hover { box-shadow: var(--shadow), 0 0 0 3px var(--panel) }
+}
+@media (max-width: 1000px) {
+    nav { display: none }
+    .container { grid-template-columns: minmax(0, 1fr) }
+    #chapters { display: inline-block; border-radius: 20px; padding: 7px 12px; border: 1px solid var(--line); background: var(--panel); font-size: 14px; font-weight: 550; max-width: 31vw }
+    #summary { max-width: 34em }
+}
+@media (max-width: 720px) {
+    header { height: 66px; padding: 0 15px }
+    .identity { gap: 9px }
+    .identity b { font-size: 18px }
+    .identity small { display: none }
+    #logo { width: 32px; height: 32px }
+    #devices button { padding: 0 11px; font-size: 13px }
+    .container { grid-template-rows: auto minmax(0,1fr); height: calc(100dvh - 66px); min-height: 565px }
+    #chapters { position: static; min-height: 36px; grid-row: 1; margin: 13px 16px 0; max-width: calc(100vw - 32px); width: auto }
+    main { padding: 0 16px; grid-row: 2 }
+    .bar { gap: 10px; display: grid; grid-template-columns: 1fr auto; align-items: center; padding-top: 12px }
+    .description { display: contents }
+    #summary { font-size: 13px; grid-column: 1 / -1; grid-row: 2; margin: 0; max-width: none }
+    h1 { font-size: 20px }
+    .step { grid-column: 2; grid-row: 1; gap: 6px }
+    #counter, #keyboard { display: none }
+    .step .round { width: 33px; height: 33px }
+    #mode button { padding: 0 9px; font-size: 12px }
+    #stage { padding: 12px 0 15px; gap: 14px }
+    figcaption { margin-top: 9px; font-size: 12px }
+    footer { padding: 10px 0 12px }
+}
+@media (max-width: 500px) {
+    #devices [data-device="both"] { display: none }
+}
+@media (max-width: 379px) { #mode button { padding: 0 6px } h1 { font-size: 17px } .step .round { width: 30px; height: 30px } }
+@media (max-height: 660px) and (min-width: 721px) {
+    header { height: 58px }
+    .container { height: calc(100dvh - 58px) }
+    .bar { padding-top: 12px }
+    #stage { padding: 12px 0 }
+    footer { padding: 8px 0 }
+}
+</style>
+</head>
+<body>
+<header>
+    <div class="identity">
+
+        <div><b>Kazumi</b><small>iOS 与 iPadOS 27.3 模拟器</small></div>
+    </div>
+    <div id="compact"></div>
+    <div class="toggle" id="devices" role="group" aria-label="预览设备">
+        <button data-device="both" aria-pressed="true">双端对照</button>
+        <button data-device="phone" aria-pressed="false">iPhone</button>
+        <button data-device="pad" aria-pressed="false">iPad</button>
+    </div>
+</header>
+<div class="container">
+    <nav aria-label="界面目录"></nav>
+    <select aria-label="选择界面" id="chapters"></select>
+    <main>
+        <div class="bar">
+            <div class="description" aria-live="polite" aria-atomic="true">
+                <h1 id="name">双端界面</h1>
+                <p id="summary"></p>
+            </div>
+            <div class="step">
+                <div id="mode" role="group" class="toggle" aria-label="截图外观" hidden>
+                    <button aria-pressed="true" data-appearance="light">浅色</button>
+                    <button aria-pressed="false" data-appearance="dark">深色</button>
+                </div>
+                <span id="counter"></span>
+                <button class="round" id="previous" aria-label="上一页" title="上一页 (←)"><svg viewBox="0 0 20 20"><path d="M12 4.5 6.5 10 12 15.5"/></svg></button>
+                <button class="round" id="next" aria-label="下一页" title="下一页 (→)"><svg viewBox="0 0 20 20"><path d="m8 4.5 5.5 5.5L8 15.5"/></svg></button>
+            </div>
+        </div>
+        <div id="stage" aria-label="模拟器截图">
+            <figure id="phone">
+                <button class="shot"><img alt=""></button>
+                <figcaption>iPhone 17 Pro Max</figcaption>
+            </figure>
+            <figure id="pad">
+                <button class="shot"><img alt=""></button>
+                <figcaption>iPad Air 11 英寸 M4</figcaption>
+            </figure>
+            <p role="status" id="alert" hidden>没有找到这张截图，请将本页和 Screenshots 文件夹保存在同一目录。</p>
+            <noscript>请打开 <a href="Review.md">操作与设计说明</a> 查看双端截图。</noscript>
+        </div>
+        <footer>
+            <span>点击截图放大<span id="keyboard">　·　← → 翻页　·　Esc 关闭</span></span>
+            <a href="Review.md">操作与设计说明<svg viewBox="0 0 20 20"><path d="M5 15 15 5M6 5h9v9"/></svg></a>
+        </footer>
+    </main>
+</div>
+<dialog aria-labelledby="zoomTitle">
+    <div class="dialogBar">
+        <span id="zoomTitle"></span>
+        <a id="original" target="_blank" rel="noopener">查看原图</a>
+        <button id="close" class="round" aria-label="关闭"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M5 15 15 5"/></svg></button>
+    </div>
+    <div id="viewer"><img alt=""></div>
+</dialog>
+<script>
+"use strict";
+const groups = [
+    ["双端界面", [
+        ["Home","首页推荐","点封面看详情。iPad 横屏将常用入口放在侧栏。",null,"HomeLandscape"],
+        ["Detail","作品详情","播放、追番和投屏放在简介上方，向下滚动即可查看分集。"],
+        ["RotateLandscape","横屏播放","轻点画面显示控制条，双击两侧跳转，长按临时加速。"]
+    ]]
+];
+
+const $ = selector => document.querySelector(selector);
+const $$ = selector => Array.from(document.querySelectorAll(selector));
+const small = matchMedia("(max-width: 500px)");
+const mobile = matchMedia("(max-width: 720px)");
+const menu = $("#chapters");
+const stage = $("#stage");
+const dialog = $("dialog");
+const shots = $$("figure");
+let device = "both";
+let appearance = "light";
+let row = 0;
+let scenes = [];
+
+function two(n) { return String(n).padStart(2, "0"); }
+function select(index) {
+    if (!scenes[index]) return;
+    location.hash = scenes[index].id;
+}
+for (const [section, entries] of groups) {
+    const heading = document.createElement("h2");
+    heading.textContent = section;
+    $("nav").append(heading);
+    const group = document.createElement("optgroup");
+    group.label = section;
+    for (const [id, title, note, night, tablet] of entries) {
+        const index = scenes.length;
+        const link = document.createElement("button");
+        const number = document.createElement("span");
+        number.textContent = two(index + 1);
+        number.setAttribute("aria-hidden", "true");
+        link.append(number, title);
+        link.addEventListener("click", () => select(index));
+        $("nav").append(link);
+        group.append(new Option(number.textContent + " · " + title, String(index)));
+        scenes.push({ id, title, note, night, tablet, link });
+    }
+    menu.append(group);
+}
+function fit() {
+    // Honor the embedded orientation of each real screenshot.
+    const visible = shots.filter(f => !f.hidden);
+    const css = getComputedStyle(stage);
+    const gap = parseFloat(css.columnGap);
+    const height = stage.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+    const width = stage.clientWidth - gap * (visible.length - 1);
+    const ratios = visible.map(figure => {
+        const img = figure.querySelector("img");
+        return img.naturalHeight ? img.naturalWidth / img.naturalHeight : (figure.id === "phone" ? .46 : .695);
+    });
+    const units = ratios.reduce((n, r) => n + Math.pow(r, .8), 0);
+    for (const [index, figure] of visible.entries()) {
+        const button = figure.querySelector("button");
+        const ratio = ratios[index];
+        const caption = figure.querySelector("figcaption");
+        const room = height - caption.offsetHeight - parseFloat(getComputedStyle(caption).marginTop);
+        const available = width * Math.pow(ratio, .8) / units;
+        const h = Math.max(1, Math.min(available / ratio, room));
+        const w = h * ratio;
+        button.style.width = w + "px";
+        button.style.height = h + "px";
+        button.style.setProperty("--radius", (Math.min(w, h) * (figure.id === "phone" ? .105 : .044)) + "px");
+        figure.style.width = Math.max(w, Math.min(available, 138)) + "px";
+    }
+}
+function items() {
+    const { id, title, tablet, night } = scenes[row];
+    const active = small.matches && device === "both" ? "phone" : device;
+    const dark = night && appearance === "dark";
+    $("#mode").hidden = !night;
+    for (const button of $$("#mode button"))
+        button.setAttribute("aria-pressed", String(button.dataset.appearance === appearance));
+    for (const button of $$("#devices button"))
+        button.setAttribute("aria-pressed", String(button.dataset.device === active));
+    $("#alert").hidden = true;
+    for (const figure of shots) {
+        figure.hidden = active !== "both" && active !== figure.id;
+        const caption = figure.querySelector("figcaption").textContent;
+        const shot = figure.querySelector(".shot");
+        const img = shot.querySelector("img");
+        const phone = figure.id === "phone";
+        const key = dark ? night : !phone && tablet ? tablet : id;
+        const source = "Screenshots/" + (phone ? "Phone-" : "Pad-") + key + ".jpg";
+        const label = caption + " · " + title + (dark ? " · 深色" : "");
+        shot.setAttribute("aria-label", "放大 " + label);
+        if (figure.hidden) {
+            img.removeAttribute("src");
+            continue;
+        }
+        img.alt = label;
+        if (img.getAttribute("src") !== source) {
+            shot.style.visibility = "hidden";
+            img.src = source;
+        }
+    }
+    fit();
+}
+function show() {
+    row = Math.max(0, scenes.findIndex(scene => scene.id === location.hash.slice(1)));
+    if (dialog.open) dialog.close();
+    const { link, title, note } = scenes[row];
+    for (const button of $$("nav button")) button.removeAttribute("aria-current");
+    link.setAttribute("aria-current", "page");
+    link.scrollIntoView({ block: "nearest" });
+    menu.value = String(row);
+    document.title = title + " · Kazumi 双端界面";
+    $("#name").textContent = title;
+    $("#summary").textContent = note;
+    $("#previous").disabled = row === 0;
+    $("#next").disabled = row === scenes.length - 1;
+    $("#counter").textContent = two(row + 1) + " / " + two(scenes.length);
+    items();
+}
+function zoom(img) {
+    const viewer = $("#viewer");
+    viewer.classList.remove("full");
+    $("#zoomTitle").textContent = img.alt;
+    $("#original").href = img.src;
+    $("#viewer img").src = img.src;
+    $("#viewer img").alt = img.alt;
+    dialog.showModal();
+    viewer.scrollTo(0, 0);
+}
+for (const figure of shots) {
+    const img = figure.querySelector("img");
+    const button = figure.querySelector("button");
+    img.addEventListener("load", () => {
+        fit();
+        button.style.visibility = "";
+    });
+    img.addEventListener("error", () => {
+        if (!figure.hidden) $("#alert").hidden = false;
+    });
+    button.addEventListener("click", () => zoom(img));
+}
+$("#viewer").addEventListener("click", event => {
+    const frame = event.currentTarget;
+    const bounds = $("#viewer img").getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / bounds.width;
+    const y = (event.clientY - bounds.top) / bounds.height;
+    if (frame.classList.toggle("full"))
+        frame.scrollTo(frame.scrollWidth * x - frame.clientWidth / 2, frame.scrollHeight * y - frame.clientHeight / 2);
+    else frame.scrollTo(0, 0);
+});
+$("#close").onclick = () => dialog.close();
+dialog.onclose = () => $("#viewer img").removeAttribute("src");
+for (const button of $$("#mode button"))
+    button.onclick = () => { appearance = button.dataset.appearance; items(); };
+for (const button of $$("#devices button"))
+    button.onclick = () => { device = button.dataset.device; items(); };
+menu.onchange = () => select(Number(menu.value));
+$("#previous").onclick = () => select(row - 1);
+$("#next").onclick = () => select(row + 1);
+window.addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey || e.target === menu || dialog.open) return;
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    select(row + (e.key === "ArrowLeft" ? -1 : 1));
+});
+window.addEventListener("hashchange", show);
+function adapt() {
+    if (mobile.matches) $(".container").prepend(menu);
+    else $("#compact").append(menu);
+    items();
+}
+small.addEventListener("change", items);
+mobile.addEventListener("change", adapt);
+new ResizeObserver(fit).observe(stage);
+show();
+adapt();
+</script>
+</body>
+</html>

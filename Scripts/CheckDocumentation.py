@@ -6,7 +6,6 @@ import re
 import sys
 from urllib.parse import unquote, urlsplit
 
-
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "Documentation"
 PREVIEW = DOCS / "Preview.html"
@@ -15,11 +14,9 @@ LINK = re.compile(r'!?\[[^\]\n]*\]\(([^)\s]+)\)|(?:src|srcset|href)="([^"]+)"')
 TITLE = re.compile(r"^#{1,6}\s+(.+)$", re.M)
 CODE = re.compile(r"^[ \t]*\x60\x60\x60.*?^[ \t]*\x60\x60\x60\s*$|\x60[^\x60\n]+\x60", re.M | re.S)
 
-
 def anchors(body):
     for title in TITLE.findall(body):
         yield "".join(ch for ch in title.lower().strip().replace(" ", "-") if ch.isalnum() or ch in "-_")
-
 
 def check():
     docs = sorted(ROOT.glob("*.md")) + sorted(DOCS.glob("*.md"))
@@ -67,11 +64,9 @@ def check():
     extension = re.search(r'\+ key \+ "(\.[a-z]+)"', html).group(1)
     for scene in scenes:
         for device in ("Phone", "Pad"):
-            variants = [scene[0]]
+            variants = [scene[4] if device == "Pad" and len(scene) > 4 and scene[4] else scene[0]]
             if len(scene) > 3 and scene[3]:
                 variants.append(scene[3])
-            if device == "Pad" and len(scene) > 4 and scene[4]:
-                variants.append(scene[4])
             for name in variants:
                 require(PREVIEW, f"Screenshots/{device}-{name}{extension}")
     extras = sorted(p.name for p in GALLERY.iterdir() if p.suffix.lower() in {".jpg", ".png"} and p not in images)
@@ -81,7 +76,6 @@ def check():
     for error in errors:
         print(error, file=sys.stderr)
     return int(bool(errors))
-
 
 if __name__ == "__main__":
     sys.exit(check())

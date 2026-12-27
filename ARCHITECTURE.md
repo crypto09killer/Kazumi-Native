@@ -1,0 +1,62 @@
+# 工程架构
+
+本地 Xcode 工程包含应用 Kazumi、集成测试 KazumiTests 和界面测试 KazumiUITests 三个目标。Xcode 使用文件系统同步目录。共享模块位于 Core，SwiftPM 将其编译为 KazumiCore 及 CXPath 两个目标。只链接系统 SDK 与 SDK 自带的 libxml2。
+
+## 数据流
+
+1. SwiftUI 的 AppShell 持有独立的导航栈，AppModel 在 MainActor 上管理选项卡、模态页面、播放请求和本地媒体库。选源弹层关闭以后再打开全屏播放器。
+2. Discovery 更新可缓存的公开目录。Bangumi 与自定义站点使用独立的网络会话。搜索输入经过去抖、取消和查询匹配校验。Artwork 在显示前缩小海报，按内存和磁盘缓存策略复用。
+3. 视频源与番剧元数据分开。PlayRequest 指定作品、集号和可选的分集信息。Playlist 将实际媒体映射到分集，并维护线路和集号偏移。SourcePicker 展示命中结果、线路与分集，WebKit 只负责从需要网页的来源中提取媒体 URL。详见 [规则设计](RULE_ENGINE.md)。
+4. PlaybackSession 持有 AppleEngine、媒体控制、画中画、定时器、字幕与弹幕。更换视频时取消上一轮取址任务，并按播放代次忽略过期的观察回调。AVPlayerLayer 输出画面，SwiftUI 控件通过 PlaybackSession 操作 AVPlayer。
+5. LibraryDisk 作为独立 actor 串行写入按版本编码的 JSON，拒绝次序过旧的写入。播放进度以作品和集号为键。备份按单集时间合并，排除站点绑定、地址、文件、搜索记录。手动导入的媒体只在应用沙盒保留副本。
+
+## 存储与排错
+
+- 应用支持目录 Kazumi 下的 library-v1.json、sources-v1.json 分别存储媒体库和用户安装的规则，Media 子目录从系统备份排除。缓存目录中的 catalog-v1.json 为可丢弃的公开目录。
+- 模拟器 Debug 的 `-UITesting` 启动参数使用独立的 KazumiUITests 目录。诊断用原创视频单独标记，默认不会写入观看历史。
+- Core/Tests 验证不依赖系统 UI 的业务逻辑。KazumiUITests 负责真实界面、播放操作与截图。额外的联网测试和规则样本测试由环境变量明确开启。
+
+## 离线与缓存
+
+- DownloadCenter 管理下载任务，下载队列只记录作品、集号、状态和本机相对路径。URLSessionDownloadTask 处理单文件，[AVAssetDownloadURLSession](https://developer.apple.com/documentation/avfoundation/avassetdownloadurlsession) 处理 m3u8 点播流。系统后台服务在任务期间自行管理原始请求。下载委托分别接收临时文件和系统保存的媒体包，完成后先验证再入库。
+- 已下载的单文件移入 Media。系统托管的 movpkg 保持原位，验证包名、路径和 AVAssetCache 离线状态。应用替换本地文件时先写入媒体库再移除旧副本。用户在“文件”中的原始文件保持不变。
+- MovieFrames 串行调用 AVAssetImageGenerator 抽取本地帧，命中内存或 JPEG 缓存时无需重复解码。系统不提供缩略图的流有可能只显示视频图标。
+- CacheFiles 在各自的串行对象内控制缩略图和条目缓存。JPEG 限 1,200 张和 64 MiB，资料限 130 份和 40 MiB。超限后按文件写入时间移除旧条目，预留约一成容量，减少连续写入时的目录扫描。重写同一路径会提前触发核对。清理只遍历本层符合扩展名的普通文件。
+- 设置分别显示 URLCache 报告的网络响应占用、公开目录与资料 JSON 的文件大小、本地缩略图 JPEG 的文件大小。合计是估算值。系统 [URLCache](https://developer.apple.com/documentation/foundation/urlcache) 配置 140 MiB 磁盘容量。清理时将 [diskCapacity](https://developer.apple.com/documentation/foundation/urlcache/diskcapacity) 暂设为零，避免把尚未删除的响应重新读进内存，退出操作时恢复之前的容量。调用 [removeAllCachedResponses](https://developer.apple.com/documentation/foundation/urlcache/removeallcachedresponses()) 后短暂复查 [currentDiskUsage](https://developer.apple.com/documentation/foundation/urlcache/currentdiskusage) 的实际读数，系统可能保留少量索引。已显示图片可继续留在页面上。视频文件、字幕弹幕、历史和规则另存。
+- CatalogCache 保存真实查询的首页及分集资料，按完整筛选条件区分查询，使用相同的缓存容量管理。清空搜索历史时同步清除缓存中的查询。目录搜索超时后只在语义相同的片名查询上使用 [Bangumi 旧版 GET 搜索](https://github.com/bangumi/api/blob/master/docs-raw/Search-API.md)，季度查询可退到月度和当季日历。分集超时时只展示替代接口中类型为 0 的正片。
+
+## 目录刷新
+
+Discovery 按热门、季度、排名和放送日历共享请求。首页根据可见栏目选择所需接口，纯本地栏目不触发这些公开请求。仅启用喜爱推荐并且还没有合适的喜爱条目时也不会请求候选作品。时间表只取日历，搜索起始页只取热门。单个栏目失败时保留上次可用结果，重试只请求失败部分。
+
+catalog-v1.json 兼容旧的整体时间戳。各部分分别计算 30 分钟有效期。磁盘读取与写入由串行对象处理，清除缓存时取消未完成任务，用请求标识和写入版本排除迟到的结果。已显示的图片和目录可在本次页面中保留，之后只有重新取得的数据可以写回缓存。
+
+## 整季导入
+
+MovieFolder 在选择器返回的[文件夹授权](https://developer.apple.com/documentation/uikit/providing-access-to-directories)范围内工作，预览和实际导入共用同一份短期授权，不保存文件夹书签。扫描只取第一层普通文件，排除隐藏文件、符号链接、别名和嵌套目录。随后按自然顺序匹配字幕。字幕可以直接同名，也可以以点分隔的常用语言标记结尾。有多份候选时必须选择想要的那份。
+
+`EpisodeFilename` 只在本机推断集号、季度和可读标题，保留源文件名。默认连续编号，需要用户打开开关才采纳推断。预览和复制均调用 `FolderSelection.order`。打开保留集号时，无法识别、跨季、同号和覆盖已有副本都会阻止提交。复制时重新核对选择和目标，分配的视频、字幕及起播集共用同一份映射。选集搜索始终保留播放器队列的原始索引。缺集只在相邻的真实集号间判断，搜索过滤不会造成新的缺集提示。
+
+复制前通过系统文件协调器读取选中的文件。每份字幕都有独立标识，导入失败时只删除本批新增的副本。已有字幕会阻止覆盖。所有视频均通过播放能力验证后，最后一次性保存媒体库。
+
+## 本机 MKV
+
+MatroskaReader 按区间读取 EBML，MatroskaMovie 建立轨道与数据包索引，MatroskaVideoTimeline 为含 B 帧的视频推导解码时间。MatroskaAAC 和 MatroskaFLAC 负责读取音频配置与帧长。应用层 MatroskaRemux 将原始压缩数据及转换后的文字交给 AVAssetWriter。AVPlayer 与其他本机媒体共用一套控制和媒体选择逻辑。导入事务先取得原文件的受协调副本，换封装后复验首帧及轨道，最后登记到媒体库。取消或验证失败时释放尚未登记的文件。详细限制见 [MKV 导入说明](Documentation/Matroska.md)。
+
+## 视频副本管理
+
+LocalMedia 根据媒体库建立快照，按物理文件合并相同的引用。MediaCopy 记录用户确认时的作品、集号和 SavedFile。MediaRemoval 在保存前核对每个选择，保留仍被引用的文件、观看进度、其他播放来源和收藏。单集滑动删除与批量移除共用同一条路径。先用 LibraryDisk 写入完整的新资料，再到后台移除相应副本。文件移除失败会尝试恢复关联，供用户重试。资料文件与视频文件不共享一个系统事务，进程在两步间被强行结束仍可能留下未关联的文件。
+
+## 播放生命周期
+
+`PlaybackSession` 按本次选集的标识隔离异步解析回调。解析与等待就绪各有 30 秒预算，手动等待只延长当前准备阶段。就绪后的卡顿由 AVPlayer 自行缓冲，可选择重试或切换来源。播放器记录用户想要播放还是暂停，重试使用当前时间或未完成的续播点。系统中断、耳机断开和退到后台分别处理。启动自动画中画的过渡期最多等两秒再检查一次。
+
+`RemotePlayback` 持有当前播放会话的系统命令注册，结束时解除并清空播放信息。公开海报仅从现有图片缓存读取，`NowPlayingCover` 提供线程安全的按需缩放。关闭详细信息时不发送集名或图片。视频亮屏交给 AVPlayer，不写应用全局的自动锁屏开关。
+
+播放器的触控区与键盘操作调用同一个播放会话。视频视图在控制条淡出时仍留在窗口中，通过 [UIKeyCommand](https://developer.apple.com/documentation/uikit/uikeycommand) 接收无修饰键的空格、左右键和 Esc。只在视图进入窗口或输入权限变化时更新[响应者](https://developer.apple.com/documentation/uikit/uiresponder/keycommands)，避免播放计时更新反复抢走输入焦点。显示选集、设置、警告或错误页时，以及窗口失活、DLNA 远程控制或画中画期间，视频视图不注册这些命令。关闭面板后再恢复。焦点已回到播放器且旁白未运行时，让播放按键[优先于焦点移动](https://developer.apple.com/documentation/uikit/uikeycommand/wantspriorityoversystembehavior)。
+
+## 主屏幕图标
+
+应用按 [Xcode 备用图标配置](https://developer.apple.com/documentation/xcode/configuring-your-app-to-use-alternate-app-icons)编译四份 Icon Composer 资源。主图标名为 `Kazumi`，另有 `KazumiOcean`、`KazumiTeal`、`KazumiIndigo`。两种构建配置使用相同的主图标和备用名，设备声明交给资产编译器生成。
+
+[HomeIconSelection](Kazumi/Settings/HomeIconPicker.swift)读取系统记录的当前图标。每次进入界面、回到前台和切换完成时重新查询。应用只响应用户选择。切换期间不接受第二个请求，失败时保留系统实际选择。恢复默认时向 [UIApplication 的图标切换接口](https://developer.apple.com/documentation/uikit/uiapplication/setalternateiconname(_:completionhandler:)) 传入 `nil`。界面主题、强调色与图标互相独立。

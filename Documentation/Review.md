@@ -1,0 +1,174 @@
+# 双端界面与操作核对
+
+[项目首页](../README.md) · [使用说明](../使用说明.md) · [本地对照页](Preview.html) · [测试报告](../TEST_REPORT.md)
+
+本页使用 README 的六张模拟器实拍。海报与条目来自 Bangumi 公开目录，横屏播放画面是项目自制的静音样片。完整操作记录保留为文字，测试预览图和用户资料不随工程分发。
+
+## 应用界面
+
+| 场景 | iPhone 17 Pro Max | iPad Air 11 英寸 (M4) |
+| --- | --- | --- |
+| 首页 | [底部标签与精选](Screenshots/Phone-Home.jpg) | [横屏侧栏](Screenshots/Pad-HomeLandscape.jpg) |
+| 详情 | [追番、选集](Screenshots/Phone-Detail.jpg) | [简介与分集](Screenshots/Pad-Detail.jpg) |
+| 播放器 | [旋转与进度控制](Screenshots/Phone-RotateLandscape.jpg) | [横屏播放](Screenshots/Pad-RotateLandscape.jpg) |
+
+## 辅助功能字号和窗口
+
+iPad 在全屏和 375 点窄窗口间调整时，检查侧栏和标签切换，确认选集与字幕状态保留。本轮仅使用常规字号。早期适配结论见测试记录。
+
+## 首次选源
+
+打开没有配置来源的作品，添加获授权的规则或选择自己的视频。核对片名和集号，检查来自不同来源的匹配结果。测试中保留一条故意失败的来源，确认可以只重试这一项。
+
+## 片头片尾和连播
+
+用当前位置标记片头结束和片尾开始，检查倒计时与单次取消。手动从头播放时应保留片头。切到未连续的集号之前应该停止。详见[播放操作](../使用说明.md#续播和片头片尾)。
+
+## 选集下载
+
+使用两段原创样片分别验证 MP4 和 HLS。先检查线路与选择范围，再核对下载列表，断网后从本地媒体打开。
+
+## 搜索在线弹幕
+
+受控样本测试从手动输入片名到选集并加载弹幕。真实服务另需许可。支持的本地格式见[弹幕说明](Danmaku.md)。
+
+## 文件夹导入
+
+先选择全部，再排除预告或多余的剧集。检查同名字幕和保留集号选项。在 iPad 上缩窄窗口后，核对已勾选的剧集与字幕，恢复全屏再核对一次。
+
+## 两集样片
+
+第一集《归鸟》有同名 SRT，第二集《末班车》为带内嵌字幕和两条静音音轨的 MKV。核对集号、切集、退出和重启续播。见[样片制作与复测](Demo.md)。
+
+## 手动横屏
+
+iPhone 底栏有旋转按钮，切换方向应保持暂停状态和当前进度。iPad 跟随实际窗口尺寸。横屏也可从右上角打开播放选项。
+
+## 锁定与解锁
+
+打开右上角 **··· → 锁定控制**，再轻点画面。点中央的“解锁”应恢复进度条与选集操作。
+
+## 本地 MKV
+
+导入时生成可由系统播放的 MP4 副本，保留原文件。检查内嵌字幕、切换音轨和重新打开后的语言。详见 [MKV 支持范围](Matroska.md)。
+
+## 管理空间
+
+选择已看完的集数，先取消、再确认移除。重新启动后确认未选剧集、片单、进度和原文件仍在。[清理缓存](../使用说明.md#清理海报和缩略图)独立于媒体副本管理。
+
+## 主屏图标
+
+在 **设置 → 外观 → 应用图标** 中选择颜色。默认使用暖霞琥珀。正式图标在 [Kazumi.icon](../Kazumi/Kazumi.icon) 和 [AlternateIcons](../Kazumi/AlternateIcons)。首次获取工程后执行 `python3 Scripts/PrepareAssets.py`，生成应用图标所需的蒙版和设置页预览。历史设计需加 `--concepts`。
+
+### 主屏配色
+
+| 配色 | Icon Composer |
+| --- | --- |
+| 经典晴蓝 | [P1](IconConcepts/P1.icon) |
+| 暖霞琥珀 | [P2](IconConcepts/P2.icon) |
+| 深邃海青 | [P3](IconConcepts/P3.icon) |
+| 暮色钴靛 | [P4](IconConcepts/P4.icon) |
+
+白底沿用 G7d 的宽影，投影强度放大 1.56 倍。深色外观采用 G7f 的背光范围。每套图标使用同一组分层文件。修改设计后，执行 `python3 Scripts/IconPreviews.py` 更新设置页 2× 和 3× 预览。可用 `xcrun swift Scripts/IconGallery.swift "$(xcode-select --print-path)" --colors` 重建配色对照。
+
+以下保留早期图标的设计笔记和分层源文件。历次对比图均可按对应命令重建，输出写到本地的 `.builds/IconGallery/Previews`。
+
+### G7 折影与柔光
+
+| 单侧与绒影 | 浅色浮雕 | 深色背光 |
+| --- | --- | --- |
+| [G7a 单侧折影](IconConcepts/G7a.icon) | [G7b 薄雾浮雕](IconConcepts/G7b.icon) | [G7c 月白微光](IconConcepts/G7c.icon) |
+| [G7d 雾蓝绒影](IconConcepts/G7d.icon) | [G7e 浅灰宽带](IconConcepts/G7e.icon) | [G7f 午夜背光](IconConcepts/G7f.icon) |
+
+上排使用偏向一侧的投影，G7a 的影子从折痕延伸至纸面外。下排加宽光带，G7f 在深色底和小尺寸上仍能分辨背光。前景保持约 56% 画布高度。亮缝通过去掉切面高光、在折痕下加单侧阴影处理。着色与透明模式下弱化投影，避免浅灰色拖影。
+
+可用 [FacetMask.swift](../Scripts/FacetMask.swift) 重新生成独立蒙版。图标源文件内，折痕与上折面共用前景组，主体、下折面和背景投影各占一组。
+
+```sh
+for variant in a b c d e f
+do
+    xcrun swift Scripts/FacetMask.swift "$variant" "Documentation/IconConcepts/G7$variant.icon/Assets"
+done
+xcrun swift Scripts/IconGallery.swift "$(xcode-select --print-path)" --g7
+```
+
+### 第五轮折叠的 K
+
+建议先看 G3 和 G7。G3 在 29 点和单色外观下较容易辨认出完整的 K。G7 在默认外观下可以看出折痕延伸出的字母，着色后会更接近 G1。
+
+| 图标方案 | 图形构造 | Icon Composer 文件 |
+| --- | --- | --- |
+| [G1 晴蓝折页](IconConcepts/G1.icon) | 天蓝、钴蓝、深蓝三个平面，折线共用左侧中点 | [G1](IconConcepts/G1.icon) |
+| [G2 月白折光](IconConcepts/G2.icon) | 深靛背景，用白色和冷灰阶表现纸张的正反面 | [G2](IconConcepts/G2.icon) |
+| [G3 海蓝刻隙](IconConcepts/G3.icon) | 白底蓝色切面，露出 76 像素宽的 K 形留白 | [G3](IconConcepts/G3.icon) |
+| [G4 环带放映](IconConcepts/G4.icon) | 上、下两段青蓝色缎带夹住白色播放键 | [G4](IconConcepts/G4.icon) |
+| [G5 陶赤留白](IconConcepts/G5.icon) | 赤陶色底与象牙白切面，K 形留白宽 74 像素 | [G5](IconConcepts/G5.icon) |
+| [G6 暮色琥珀](IconConcepts/G6.icon) | 深靛折面之间露出一束金色投影 | [G6](IconConcepts/G6.icon) |
+| [G7 光影成 K](IconConcepts/G7.icon) | 两个折痕与左侧竖边各自延长，淡蓝投影在边缘前消失 | [G7](IconConcepts/G7.icon) |
+
+这七款都单独保存在工程目标外。切面是 1024 点坐标系中的独立矢量路径。G7 另用一层手工计算的透明度蒙版，横向距离按高斯函数衰减，沿延伸方向平滑淡出，峰值不透明度为 34%。深色时独立改成蓝色背光，蒙版不使用玻璃折射。可以用 [FoldLight.swift](../Scripts/FoldLight.swift) 重建同一蒙版。
+
+```sh
+xcrun swift Scripts/FoldLight.swift Documentation/IconConcepts/G7.icon/Assets/Light.png
+xcrun swift Scripts/IconGallery.swift "$(xcode-select --print-path)" --v5
+```
+
+### 第四轮几何图标
+
+| 图标方案 | 图形构造 | Icon Composer 文件 |
+| --- | --- | --- |
+| [F1 三叶放映](IconConcepts/F1.icon) | 三支等宽圆端白色玻璃杆依次旋转 120°，中间留出播放键 | [F1](IconConcepts/F1.icon) |
+| [F2 钛银棱晶](IconConcepts/F2.icon) | 炭黑底与三块共边的银色切面，水平棱线对准播放尖角 | [F2](IconConcepts/F2.icon) |
+| [F3 赤陶折幕](IconConcepts/F3.icon) | 暖陶色衬底，两片象牙白折面共用横向中线，错位形成前进方向 | [F3](IconConcepts/F3.icon) |
+| [F4 钴蓝取景](IconConcepts/F4.icon) | 深色取景框与前景蓝玻璃播放键叠合，深色模式下框架反白 | [F4](IconConcepts/F4.icon) |
+
+已有四个独立候选，均未替换主图标。降低透光率到 0.07–0.14，调整投影到 0.35–0.43，保留系统折射。F3 以暖色和双层折角区分，F2 在单色下仍可看出三个面。29 点时细节较容易消失，暂不增加额外装饰或变体。
+
+四个文档均可直接用 Icon Composer 打开。对比图使用 Xcode 的 iOS 27 渲染器，按 2× 模拟 60 点及 29 点。系统着色和壁纸会改变实际效果。在项目根目录运行 `xcrun swift Scripts/IconGallery.swift "$(xcode-select --print-path)" --v4` 可重新导出。
+
+### 第三轮冷色玻璃
+
+| 图标方案 | 设计变化 | Icon Composer 文件 |
+| --- | --- | --- |
+| [E1 冰弧流光](IconConcepts/E1.icon) | 保留双弧，收窄两端，拉长中间的交点 | [E1](IconConcepts/E1.icon) |
+| [E2 双面棱镜](IconConcepts/E2.icon) | 两片以横轴对称，共用播放尖角，统一蓝青与靛色 | [E2](IconConcepts/E2.icon) |
+| [E3 折光晶环](IconConcepts/E3.icon) | 空心播放键，内沿叠一片弧带 | [E3](IconConcepts/E3.icon) |
+| [E4 月牙透镜](IconConcepts/E4.icon) | 两片旋转对称，中间留一弯透光的空隙 | [E4](IconConcepts/E4.icon) |
+| [E5 极光折带](IconConcepts/E5.icon) | 三个折面共用相邻轮廓，两侧以相同曲率转折 | [E5](IconConcepts/E5.icon) |
+
+E1 的轮廓在着色和透明模式下仍保留双弧，E3 更容易看出播放含义。五款均已单独通过 iOS 27 的 iPhone、iPad 资源编译。与实际主图标分开保存，避免改写主图标的本地调整。复现对比图可执行 `xcrun swift Scripts/IconGallery.swift "$(xcode-select --print-path)" --v3`。
+
+### 浅底候选
+
+| 玻璃片组合 | 图标源文件 |
+| --- | --- |
+| 蓝绿色叠光和磨砂银幕 | [C1 叠光棱镜](IconConcepts/C1.icon) · [C2 悬浮银幕](IconConcepts/C2.icon) |
+| 双弧及暖色折带 | [C3 流光双弧](IconConcepts/C3.icon) · [C4 琥珀晚霞](IconConcepts/C4.icon) |
+| 连续播放、投影光束与镂空 | [D1 连续两帧](IconConcepts/D1.icon) · [D2 飞行光束](IconConcepts/D2.icon) · [D3 空心晶体](IconConcepts/D3.icon) |
+
+七份图标都使用两层矢量形状。参考 Apple 的[材质与折射控制说明](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer)，通过 Icon Composer 保存独立测试文件核对字段，分别设置高光、折射深度及强度、透光与投影。默认底色接近瓷白，切换深色外观时使用深炭底。用 `xcrun swift Scripts/IconGallery.swift "$(xcode-select --print-path)" --v2` 重新导出。
+
+### 首轮六款
+
+所有方案均由[独立原件](IconConcepts)生成，已验证 iPhone 与 iPad 资源编译。
+
+| 图标源文件 | 观察重点 |
+| --- | --- |
+| [A1 冰蓝折角](IconConcepts/A1.icon) | 蓝色的两翼给小播放键留出空间。白色竖笔针对深色模式单独设定。 |
+| [A2 暮光丝带](IconConcepts/A2.icon) | 暮色渐变沿着 K 的走向过渡，适合突出名称。 |
+| [A3 钛银切面](IconConcepts/A3.icon) | 字母中间镂空的播放符号在单色下保持轮廓。 |
+| [B1 海光折带](IconConcepts/B1.icon) | 三片玻璃沿相同曲线收口，中间形成播放键。 |
+| [B2 影院光圈](IconConcepts/B2.icon) | 六片光圈环绕播放键。小尺寸以中心和外环为主。 |
+| [B3 落日银幕](IconConcepts/B3.icon) | 琥珀色落日和两道霞光映衬白色播放键。 |
+
+在仓库根目录使用 `xcrun swift Scripts/IconGallery.swift "$(xcode-select --print-path)"` 重新生成。运行所需的 Icon Composer 位于 Xcode 27 的应用包内。
+
+## 导出指定截图
+
+在工程根目录运行。将报告路径替换为本次 Xcode 的结果包。iPhone 使用 `Phone`，iPad 使用 `Pad`。先输出到本地临时目录，核对画面后再更新文档。
+
+```sh
+python3 Scripts/ExportScreenshots.py .builds/Run.xcresult Pad .builds/Selected --only Home Detail Icons
+```
+
+省略输出目录时，预览默认进入 `.builds/Screenshots`。省略 `--only` 可导出全部已命名的 PNG。工具跳过系统自动截图与录屏，同名取拍摄时间最晚的一张。指定的名称缺失时会先报错。导出后只保留选中的文件，原始报告保持原样。
