@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="230" height="58" viewBox="0 0 230 58" role="img" aria-labelledby="label">
+  <title id="label">macOS · DMG</title>
+  <rect x="1" y="1" width="228" height="56" rx="15" stroke="#888" stroke-opacity=".5" fill="#171719"/>
+  <g fill="none" stroke="#ff9553" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M41 17v17m-7-7 7 7 7-7M30 34v3q0 3 3 3h16q3 0 3-3v-3"/>
+  </g>
+  <text x="133" y="35.5" fill="#fff" font-family="system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="17" font-weight="600" text-anchor="middle">macOS · DMG</text>
+</svg>

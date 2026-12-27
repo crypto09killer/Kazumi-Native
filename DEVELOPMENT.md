@@ -64,11 +64,11 @@ python3 Scripts/CheckDocumentation.py
 | iPad Air 11 英寸 (M4) · 27.3 模拟器 | 常规字号 140 项通过，包括窗口变化、侧栏和键盘 |
 | 脱敏工程 | 70 项离线核心测试通过，4 项按条件跳过。通用 iOS arm64 Release 未签名构建通过 |
 
-双端数字来自 [0.1.0 回归记录](TEST_REPORT.md#交付版验证摘要)。真机上的画中画、锁屏、后台、发热耗电，以及外部服务和实际接收设备仍需[逐项验证](KNOWN_ISSUES.md)。当前快照含移动版源码和 [macOS 规划](Documentation/MacPlan.md)。
+双端数字来自 [0.1.0 回归记录](TEST_REPORT.md#交付版验证摘要)。真机上的画中画、锁屏、后台、发热耗电，以及外部服务和实际接收设备仍需[逐项验证](KNOWN_ISSUES.md)。当前快照含移动版源码和 [macOS 规划](Documentation/MacPlan.md)，原生 Mac 源码见 [macos 分支](https://github.com/styxyyc/Kazumi-Native/tree/macos)。
 
 ## 文档用图
 
-[设备对照图](Documentation/Brand/Devices.svg)用两张模拟器截图排版。iPad 横屏和 iPhone 竖屏分别使用 [Pad-Detail.jpg](Documentation/Screenshots/Pad-Detail.jpg) 和 [Phone-Detail.jpg](Documentation/Screenshots/Phone-Detail.jpg)。设备边框为示意，屏幕内为原始画面。后续换图先复核画面及元数据，再替换 SVG 的两处 JPEG 内容并运行 `python3 Scripts/CheckDocumentation.py`。不要提交整个测试目录、凭据、私人文件或观看记录。
+[设备对照图](Documentation/Brand/Devices.svg)嵌入 [Mac 首页](Documentation/Screenshots/Mac-Home.jpg) 和两张模拟器截图。iPad 横屏和 iPhone 竖屏分别使用 [Pad-Detail.jpg](Documentation/Screenshots/Pad-Detail.jpg) 和 [Phone-Detail.jpg](Documentation/Screenshots/Phone-Detail.jpg)。设备边框为示意，屏幕内为原始画面。后续换图先复核画面及元数据，再替换 SVG 的三处 JPEG 内容并运行 `python3 Scripts/CheckDocumentation.py`。不要提交整个测试目录、凭据、私人文件或观看记录。
 
 [本地对照页](Documentation/Preview.html)下载到本机后可离线打开。请保留旁边的 `Screenshots` 和 `Brand` 目录。方向键切换场景，点截图放大。[横屏预览](Documentation/Brand/Player.svg)对应[实际播放截图](Documentation/Screenshots/Phone-Playback.jpg)。两端播放截图使用有明确授权的影片片段，更新前请核对[素材来源及署名](THIRD_PARTY_LICENSES.md)。应用内置试播视频单独用于功能测试。
 

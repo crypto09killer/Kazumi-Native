@@ -8,32 +8,61 @@
 <h1 align="center">Kazumi Native</h1>
 
 <p align="center">
-  <strong>为 iPhone 和 iPad 打造的原生动漫播放器</strong><br>
-  整季导入，字幕随集切换。下次打开，接着上次的进度看。
+  <strong>为 iPhone、iPad 和 Mac 打造的原生动漫播放器</strong><br>
+  从今日放送找到新番，把整季视频放进媒体库，下次打开接着看。
 </p>
 
 <p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/Download.svg" width="207" alt="下载未签名 IPA"></a>
-</p>
-<p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2">v0.2.2</a> · 29.02 MiB · iOS / iPadOS 27+ · <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa.sha256">SHA-256</a> · <a href="使用说明.md#安装到设备">重签与侧载</a>
-</p>
-
-<p align="center">
-  <strong>Mac 原生版 · macOS 26+</strong>　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/macos-v0.2.1/Kazumi-macOS-0.2.1.dmg">下载 DMG</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/macos-v0.2.1">ZIP 和校验</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac 源码</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/blob/macos/使用说明.md">使用说明</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/blob/macos/HANDOFF.md">开发交接</a>
-</p>
-
-<p align="center">
-  <a href="Documentation/Review.md#应用界面"><img src="Documentation/Brand/Devices.svg" width="100%" alt="《葬送的芙莉莲》详情页，左侧为 iPad Air 横屏顶部导航和全宽双列剧集，右侧为 iPhone 17 Pro Max 竖屏选集"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/Download.svg" width="210" alt="下载 iOS / iPadOS 未签名 IPA"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/macos-v0.2.1/Kazumi-macOS-0.2.1.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 客户端 DMG"></a>
   <br>
-  <sub><a href="Documentation/Screenshots/Pad-Detail.jpg">iPad Air 11 英寸 (M4)</a>　·　<a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone 17 Pro Max</a>　·　27.3 模拟器截图</sub>
+  <sub>移动版 0.2.2 · 需重签　　Mac 版 0.2.1 · 临时签名，未公证</sub>
 </p>
 
 <p align="center">
-  <a href="使用说明.md"><strong>使用说明</strong></a>　·　<a href="Documentation/Review.md#应用界面">双端界面</a>　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="NOTICE.md">项目声明</a>
+  <a href="Documentation/Brand/Devices.svg"><img src="Documentation/Brand/Devices.svg" width="100%" alt="iPhone 与 iPad 分别以单列和双列显示葬送的芙莉莲，后方为 Mac 首页"></a>
+  <br>
+  <sub><a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone 17 Pro Max</a>　·　<a href="Documentation/Screenshots/Mac-Home.jpg">MacBook Pro 示意框</a>　·　<a href="Documentation/Screenshots/Pad-Detail.jpg">iPad Air 11 英寸 (M4)</a></sub>
 </p>
+
+<p align="center">
+  <a href="使用说明.md"><strong>使用说明</strong></a>　·　<a href="Documentation/Review.md#应用界面">界面原图</a>　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="NOTICE.md">项目声明</a>
+</p>
+
+## 发现喜欢的番剧
+
+在 [iPhone 首页](Documentation/Screenshots/Phone-Home.jpg)浏览今日放送，或从 [iPad 顶部导航](Documentation/Screenshots/Pad-HomeLandscape.jpg)打开时间表。点海报看简介和评分，选「追番」把作品留在媒体库。想换一批推荐，点[交叉箭头](使用说明.md#首页轮换)，收藏和观看顺序保持不变。
+
+## 一部作品，三种选集布局
+
+手机上单列翻看每集简介，iPad 横屏收起侧栏后并排显示两列。Mac 上也可以收起侧栏，把整个窗口留给作品和剧集。
+
+[![Mac 上的葬送的芙莉莲，播放、追番和双列分集](Documentation/Screenshots/Mac-Detail.jpg)](Documentation/Screenshots/Mac-Detail.jpg)
+
+## 整理你的媒体库
+
+在 Mac 上按观看状态筛选海报，或从侧栏直达收藏。打开自己的视频用 **⌘O**，导入整季用 **⇧⌘O**。在 iPhone 和 iPad 上选 **＋ → 导入文件夹**，核对集号后导入播放。[同名字幕随集切换](使用说明.md#从文件导入)，遇到缺集时自动连播会停下。
+
+[![Mac 媒体库中的公开番剧和观看状态筛选](Documentation/Screenshots/Mac-Library.jpg)](Documentation/Screenshots/Mac-Library.jpg)
+
+## 在窗口和全屏之间切换
+
+Mac 独立播放窗口可切换全屏。拖动进度条定位，直接调节音量、倍速和画幅。视频带有多条音轨或字幕时，可在播放中切换。
+
+[![Mac 窗口播放 Big Buck Bunny，底部显示玻璃控制条](Documentation/Screenshots/Mac-Playback.jpg)](Documentation/Screenshots/Mac-Playback.jpg)
+
+<p align="center"><sub><a href="Documentation/Screenshots/Mac-Fullscreen.jpg">Mac 全屏</a>　·　<a href="Documentation/Screenshots/Phone-Playback.jpg">iPhone 横屏</a>　·　<a href="Documentation/Screenshots/Pad-Playback.jpg">iPad 横屏</a><br>
+<a href="https://peach.blender.org/about/">Big Buck Bunny</a> © 2008 Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · <a href="THIRD_PARTY_LICENSES.md">无声节选来源</a></sub></p>
+
+**继续观看**　手机和平板双击画面两侧可跳转 10 秒，长按临时加速。下滑退出后，从首页「继续观看」回到上次的位置。
+
+**移动版 0.2.2**　按首帧耗时和实测带宽自动选源，持续卡顿时尝试从当前进度换线。试播会增加流量，可在 **设置 → 视频源规则** 关闭自动匹配。Bangumi 提供目录和海报，播放需自备视频或[有权访问的来源](使用说明.md#获取视频源规则)。
+
+[播放手势与键盘](使用说明.md#播放操作) · [跳过片头片尾](使用说明.md#续播和片头片尾) · [离线观看](使用说明.md#离线观看) · [清理缓存](使用说明.md#清理海报和缩略图)
 
 ## 安装到设备
+
+### iPhone 与 iPad · iOS / iPadOS 27+
 
 1. [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa)。iPhone 和 iPad 共用一个文件，图标已经包含在内。
 2. 将 IPA 导入你信任的侧载工具，用自己的有效签名重签并安装。详细步骤见[安装说明](使用说明.md#安装到设备)。
@@ -41,25 +70,13 @@
 
 若直链打不开，到[版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)展开 **Assets**，选 `Kazumi-0.2.2-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
 
-## 从找番到续播
+[移动版发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2) · 29.02 MiB · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa.sha256)
 
-**找一部想看的番。** 在 [iPhone 首页](Documentation/Screenshots/Phone-Home.jpg)浏览今日放送，或用 [iPad 顶部导航](Documentation/Screenshots/Pad-HomeLandscape.jpg)切换时间表和媒体库。点海报进入详情，选「追番」加入收藏。Bangumi 提供条目和海报，播放需自备视频或[有权访问的来源](使用说明.md#获取视频源规则)。
+### Mac · macOS 26+
 
-**换一批推荐。** 顶部精选每 8 秒翻页，可以暂停。点交叉箭头同时更换精选与公开列表的预览，继续观看和收藏保持原顺序。[首页轮换规则](使用说明.md#首页轮换)
+[下载 DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/macos-v0.2.1/Kazumi-macOS-0.2.1.dmg)，打开后将 Kazumi 拖入「应用程序」。0.2.1 为临时签名，尚未完成 Apple 公证，系统可能阻止启动。Apple 芯片与 Intel 共用安装包，Intel 尚未实机验证。
 
-**点播放就能接着看。** 0.2.2 按视频首帧耗时和实测带宽自动选源，持续卡顿时尝试从当前进度换线。试播会增加流量，可在 **设置 → 视频源规则** 关闭自动匹配。[选源与隐私](Documentation/Privacy.md)
-
-**一次导入整季。** 选 **＋ → 导入文件夹**，核对集号后点 **导入并播放**。同名字幕可随集切换。遇到缺集时，自动连播会停下。[导入与字幕配对](使用说明.md#从文件导入)
-
-<p align="center">
-  <a href="Documentation/Screenshots/Phone-Playback.jpg"><img src="Documentation/Brand/Player.svg" width="90%" alt="iPhone 横屏播放 Big Buck Bunny，显示原生进度条、字幕和快进快退控件"></a>
-  <br>
-  <sub><a href="Documentation/Screenshots/Phone-Playback.jpg">iPhone 横屏</a>　·　<a href="Documentation/Screenshots/Pad-Playback.jpg">iPad 横屏</a>　·　<a href="https://peach.blender.org/about/">Big Buck Bunny</a> © 2008 Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></sub>
-</p>
-
-**随时接着看。** 双击两侧快退或快进 10 秒，长按临时加速，松手恢复。下滑退出，下次从首页「继续观看」回到原处。
-
-[播放手势与键盘](使用说明.md#播放操作) · [跳过片头片尾](使用说明.md#续播和片头片尾) · [离线观看](使用说明.md#离线观看) · [清理缓存](使用说明.md#清理海报和缩略图)
+[ZIP 与校验](https://github.com/styxyyc/Kazumi-Native/releases/tag/macos-v0.2.1) · [Mac 使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos/使用说明.md) · [Mac 源码](https://github.com/styxyyc/Kazumi-Native/tree/macos) · [开发交接](https://github.com/styxyyc/Kazumi-Native/blob/macos/HANDOFF.md)
 
 ## 开发
 

@@ -1,4 +1,4 @@
-"""Check the mobile documentation, including GitHub links and the offline gallery."""
+"""Check the product documentation, including GitHub links and the offline gallery."""
 from collections import Counter
 from pathlib import Path
 import base64
@@ -24,7 +24,7 @@ def anchors(body):
 def check_device_art():
     """Reject mismatched captures and metadata in the two static layouts."""
     for layout, expected in (
-        ("Devices.svg", ("Pad-Detail", "Phone-Detail")),
+        ("Devices.svg", ("Mac-Home", "Pad-Detail", "Phone-Detail")),
         ("Player.svg", ("Phone-Playback",)),
     ):
         root = XML.parse(DOCS / "Brand" / layout).getroot()
@@ -89,7 +89,20 @@ def check():
         if inline:
             require(PREVIEW, inline)
     extension = re.search(r'\+ key \+ "(\.[a-z]+)"', html).group(1)
+    mac = {scene[0] for scene in scenes if scene[0].startswith("Mac-")}
+    expected = {"Mac-Home", "Mac-Light", "Mac-Library", "Mac-Detail", "Mac-Playback", "Mac-Fullscreen"}
+    if mac != expected:
+        errors.append(f"Mac gallery mismatch: {mac ^ expected}")
     for scene in scenes:
+        if scene[0] in mac:
+            name = scene[0] + extension
+            require(PREVIEW, f"Screenshots/{name}")
+            data = (GALLERY / name).read_bytes()
+            if not (data.startswith(bytes.fromhex("ffd8")) and data.endswith(bytes.fromhex("ffd9"))):
+                errors.append(f"Invalid JPEG: {name}")
+            if any(tag in data for tag in (b"Exif", b"http://ns.adobe.com", b"/Users/", b"Photoshop 3.0")):
+                errors.append(f"Check metadata: {name}")
+            continue
         for device in ("Phone", "Pad"):
             variants = [scene[4] if device == "Pad" and len(scene) > 4 and scene[4] else scene[0]]
             if len(scene) > 3 and scene[3]:

@@ -1,10 +1,20 @@
-# 双端界面与操作核对
+# 三端界面与操作核对
 
 [项目首页](../README.md) · [使用说明](../使用说明.md) · [本地对照页](Preview.html) · [测试报告](../TEST_REPORT.md)
 
-以下六张图记录 0.1.0 的界面，来自 iOS 与 iPadOS 27.3 模拟器。首页和详情页显示从 Bangumi 公开目录加载的海报与条目。横屏截图来自应用在两台模拟器上播放的《Big Buck Bunny》无声节选。
+移动端六张图记录 0.1.0 的界面，来自 iOS 与 iPadOS 27.3 模拟器。首页和详情页显示从 Bangumi 公开目录加载的海报与条目。横屏截图来自应用在两台模拟器上播放的《Big Buck Bunny》无声节选。
 
 ## 应用界面
+
+[三设备组合图](Brand/Devices.svg)使用真实应用截图。MacBook Pro 为排版示意框，Mac 窗口来自 macOS 26.7.4 上的本地开发构建，可能与发布版有差异。选用深色首页搭配浅色移动详情，便于对比同一部作品的两种选集布局。媒体库仅在隔离环境中收藏公开条目，不含个人记录。
+
+### Mac
+
+[深色首页](Screenshots/Mac-Home.jpg) · [浅色首页](Screenshots/Mac-Light.jpg) · [作品详情](Screenshots/Mac-Detail.jpg) · [媒体库](Screenshots/Mac-Library.jpg) · [窗口播放](Screenshots/Mac-Playback.jpg) · [全屏播放](Screenshots/Mac-Fullscreen.jpg)
+
+[![Mac 首页](Screenshots/Mac-Home.jpg)](Screenshots/Mac-Home.jpg)
+
+### iPhone 与 iPad
 
 在 iPad 上收起侧栏后，导航移到顶部，番剧详情铺满横屏。iPhone 把常用入口放在屏幕底部。点首页海报进入[作品详情](../README.md)，横屏 iPad 分两列显示剧集，竖屏 iPhone 为单列。
 

@@ -5,7 +5,7 @@
 - [Kazumi](https://github.com/Predidit/Kazumi/tree/2.5.1)，Predidit 及贡献者，GNU GPL v3。参考实现与协议，未打包原 Flutter 客户端、品牌形象或私有凭证。许可原文见 [LICENSE](LICENSE)。
 - [KazumiRules](https://github.com/Predidit/KazumiRules)，© 2024 Predidit，MIT，许可见 [KazumiRules-MIT.txt](Licenses/KazumiRules-MIT.txt)。规则来自用户导入或远端仓库。
 - [Bangumi API](https://github.com/bangumi/api) 和 Bangumi 用户贡献的条目资料由公共网络接口运行时提供，图片与作品归各自权利人。界面截图仅用于功能说明和开发验收。
-- 《[Big Buck Bunny](https://peach.blender.org/about/)》© 2008 Blender Foundation / [www.bigbuckbunny.org](https://www.bigbuckbunny.org/)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。播放器截图来自在模拟器中播放的无声节选，按文档尺寸缩放并保留应用控件。应用和仓库均未附带该影片。视频轨取自[克拉根福大学 ITEC 开放数据集](https://dash.itec.aau.at/dash-dataset/)。
+- 《[Big Buck Bunny](https://peach.blender.org/about/)》© 2008 Blender Foundation / [www.bigbuckbunny.org](https://www.bigbuckbunny.org/)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。播放器截图来自在 Mac 客户端和移动设备模拟器中播放的无声节选，按文档尺寸缩放并保留应用控件。应用和仓库均未附带该影片。视频轨取自[克拉根福大学 ITEC 开放数据集](https://dash.itec.aau.at/dash-dataset/)。
 - [Firecore](https://firecore.com/infuse) 的 Infuse 是可选外部应用。使用第三方播放 URL 协议，不使用其品牌图形与 UI 资产。
 - 使用 Apple SDK 和随系统提供的 libxml2。未集成 Flutter、mpv、第三方跟踪或广告 SDK。
 - [The Movie Database](https://www.themoviedb.org/about/logos-attribution) 剧照服务为可选项。设置和关于使用 TMDB 官方提供的 [Blue Short 标识原件](https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg)，标识及在线图片权利归原权利人。使用时需遵守 [TMDB 条款](https://www.themoviedb.org/api-terms-of-use)。This product uses the TMDB API but is not endorsed or certified by TMDB.
