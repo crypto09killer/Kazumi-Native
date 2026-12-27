@@ -17,9 +17,9 @@
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 客户端 DMG"></a>
   <br>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows x64 便携 ZIP"></a>
-  <a href="https://github.com/styxyyc/Kazumi-Native/tree/android"><img src="Documentation/Brand/AndroidSource.svg" width="210" alt="Android 源码与构建指南"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/Kazumi-Android-0.2.0-debug.apk"><img src="Documentation/Brand/DownloadAndroid.svg" width="210" alt="下载 Android 0.2.0 调试签名预览版 APK"></a>
   <br>
-  <sub>移动版 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证　　Windows 0.6.1 · x64 预览版</sub>
+  <sub>iOS / iPadOS 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证<br>Windows 0.6.1 · x64 预览版　　Android 0.2.0 · 调试签名预览版</sub>
 </p>
 
 <p align="center">
@@ -104,7 +104,9 @@ GitHub 自动生成的 Source code 对应移动版。Mac 请选择上方的 Mac 
 
 ### Android · Android 8.0+
 
-[手机端 0.1.0 源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/android)已公开，暂无公开 APK。自行构建的调试包仅供本地试用。
+[下载 0.2.0 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/Kazumi-Android-0.2.0-debug.apk) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/SHA256SUMS.txt) · [版本说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.2.0) · [源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/android)
+
+此预览版使用调试签名。下载后核对 SHA-256，在 Android 手机上打开 APK 安装。应用不内置站点规则，详见[规则说明](https://github.com/styxyyc/Kazumi-Native/blob/android-v0.2.0/docs/SOURCES-020.md)。
 
 ## 开发
 
