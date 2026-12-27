@@ -2,15 +2,28 @@
 
 [项目首页](../README.md) · [使用说明](../使用说明.md) · [本地对照页](Preview.html) · [测试报告](../TEST_REPORT.md)
 
-本页使用 README 的六张模拟器实拍。海报与条目来自 Bangumi 公开目录，横屏播放画面是项目自制的静音样片。完整操作记录保留为文字，测试预览图和用户资料不随工程分发。
+以下六张图来自 iOS 与 iPadOS 27.3 模拟器。首页和详情页显示从 Bangumi 公开目录加载的海报与条目。横屏截图来自应用在两台模拟器上播放的《Big Buck Bunny》无声节选。
 
 ## 应用界面
 
+在 iPad 上收起侧栏后，导航移到顶部，番剧详情铺满横屏。iPhone 把常用入口放在屏幕底部。点首页海报进入[作品详情](../README.md)，横屏 iPad 分两列显示剧集，竖屏 iPhone 为单列。
+
+<p align="center">
+  <a href="Screenshots/Pad-HomeLandscape.jpg"><img src="Screenshots/Pad-HomeLandscape.jpg" width="71%" alt="iPad 顶部导航与横屏首页"></a>
+  <a href="Screenshots/Phone-Home.jpg"><img src="Screenshots/Phone-Home.jpg" width="22.7%" alt="iPhone 竖屏首页、今日放送和底部导航"></a>
+</p>
+
 | 场景 | iPhone 17 Pro Max | iPad Air 11 英寸 (M4) |
 | --- | --- | --- |
-| 首页 | [底部标签与精选](Screenshots/Phone-Home.jpg) | [横屏侧栏](Screenshots/Pad-HomeLandscape.jpg) |
+| 首页 | [底部标签与精选](Screenshots/Phone-Home.jpg) | [横屏顶部导航](Screenshots/Pad-HomeLandscape.jpg) |
 | 详情 | [追番、选集](Screenshots/Phone-Detail.jpg) | [简介与分集](Screenshots/Pad-Detail.jpg) |
-| 播放器 | [旋转与进度控制](Screenshots/Phone-RotateLandscape.jpg) | [横屏播放](Screenshots/Pad-RotateLandscape.jpg) |
+| 播放器 | [旋转与进度控制](Screenshots/Phone-Playback.jpg) | [横屏播放](Screenshots/Pad-Playback.jpg) |
+
+### 横屏播放
+
+[![iPad 实际导入并播放 Big Buck Bunny，通过底部控制条定位进度](Screenshots/Pad-Playback.jpg)](Screenshots/Pad-Playback.jpg)
+
+《[Big Buck Bunny](https://peach.blender.org/about/)》© 2008 Blender Foundation · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) · [片段来源与使用说明](../THIRD_PARTY_LICENSES.md)
 
 ## 辅助功能字号和窗口
 
@@ -58,7 +71,7 @@ iPhone 底栏有旋转按钮，切换方向应保持暂停状态和当前进度�
 
 ## 主屏图标
 
-在 **设置 → 外观 → 应用图标** 中选择颜色。默认使用暖霞琥珀。正式图标在 [Kazumi.icon](../Kazumi/Kazumi.icon) 和 [AlternateIcons](../Kazumi/AlternateIcons)。首次获取工程后执行 `python3 Scripts/PrepareAssets.py`，生成应用图标所需的蒙版和设置页预览。历史设计需加 `--concepts`。
+在 **设置 → 外观 → 应用图标** 中选择颜色。默认使用暖霞琥珀。正式图标在 [Kazumi.icon](../Kazumi/Kazumi.icon) 和 [AlternateIcons](../Kazumi/AlternateIcons)。仅在从源码开发时执行 `python3 Scripts/PrepareAssets.py`，生成应用图标所需的蒙版和设置页预览。历史设计需加 `--concepts`。
 
 ### 主屏配色
 

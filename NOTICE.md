@@ -12,7 +12,7 @@
 | Kazumi Native | © 2026 Kazumi Native 贡献者。2026-12-27 的移动版使用 SwiftUI 重建导航与界面，采用 AVFoundation、AVKit 和 VideoToolbox 处理播放与画面，重新实现媒体库、分集、数据同步和规则解析。具体差异见[功能对照](FEATURE_PARITY.md)和[变更记录](CHANGELOG.md)。 |
 | KazumiRules | [独立规则仓库](https://github.com/Predidit/KazumiRules/tree/c825b5b49d1628c4d56687f619da5ce740a17cae)采用 [MIT 许可](Licenses/KazumiRules-MIT.txt)，© 2024 Predidit。本仓库未附带可用站点规则合集、用户安装的规则或站点会话。 |
 | 图标与字体 | [上游美术说明](https://github.com/Predidit/Kazumi#美术资源)列明官方图标归 Yuquanaaa 所有，需单独获得授权。本项目使用自行设计的[分层图标](Kazumi/Kazumi.icon)及系统字体，不打包官方角色插画、图标或 Mi Sans 字体。 |
-| 演示及界面截图 | 《暮色湖畔》为本项目制作的静音演示片。说明图片来自测试环境。画面中出现的番剧海报、剧照、标志与条目资料等第三方内容，权利归各自权利人所有。 |
+| 演示及界面截图 | 《暮色湖畔》为本项目制作的静音演示片。播放截图使用《Big Buck Bunny》无声节选，© 2008 Blender Foundation，详见[素材归属和许可](THIRD_PARTY_LICENSES.md)。画面中出现的番剧海报、剧照、标志与条目资料等第三方内容，权利归各自权利人所有。 |
 
 ## 软件许可和再分发
 

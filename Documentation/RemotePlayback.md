@@ -28,6 +28,6 @@
 
 ## 验证范围
 
-先准备 README 中的本机测试服务，再运行 `KazumiTests/RendererIntegrationTests` 与 `KazumiUITests/RendererUITests`。服务提供设备描述，并响应设置网址、播放、暂停、定位、读状态、读进度、停止和错误请求。测试中使用的地址是模拟器 Debug 专用回环端点，媒体网址为保留的示例域名。测试服务不会转发、连接视频源或播放音视频。模拟器中真正解码的是项目自制无声短片。
+先准备[开发指南中的本机测试服务](../DEVELOPMENT.md#运行含真实系统播放器的测试)，再运行 `KazumiTests/RendererIntegrationTests` 与 `KazumiUITests/RendererUITests`。服务提供设备描述，并响应设置网址、播放、暂停、定位、读状态、读进度、停止和错误请求。测试中使用的地址是模拟器 Debug 专用回环端点，媒体网址为保留的示例域名。测试服务不会转发、连接视频源或播放音视频。模拟器中真正解码的是项目自制无声短片。
 
 这些验证覆盖控制端、协议行为和本机恢复。AirPlay 外播、实体电视格式兼容性与局域网权限提示需要实际设备。

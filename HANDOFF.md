@@ -2,9 +2,11 @@
 
 ## 打开项目
 
-第一次从 GitHub 获取工程后，在根目录执行 `python3 Scripts/PrepareAssets.py`。这会从设计源文件重建应用所需的 28 个 PNG。加上 `--concepts` 可同时重建历史方案，共 53 个文件。随后打开 [Kazumi.xcodeproj](Kazumi.xcodeproj)，选择共享 scheme **Kazumi**。部署目标为 iOS 和 iPadOS 27.0。本地 [KazumiCore 包](Core/Package.swift)随工程提供，无需 Flutter、账号或自建服务即可播放本机文件。编译和测试入口见 [README](README.md)，用户操作见[使用说明](使用说明.md)与[演示步骤](Documentation/Demo.md)，界面可按流程查看[对照页](Documentation/Preview.html)或[双端实拍](Documentation/Review.md)。
+已构建的 [0.1.0 未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.1.0) 随 GitHub Release 提供。用户只需[下载、重签和侧载](使用说明.md#安装到设备)。以下步骤供源码开发者使用。
 
-仓库不含安装包、完整测试图库、开发者凭据或用户数据。另行提供的本地工程根目录的 `交付` 用于放置本次导出的文件，按版本保留需要的包。独立源码压缩包不会嵌套其他安装包。复核交付版时可按[复测模拟器应用](Documentation/PlaybackChecks.md#复测解压后的模拟器应用)让独立的测试程序直接操作已经解压的应用。
+第一次从 GitHub 获取工程后，在根目录执行 `python3 Scripts/PrepareAssets.py`。这会从设计源文件重建应用所需的 28 个 PNG。加上 `--concepts` 可同时重建历史方案，共 53 个文件。随后打开 [Kazumi.xcodeproj](Kazumi.xcodeproj)，选择共享 scheme **Kazumi**。部署目标为 iOS 和 iPadOS 27.0。本地 [KazumiCore 包](Core/Package.swift)随工程提供，无需 Flutter、账号或自建服务即可播放本机文件。编译和测试入口见[开发指南](DEVELOPMENT.md)，用户操作见[使用说明](使用说明.md)与[演示步骤](Documentation/Demo.md)，界面可按流程查看[对照页](Documentation/Preview.html)或[双端实拍](Documentation/Review.md)。
+
+源码分支不含安装包、完整测试图库、开发者凭据或用户数据。另行提供的本地工程根目录的 `交付` 用于放置本次导出的文件，按版本保留需要的包。独立源码压缩包不会嵌套其他安装包。复核交付版时可按[复测模拟器应用](Documentation/PlaybackChecks.md#复测解压后的模拟器应用)让独立的测试程序直接操作已经解压的应用。
 
 ## 当前版本
 
@@ -21,8 +23,8 @@
 
 ## 复测顺序
 
-1. 先运行核心包离线测试。需要复测公开 API 或 KazumiRules 索引时，再按 README 指定环境变量。归档规则使用本地样本验证，测试不会依次向这些站点发送搜索。
-2. 系统集成和界面测试按设备串行运行。本阶段回归用常规字号，历史辅助功能测试仍可单独运行。为覆盖 HLS、下载、同步和投屏，先启动 [本机回环服务](README.md#运行含真实系统播放器的测试)。缺少服务时部分用例会跳过。测试用的临时凭据和媒体不应留在用户资料中。
+1. 先运行核心包离线测试。需要复测公开 API 或 KazumiRules 索引时，再按[开发指南](DEVELOPMENT.md)指定环境变量。归档规则使用本地样本验证，测试不会依次向这些站点发送搜索。
+2. 系统集成和界面测试按设备串行运行。本阶段回归用常规字号，历史辅助功能测试仍可单独运行。为覆盖 HLS、下载、同步和投屏，先启动 [本机回环服务](DEVELOPMENT.md#运行含真实系统播放器的测试)。缺少服务时部分用例会跳过。测试用的临时凭据和媒体不应留在用户资料中。
 3. 复查缺集处停播、手动切集、旋转、续播、切换音轨、缓冲恢复和管理空间。长时间测试见[播放器检查](Documentation/PlaybackChecks.md)。最新可复现结果和限制见[测试记录](TEST_REPORT.md)与[已知问题](KNOWN_ISSUES.md)。
 4. 如需真机安装，按[设备验收](Documentation/DeviceValidation.md)选择开发团队并配对设备。优先确认锁屏、画中画、后台、AirPlay、能耗和真实媒体兼容性。登录同步及第三方服务使用单独的测试账号和获准的资料。
 

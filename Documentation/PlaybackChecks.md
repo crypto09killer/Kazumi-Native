@@ -44,7 +44,7 @@ xcodebuild -project Kazumi.xcodeproj -scheme Kazumi -configuration Debug \
 - `RulePlaybackTests` 验证地址解析超时、取消后迟到的结果、切换失败、暂停重试、同集进度和上一次有效线路。
 - `testWaitRetryAndResumeSameEpisode` 使用保存在第 14 秒的本地进度，测试等待、重新连接、服务错误和再次尝试。
 - `testLargePlaybackFailureKeepsCloseVisible` 使用最大的辅助功能字号，检查竖屏、横屏、滚动和关闭入口。
-- `testStalledPlaybackAutomaticallyReturnsToVideo` 需要先启动 [README 中的本机测试服务](../README.md#运行含真实系统播放器的测试)。它提供一个独立播放列表，延迟第 3 段的后续字节。播放器应提示等待，在缓冲足够后自动继续。
+- `testStalledPlaybackAutomaticallyReturnsToVideo` 需要先启动 [开发指南中的本机测试服务](../DEVELOPMENT.md#运行含真实系统播放器的测试)。它提供一个独立播放列表，延迟第 3 段的后续字节。播放器应提示等待，在缓冲足够后自动继续。
 
 ## 编码与离线
 

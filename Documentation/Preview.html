@@ -57,8 +57,8 @@ header {
     background: var(--panel);
     border-bottom: 1px solid var(--line);
 }
-.identity { gap: 13px }
-#logo { border-radius: 24%; box-shadow: 0 2px 9px -3px #0a222945, inset 0 0 0 .6px var(--line) }
+.identity { gap: 9px }
+.identity picture, #logo { display: block }
 .identity b { font-size: 21px; font-weight: 710; letter-spacing: -.7px; line-height: 1.15 }
 .identity small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px }
 .controls, .step { gap: 12px }
@@ -107,12 +107,13 @@ figure .shot {
     max-width: 100%;
     flex: none;
     position: relative;
-    box-shadow: var(--shadow);
+    box-shadow: 0 0 0 var(--bezel) #111216, 0 0 0 calc(var(--bezel) + 1.5px) #91939b, 0 14px 29px -10px #11182866;
     cursor: zoom-in;
 }
+.shot { --bezel: 0px }
 .shot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none }
 .shot img { width: 100%; height: 100%; display: block; border-radius: inherit; image-orientation: from-image }
-figcaption { font-size: 13px; font-weight: 530; color: var(--muted); margin-top: 16px; white-space: nowrap }
+figcaption { font-size: 13px; font-weight: 530; color: var(--muted); margin-top: 24px; white-space: nowrap }
 footer { justify-content: space-between; align-items: center; padding: 12px 0 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); gap: 14px }
 footer a { text-decoration: none; display: flex; gap: 4px; align-items: center }
 footer svg { height: 14px; width: 14px }
@@ -130,7 +131,7 @@ dialog::backdrop { background: #000b }
     nav button:not([aria-current]):hover, .round:not(:disabled):hover { background: var(--line) }
     a:hover { text-decoration: underline }
     .toggle button:hover { color: var(--ink) }
-    .shot:hover { box-shadow: var(--shadow), 0 0 0 3px var(--panel) }
+    .shot:hover { outline: 2px solid var(--brand); outline-offset: calc(var(--bezel) + 4px) }
 }
 @media (max-width: 1000px) {
     nav { display: none }
@@ -143,7 +144,7 @@ dialog::backdrop { background: #000b }
     .identity { gap: 9px }
     .identity b { font-size: 18px }
     .identity small { display: none }
-    #logo { width: 32px; height: 32px }
+    #logo { width: 38px; height: 38px }
     #devices button { padding: 0 11px; font-size: 13px }
     .container { grid-template-rows: auto minmax(0,1fr); height: calc(100dvh - 66px); min-height: 565px }
     #chapters { position: static; min-height: 36px; grid-row: 1; margin: 13px 16px 0; max-width: calc(100vw - 32px); width: auto }
@@ -157,7 +158,7 @@ dialog::backdrop { background: #000b }
     .step .round { width: 33px; height: 33px }
     #mode button { padding: 0 9px; font-size: 12px }
     #stage { padding: 12px 0 15px; gap: 14px }
-    figcaption { margin-top: 9px; font-size: 12px }
+    figcaption { margin-top: 18px; font-size: 12px }
     footer { padding: 10px 0 12px }
 }
 @media (max-width: 500px) {
@@ -176,7 +177,10 @@ dialog::backdrop { background: #000b }
 <body>
 <header>
     <div class="identity">
-
+        <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="Brand/AppIconDark.png">
+            <img id="logo" src="Brand/AppIcon.png" width="50" height="50" alt="">
+        </picture>
         <div><b>Kazumi</b><small>iOS 与 iPadOS 27.3 模拟器</small></div>
     </div>
     <div id="compact"></div>
@@ -214,11 +218,12 @@ dialog::backdrop { background: #000b }
                 <button class="shot"><img alt=""></button>
                 <figcaption>iPad Air 11 英寸 M4</figcaption>
             </figure>
-            <p role="status" id="alert" hidden>没有找到这张截图，请将本页和 Screenshots 文件夹保存在同一目录。</p>
+            <p role="status" id="alert" hidden>没有找到这张截图，请将本页和 Screenshots、Brand 文件夹保存在同一目录。</p>
             <noscript>请打开 <a href="Review.md">操作与设计说明</a> 查看双端截图。</noscript>
         </div>
         <footer>
             <span>点击截图放大<span id="keyboard">　·　← → 翻页　·　Esc 关闭</span></span>
+            <a href="../THIRD_PARTY_LICENSES.md">图片出处</a>
             <a href="Review.md">操作与设计说明<svg viewBox="0 0 20 20"><path d="M5 15 15 5M6 5h9v9"/></svg></a>
         </footer>
     </main>
@@ -235,9 +240,9 @@ dialog::backdrop { background: #000b }
 "use strict";
 const groups = [
     ["双端界面", [
-        ["Home","首页推荐","点封面看详情。iPad 横屏将常用入口放在侧栏。",null,"HomeLandscape"],
-        ["Detail","作品详情","播放、追番和投屏放在简介上方，向下滚动即可查看分集。"],
-        ["RotateLandscape","横屏播放","轻点画面显示控制条，双击两侧跳转，长按临时加速。"]
+        ["Home","首页推荐","从今日放送选番。iPhone 使用底部标签，iPad 横屏使用顶部导航。",null,"HomeLandscape"],
+        ["Detail","作品详情","《葬送的芙莉莲》在手机上单列选集。iPad 收起侧栏后，横屏铺满窗口，分两列显示剧集。"],
+        ["Playback","横屏播放","《Big Buck Bunny》无声节选，© 2008 Blender Foundation，CC BY 3.0。轻点显示控制条，双击两侧跳转。"]
     ]]
 ];
 
@@ -288,7 +293,7 @@ function fit() {
     const width = stage.clientWidth - gap * (visible.length - 1);
     const ratios = visible.map(figure => {
         const img = figure.querySelector("img");
-        return img.naturalHeight ? img.naturalWidth / img.naturalHeight : (figure.id === "phone" ? .46 : .695);
+        return img.naturalHeight ? img.naturalWidth / img.naturalHeight : (figure.id === "phone" ? .46 : 1.44);
     });
     const units = ratios.reduce((n, r) => n + Math.pow(r, .8), 0);
     for (const [index, figure] of visible.entries()) {
@@ -297,12 +302,14 @@ function fit() {
         const caption = figure.querySelector("figcaption");
         const room = height - caption.offsetHeight - parseFloat(getComputedStyle(caption).marginTop);
         const available = width * Math.pow(ratio, .8) / units;
-        const h = Math.max(1, Math.min(available / ratio, room));
+        const safe = Math.min(26, available * .065);
+        const h = Math.max(1, Math.min((available - safe) / ratio, room - safe));
         const w = h * ratio;
         button.style.width = w + "px";
         button.style.height = h + "px";
-        button.style.setProperty("--radius", (Math.min(w, h) * (figure.id === "phone" ? .105 : .044)) + "px");
-        figure.style.width = Math.max(w, Math.min(available, 138)) + "px";
+        button.style.setProperty("--radius", (Math.min(w, h) * (figure.id === "phone" ? .143 : .027)) + "px");
+        button.style.setProperty("--bezel", Math.max(2, Math.min(11, Math.min(w, h) * (figure.id === "phone" ? .026 : .04))) + "px");
+        figure.style.width = Math.max(w + safe, Math.min(available, 138)) + "px";
     }
 }
 function items() {

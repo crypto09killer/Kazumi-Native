@@ -1,10 +1,12 @@
 # 验证记录
 
-> 本文件保留 0.1.0 的历史复测过程。仓库仅保留 README 使用的双端配图。原始测试截图、录屏和测试结果包不随源码分发。历史截图链接已整理为文字记录。
+> 本文件保留 0.1.0 的历史复测过程。仓库保留用于说明的双端截图与排版文件。原始测试截图、录屏和测试结果包不随源码分发。历史截图链接已整理为文字记录。
 
 测试工具链为 Xcode 27.3 (27C47)，iOS SDK 27.3，Swift 6.4.4，arm64。测试日期 2026-12-26 至 2026-12-27，时间按 UTC+8 记录。
 
 ## 交付版验证摘要
+
+**文档配图复测**（2026-12-27）。独立界面测试程序运行 0.1.0 的模拟器交付包。iPad Air 11 英寸 (M4) 收起侧栏，横屏从顶部导航搜索《葬送的芙莉莲》，确认详情页、分集列表和网格。iPad 与 iPhone 17 Pro Max 分别从系统“文件”导入《Big Buck Bunny》无声节选，暂停、转入横屏、拖动进度条并截图。三次检查均通过，未计入下表。对应[界面对照](Documentation/Review.md#应用界面)和[影片归属](THIRD_PARTY_LICENSES.md)。
 
 | 环境 | 结果 | 检查内容 |
 | --- | --- | --- |
@@ -257,7 +259,7 @@ iPad Air 11 英寸 M4 模拟器的独立 UI 测试 `DocumentPickerTests.testOpen
 
 ## 使用常规字号复测
 
-先按[运行指南](README.md#运行含真实系统播放器的测试)准备本机服务。用 `xcrun simctl list devices available` 查找目标标识，再把下面命令里的 `设备UDID` 替换为实际值。两台模拟器分开运行，可减少临时进程和缓存占用。使用 `xcodebuild` 时无需预先打开 Xcode。
+先按[运行指南](DEVELOPMENT.md#运行含真实系统播放器的测试)准备本机服务。用 `xcrun simctl list devices available` 查找目标标识，再把下面命令里的 `设备UDID` 替换为实际值。两台模拟器分开运行，可减少临时进程和缓存占用。使用 `xcodebuild` 时无需预先打开 Xcode。
 
 ```sh
 xcodebuild -project Kazumi.xcodeproj -scheme Kazumi -configuration Debug \

@@ -1,9 +1,11 @@
 """Check the mobile documentation, including GitHub links and the offline gallery."""
 from collections import Counter
 from pathlib import Path
+import base64
 import json
 import re
 import sys
+import xml.etree.ElementTree as XML
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +20,32 @@ def anchors(body):
     for title in TITLE.findall(body):
         yield "".join(ch for ch in title.lower().strip().replace(" ", "-") if ch.isalnum() or ch in "-_")
 
+
+def check_device_art():
+    """Reject mismatched captures and metadata in the two static layouts."""
+    for layout, expected in (
+        ("Devices.svg", ("Pad-Detail", "Phone-Detail")),
+        ("Player.svg", ("Phone-Playback",)),
+    ):
+        root = XML.parse(DOCS / "Brand" / layout).getroot()
+        images = root.findall(".//{http://www.w3.org/2000/svg}image")
+        if len(images) != len(expected):
+            raise ValueError(f"{layout} must contain {len(expected)} captures")
+        for name, image in zip(expected, images):
+            href = image.get("{http://www.w3.org/1999/xlink}href", "")
+            prefix = "data:image/jpeg;base64,"
+            if not href.startswith(prefix):
+                raise ValueError(f"{name} should embed the reviewed JPEG")
+            embedded = base64.b64decode(href[len(prefix):], validate=True)
+            original = (GALLERY / f"{name}.jpg").read_bytes()
+            # EXIF may be removed without changing the compressed scan.
+            scan = b"\xff\xda"
+            if b"Exif\x00\x00" in embedded or embedded[embedded.index(scan):] != original[original.index(scan):]:
+                raise ValueError(f"Check {name} preview content and metadata")
+
+
 def check():
+    check_device_art()
     docs = sorted(ROOT.glob("*.md")) + sorted(DOCS.glob("*.md"))
     bodies = {p: CODE.sub("", p.read_text(encoding="utf-8")) for p in docs}
     ids = {p: set(anchors(body)) for p, body in bodies.items()}

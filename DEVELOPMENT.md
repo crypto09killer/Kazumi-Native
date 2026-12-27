@@ -1,0 +1,75 @@
+# Kazumi Native 开发指南
+
+[项目首页](README.md) · [用户安装说明](使用说明.md#安装到设备) · [开发交接](HANDOFF.md) · [测试报告](TEST_REPORT.md)
+
+以下内容供修改源码和运行测试的开发者使用。安装已构建的版本可直接[下载 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.1.0/Kazumi-0.1.0-Unsigned.ipa)，重签后侧载。
+
+## 从源码构建
+
+使用装有 iOS 27 SDK 的 Mac。验证环境为 Xcode 27.3。克隆后，**先从仓库根目录生成应用图标**。脚本使用本机 Xcode 的 Icon Composer 和项目中的矢量设计生成分层蒙版及设置页缩略图。首次生成后即可正常开发。
+
+```sh
+python3 Scripts/PrepareAssets.py
+```
+
+然后打开 [Kazumi.xcodeproj](Kazumi.xcodeproj)，选择共享方案 **Kazumi** 和 iOS 27+ 模拟器，按 **⌘R** 运行。核心逻辑位于本地 Swift 包 [KazumiCore](Core/Package.swift)，无需配置服务密钥。真机安装需单独签名，步骤见[设备验收](Documentation/DeviceValidation.md)。
+
+在仓库根目录执行离线测试和无签名设备构建。
+
+```sh
+xcrun swift test --package-path Core --scratch-path .builds/core --jobs 2
+xcodebuild -project Kazumi.xcodeproj -scheme Kazumi -configuration Release \
+  -destination 'generic/platform=iOS' -derivedDataPath .builds/Device -jobs 2 \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO AD_HOC_CODE_SIGNING_ALLOWED=NO build
+```
+
+## 运行含真实系统播放器的测试
+
+先在工程根目录准备用于验证 HLS、下载和同步的本机回环服务。保持终端运行，在 Xcode 选一台模拟器执行 **Product → Test**。本轮常规字号回归的具体筛选参数见[测试命令](TEST_REPORT.md#使用常规字号复测)。
+
+```sh
+xcrun swift Scripts/SegmentFixture.swift Kazumi/Resources/Dusk.mp4 .builds/hls
+xcrun swift Scripts/AlternateTracks.swift .builds/hls
+python3 Scripts/OfflineFixture.py 5400
+```
+
+测试端口为 18374、18376 和 18377。Syncplay 用例利用系统 openssl 在本机生成临时证书。服务 90 分钟后关闭，可用 Control-C 提前结束。缺少必要服务时部分用例会跳过。公开目录的界面测试需要网络。
+
+<details>
+<summary>可选的联网测试、外部规则样本和代码检查</summary>
+
+仅在需要复测公开接口时启用第一条命令。第二条需要先在本地准备 [KazumiRules](https://github.com/Predidit/KazumiRules) 目录。
+
+```sh
+KAZUMI_NETWORK_TESTS=1 xcrun swift test --package-path Core --scratch-path .builds/core
+KAZUMI_RULES_DIR="$PWD/.reference/KazumiRules" xcrun swift test --package-path Core --scratch-path .builds/core
+xcrun swift-format lint --strict --recursive Kazumi Core/Sources/KazumiCore Core/Tests KazumiTests KazumiUITests Scripts
+python3 Scripts/CheckDocumentation.py
+```
+
+</details>
+
+## 已验证的范围
+
+| 环境 | 结果 |
+| --- | --- |
+| iPhone 17 Pro Max · 27.3 模拟器 | 常规字号 135 项通过，跳过 5 项 iPad 专用操作 |
+| iPad Air 11 英寸 (M4) · 27.3 模拟器 | 常规字号 140 项通过，包括窗口变化、侧栏和键盘 |
+| 脱敏工程 | 70 项离线核心测试通过，4 项按条件跳过。通用 iOS arm64 Release 未签名构建通过 |
+
+双端数字来自 [0.1.0 回归记录](TEST_REPORT.md#交付版验证摘要)。真机上的画中画、锁屏、后台、发热耗电，以及外部服务和实际接收设备仍需[逐项验证](KNOWN_ISSUES.md)。当前快照含移动版源码和 [macOS 规划](Documentation/MacPlan.md)。
+
+## 文档用图
+
+[设备对照图](Documentation/Brand/Devices.svg)用两张模拟器截图排版。iPad 横屏和 iPhone 竖屏分别使用 [Pad-Detail.jpg](Documentation/Screenshots/Pad-Detail.jpg) 和 [Phone-Detail.jpg](Documentation/Screenshots/Phone-Detail.jpg)。设备边框为示意，屏幕内为原始画面。后续换图先复核画面及元数据，再替换 SVG 的两处 JPEG 内容并运行 `python3 Scripts/CheckDocumentation.py`。不要提交整个测试目录、凭据、私人文件或观看记录。
+
+[本地对照页](Documentation/Preview.html)下载到本机后可离线打开。请保留旁边的 `Screenshots` 和 `Brand` 目录。方向键切换场景，点截图放大。[横屏预览](Documentation/Brand/Player.svg)对应[实际播放截图](Documentation/Screenshots/Phone-Playback.jpg)。两端播放截图使用有明确授权的影片片段，更新前请核对[素材来源及署名](THIRD_PARTY_LICENSES.md)。应用内置试播视频单独用于功能测试。
+
+## 后续开发
+
+| 任务 | 从这里开始 |
+| --- | --- |
+| 了解项目和下一步 | [AGENTS.md](AGENTS.md) · [交接记录](HANDOFF.md) · [开发路线](PROJECT_ROADMAP.md) · [待办](TASKS.md) |
+| 修改播放器或规则 | [架构](ARCHITECTURE.md) · [规则引擎](RULE_ENGINE.md) · [MKV](Documentation/Matroska.md) · [播放复测](Documentation/PlaybackChecks.md) |
+| 调整界面 | [设计规范](DESIGN_SYSTEM.md) · [图标源文件与界面对照](Documentation/Review.md#主屏图标) |
+| 追查已知问题 | [功能对照](FEATURE_PARITY.md) · [决策](DECISIONS.md) · [进度](PROGRESS.md) · [变更](CHANGELOG.md) |
