@@ -14,9 +14,9 @@
 
 <p align="center">
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 未签名 IPA"></a>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/macos-v0.2.1/Kazumi-macOS-0.2.1.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 客户端 DMG"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 客户端 DMG"></a>
   <br>
-  <sub>移动版 0.2.2 · 需重签　　Mac 版 0.2.1 · 临时签名，未公证</sub>
+  <sub>移动版 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证</sub>
 </p>
 
 <p align="center">
@@ -68,15 +68,19 @@ Mac 独立播放窗口可切换全屏。拖动进度条定位，直接调节音�
 2. 将 IPA 导入你信任的侧载工具，用自己的有效签名重签并安装。详细步骤见[安装说明](使用说明.md#安装到设备)。
 3. 打开 Kazumi，点 **＋ → 从“文件”选取** 播放自己的视频。手边没有视频时，选 **播放测试片** 即可试播。
 
-若直链打不开，到[版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)展开 **Assets**，选 `Kazumi-0.2.2-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
+若直链打不开，到[统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)展开 **Assets**，选 `Kazumi-0.2.2-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
 
-[移动版发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2) · 29.02 MiB · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa.sha256)
+[iPhone 与 iPad 版 0.2.2](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2) · 29.02 MiB · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa.sha256)
 
 ### Mac · macOS 26+
 
-[下载 DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/macos-v0.2.1/Kazumi-macOS-0.2.1.dmg)，打开后将 Kazumi 拖入「应用程序」。0.2.1 为临时签名，尚未完成 Apple 公证，系统可能阻止启动。Apple 芯片与 Intel 共用安装包，Intel 尚未实机验证。
+Mac 版 0.2.2 支持鼠标按页浏览、触控板横滑和关窗续播。在**设置 → 视频源规则**中可开启试播比较和卡顿换源，默认关闭。
 
-[ZIP 与校验](https://github.com/styxyyc/Kazumi-Native/releases/tag/macos-v0.2.1) · [Mac 使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos/使用说明.md) · [Mac 源码](https://github.com/styxyyc/Kazumi-Native/tree/macos) · [开发交接](https://github.com/styxyyc/Kazumi-Native/blob/macos/HANDOFF.md)
+[下载 DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg)，打开后将 Kazumi 拖入「应用程序」。0.2.2 为临时签名，尚未完成 Apple 公证，系统可能阻止启动。Apple 芯片与 Intel 共用安装包，Intel 尚未实机验证。
+
+[统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2) · [应用 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.zip) · [Mac SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2-SHA256SUMS.txt) · [Mac 源码 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2-Source.zip) · [Mac 使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos/使用说明.md) · [Mac 源码](https://github.com/styxyyc/Kazumi-Native/tree/macos) · [开发交接](https://github.com/styxyyc/Kazumi-Native/blob/macos/HANDOFF.md)
+
+GitHub 自动生成的 Source code 对应移动版。Mac 请选择上方的 Mac 源码 ZIP 或检出 `macos-v0.2.2` 标签。
 
 ## 开发
 
