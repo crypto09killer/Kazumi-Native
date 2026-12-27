@@ -102,7 +102,7 @@ def check():
     if ids[PREVIEW] != mac | android | windows | layouts | {"Home", "Detail", "Playback"}:
         errors.append("Unexpected or missing offline gallery scenes")
     filenames = {path.name for path in GALLERY.iterdir()}
-    for asset in layouts | {"DownloadMobile", "DownloadMac", "DownloadWindows"}:
+    for asset in layouts | {"DownloadMobile", "DownloadMac", "DownloadWindows", "AndroidSource"}:
         svg = DOCS / "Brand" / (asset + ".svg")
         XML.parse(svg)
         if not any(svg.name in body for body in bodies.values()):

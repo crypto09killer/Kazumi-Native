@@ -15,10 +15,11 @@
 <p align="center">
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 未签名 IPA"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 客户端 DMG"></a>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows x64 便携 ZIP"></a>
   <br>
-  <sub>移动版 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证　　Windows 0.6.1 · x64 预览版</sub><br>
-  <a href="https://github.com/styxyyc/Kazumi-Native/tree/android">Android 0.1.0 · 源码与构建指南</a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows x64 便携 ZIP"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/tree/android"><img src="Documentation/Brand/AndroidSource.svg" width="210" alt="Android 源码与构建指南"></a>
+  <br>
+  <sub>移动版 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证　　Windows 0.6.1 · x64 预览版</sub>
 </p>
 
 <p align="center">
