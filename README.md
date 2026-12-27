@@ -16,10 +16,10 @@
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 未签名 IPA"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 客户端 DMG"></a>
   <br>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows x64 便携 ZIP"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows x64 安装包 MSI"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/Kazumi-Android-0.2.0-debug.apk"><img src="Documentation/Brand/DownloadAndroid.svg" width="210" alt="下载 Android 0.2.0 调试签名预览版 APK"></a>
   <br>
-  <sub>iOS / iPadOS 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证<br>Windows 0.6.1 · x64 预览版　　Android 0.2.0 · 调试签名预览版</sub>
+  <sub>iOS / iPadOS 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证<br>Windows 1.0.0 · x64 未签名预发行版　　Android 0.2.0 · 调试签名预览版</sub>
 </p>
 
 <p align="center">
@@ -98,9 +98,9 @@ GitHub 自动生成的 Source code 对应移动版。Mac 请选择上方的 Mac 
 
 ### Windows · Windows 10 / 11 x64
 
-[下载 0.6.1 便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip.sha256) · [预览版说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.6.1) · [使用指南](Documentation/Windows.md)
+[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.0) · [使用指南](Documentation/Windows.md)
 
-完整解压到独立的可写文件夹，运行 `Kazumi.exe`。已包含 .NET 和 VLC，保留同目录的文件。预览版未签名，系统可能提示风险，请先核对来源与校验值。退出后删除解压目录即可移除程序。暂无 ARM64 原生包。
+双击 MSI 安装到当前账户，从开始菜单打开。若选便携 ZIP，完整解压到独立的可写文件夹后运行 `Kazumi.exe`。两种方式均已包含 .NET 和 LibVLC。预发行版未签名，请先核对下载来源与校验值。卸载后保留用户媒体库。暂无 ARM64 原生包。
 
 ### Android · Android 8.0+
 

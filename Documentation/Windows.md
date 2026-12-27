@@ -1,8 +1,21 @@
-# Windows 0.6.1 预览版
+# Windows 1.0.0 预发行版
 
-[下载 x64 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip) · [校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip.sha256) · [版本说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.6.1)
+[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.0)
 
-Windows 10 / 11 x64。使用 PowerShell 运行 `Get-FileHash .\Kazumi-0.6.1-win-x64.zip` 并比对 SHA-256。完整解压后启动 Kazumi.exe。包内包含 .NET 与 libVLC。未签名，未验证 ARM64。移除程序前请备份媒体库，删除程序目录不会清理独立用户数据。
+## 安装与更新
+
+适用于 Windows 10 1809 及以上和 Windows 11 x64。两个发行包内都包含 .NET 和 LibVLC，任选一个即可。当前预发行版未签名，尚无 ARM64 原生包。下载后在 PowerShell 中运行相应命令，与上方对应的 SHA-256 文件比对。
+
+```powershell
+Get-FileHash .\Kazumi-1.0.0-win-x64.msi -Algorithm SHA256
+Get-FileHash .\Kazumi-1.0.0-win-x64.zip -Algorithm SHA256
+```
+
+- **安装版**　双击 MSI，确认后安装到当前用户的 `%LOCALAPPDATA%\Programs\Kazumi Native`，从开始菜单打开。在 Windows「设置 → 应用」中卸载。
+- **便携版**　完整解压 ZIP 到独立可写目录，运行 `Kazumi.exe`。保留全部程序文件。要移除时，退出后删除该程序目录。
+- **更新**　在应用「设置 → 软件更新」保留「包含 Windows 预发行版」，点击「检查更新」。安装版下载 MSI，便携版下载 ZIP。便携版改用安装版时，请先退出，直接运行 MSI。
+
+两种方式使用同一个用户数据目录 `%LOCALAPPDATA%\Kazumi.Native`，卸载程序会保留其中的媒体库和视频。更新前可退出并备份该目录。媒体库副本和未完成的 Windows 后台下载需要 0.9.0 或更新的客户端。
 
 ## 从追番到续播
 
