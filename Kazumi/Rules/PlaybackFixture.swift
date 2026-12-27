@@ -1,0 +1,155 @@
+#if DEBUG && targetEnvironment(simulator)
+import Foundation
+import KazumiCore
+
+/// Simulator-only request adapter. Never installs into a normal library and never contacts a
+/// provider. Only the owned clip and the controlled HLS test host can be selected by this driver.
+struct PlaybackFixture: RuleTransport {
+    static let host = "player.example.org"
+    static let title = "暮色湖畔"
+    static let unavailable = "回归 · 暂不可用"
+    static let provider = "回归 · 本机样片"
+
+    static var active: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("-UITesting") && arguments.contains("-fixtureSources")
+            && UserDefaults.standard.string(forKey: "TestRunId").flatMap(UUID.init(uuidString:)) != nil
+    }
+
+    static func makeRule(_ name: String = provider) throws -> SourceRule {
+        let text = RuleExample.json
+            .replacingOccurrences(of: "本地练习", with: name)
+            .replacingOccurrences(of: "video.example.invalid", with: host)
+        guard let rule = try SourceRule.importing(text).first else { throw MediaError.unexpectedData }
+        return rule
+    }
+
+    @MainActor static func prepare(_ app: AppModel) {
+        guard active else { return }
+        do {
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("-fixtureEpisodeList") {
+                guard let url = Bundle.main.url(forResource: "Dusk", withExtension: "mp4") else {
+                    throw MediaError.badAddress
+                }
+                let show = Show(id: -63_123, title: title, episodeCount: 12)
+                let titles = [
+                    "湖边小站", "风停了", "归鸟", "渡口", "日落之前", "背光的山", "一封信", "萤火虫", "乘车的人",
+                    "末班车", "远方的灯", "月色如水",
+                ]
+                let tracks = titles.enumerated().map { offset, name in
+                    PlayTrack(number: offset + 1, name: name, url: url, rule: nil, provider: provider)
+                }
+                app.edit(show) {
+                    $0.intro = 6
+                    for n in [1, 2] { $0.record(.init(episode: n, elapsed: 40, duration: 40, completed: true)) }
+                    $0.record(.init(episode: 10, elapsed: 19, duration: 40))
+                    $0.record(.init(episode: 3, elapsed: 15, duration: 40))
+                }
+                app.playback = Playlist(request: PlayRequest(show, number: 3), tracks: tracks, initial: 2)
+                return
+            }
+            if arguments.contains("-fixtureStalledHLS") {
+                guard let remote = URL(string: "http://127.0.0.1:18374/Wait.m3u8") else {
+                    throw MediaError.badAddress
+                }
+                let show = Show(id: -63_122, title: title, episodeCount: 2)
+                let track = PlayTrack(number: 1, name: "第 1 集", url: remote, rule: nil, provider: provider)
+                app.resolveTrack = { _ in remote }
+                app.playback = Playlist(request: PlayRequest(show), tracks: [track], initial: 0)
+                return
+            }
+            if arguments.contains("-fixturePlaybackRecovery") {
+                try recovery(in: app, slow: arguments.contains("-fixtureSlow"))
+                return
+            }
+            if !CatalogFixture.active { try app.ruleStore.install([makeRule(unavailable), makeRule()]) }
+            let selection =
+                ProcessInfo.processInfo.arguments.contains("-fixtureSelection")
+                && ProcessInfo.processInfo.arguments.contains("-fixtureDownloads")
+            app.resolveTrack = { track in
+                if selection, track.url.host() == host, track.rule?.name == provider,
+                    (1...2).contains(track.number), track.url.path == "/a/\(track.number).mp4"
+                {
+                    let path = track.number == 1 ? "Dusk.mp4" : "Master.m3u8"
+                    guard let local = URL(string: "http://127.0.0.1:18374/" + path) else {
+                        throw MediaError.badAddress
+                    }
+                    return local
+                }
+                return try resolve(track)
+            }
+            app.play(
+                Show(id: -63_120, title: title, episodeCount: 2), episode: 1,
+                action: selection ? .chooseDownloads : .play)
+        } catch { app.notice = readableError(error) }
+    }
+
+    @MainActor private static func recovery(in app: AppModel, slow: Bool) throws {
+        guard app.playback == nil else { return }
+        let show = Show(id: -63_121, title: title, episodeCount: 2)
+        let scene = try WebAddress.checked("https://player.example.org/a/1.mp4")
+        let track = PlayTrack(number: 1, name: "第 1 集", url: scene, rule: try makeRule(), provider: provider)
+        var attempts = slow ? 0 : 1
+        app.resolveTrack = { track in
+            attempts += 1
+            switch attempts {
+            case 1: try await Task.sleep(for: .seconds(60))
+            case 2: throw MediaError.status(503)
+            default: break
+            }
+            return try resolve(track)
+        }
+        app.edit(show) { $0.record(PlaybackMark(episode: 1, elapsed: 14, duration: 40)) }
+        app.playback = Playlist(request: PlayRequest(show), tracks: [track], initial: 0)
+    }
+
+    func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
+        guard request.httpMethod == "GET", let url = request.url, url.host() == Self.host else {
+            throw MediaError.badAddress
+        }
+        if rule.name == Self.unavailable { throw MediaError.status(503) }
+        guard rule.name == Self.provider else { throw MediaError.unexpectedData }
+        switch url.path {
+        case "/search":
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            guard query?.first(where: { $0.name == "q" })?.value == Self.title else {
+                throw MediaError.unexpectedData
+            }
+            return Data(RuleExample.results.utf8)
+        case "/show/42":
+            // The trailer is intentionally mixed with regular episodes. The second source
+            // advertises them in reverse order so that switching cannot rely on array position.
+            let html = """
+                <html><body>
+                  <ul>
+                    <li><a href="/trailer.mp4">预告</a></li>
+                    <li><a href="/a/1.mp4">第 1 集</a></li>
+                    <li><a href="/a/2.mp4">第 2 集</a></li>
+                  </ul>
+                  <ul>
+                    <li><a href="/b/2.m3u8">EP02</a></li>
+                    <li><a href="/b/1.m3u8">EP01</a></li>
+                  </ul>
+                </body></html>
+                """
+            return Data(html.utf8)
+        default: throw MediaError.status(404)
+        }
+    }
+
+    static func resolve(_ track: PlayTrack) throws -> URL {
+        guard track.rule?.name == provider, track.url.host() == host, (1...2).contains(track.number) else {
+            throw MediaError.badAddress
+        }
+        switch track.url.path {
+        case "/a/\(track.number).mp4":
+            if let file = Bundle.main.url(forResource: "Dusk", withExtension: "mp4") { return file }
+        case "/b/\(track.number).m3u8":
+            if let url = URL(string: "http://127.0.0.1:18374/Tracks.m3u8") { return url }
+        default: break
+        }
+        throw MediaError.unexpectedData
+    }
+}
+#endif

@@ -58,3 +58,8 @@ AuthKey_*
 *.realm*
 *.cookies
 Kazumi-Library*.json
+
+# 本机根据矢量设计和生成器制作的蒙版及设置页缩略图
+**/*.icon/Assets/*.png
+/Kazumi/Assets.xcassets/HomeIcons/**/*.png
+/Documentation/Screenshots/*.png

@@ -1,0 +1,185 @@
+{
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Moon",
+          "image-name": "Moon.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.37255,0.06667,0.91765,1.00000",
+                  "srgb:0.14510,0.39608,0.99216,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.35,
+                    "y": 0.66
+                  },
+                  "stop": {
+                    "x": 0.67,
+                    "y": 0.46
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.61569,0.44314,1.00000,1.00000",
+                  "srgb:0.21176,0.55294,1.00000,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:0.69020,0.69020,0.69020,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.31
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.6
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.55,
+        "depth": 0.15
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Sky",
+          "image-name": "Sky.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.00000,0.87451,1.00000,1.00000",
+                  "srgb:0.07451,0.31373,0.98039,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.38,
+                    "y": 0.24
+                  },
+                  "stop": {
+                    "x": 0.49,
+                    "y": 0.53
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.17647,0.86275,0.99216,1.00000",
+                  "srgb:0.09412,0.81961,0.96078,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:0.95686,0.95686,0.95686,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.26
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.58
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.43,
+        "depth": 0.17
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  },
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:1.00000,1.00000,1.00000,1.00000",
+          "srgb:0.94902,0.96078,0.98824,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.13333,0.13725,0.17255,1.00000",
+          "srgb:0.05098,0.06275,0.10196,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    }
+  ],
+  "features": [
+    "refractivity"
+  ]
+}

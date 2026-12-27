@@ -1,0 +1,124 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.00784,0.21961,0.30980,1.00000",
+      "srgb:0.01569,0.10588,0.19608,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.2,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.75,
+        "y": 0.87
+      }
+    }
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Wave",
+          "image-name": "Wave.svg",
+          "fill": {
+            "linear-gradient": [
+              "srgb:0.71373,0.97647,1.00000,1.00000",
+              "srgb:0.06275,0.87059,0.81176,1.00000"
+            ],
+            "orientation": {
+              "start": {
+                "x": 0.29,
+                "y": 0.19
+              },
+              "stop": {
+                "x": 0.34,
+                "y": 0.8
+              }
+            }
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.34
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.159
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Beam",
+          "image-name": "Beam.svg",
+          "fill": {
+            "linear-gradient": [
+              "srgb:0.05882,0.69412,0.87451,1.00000",
+              "srgb:0.73333,1.00000,0.96078,1.00000"
+            ],
+            "orientation": {
+              "start": {
+                "x": 0.3,
+                "y": 0.25
+              },
+              "stop": {
+                "x": 0.85,
+                "y": 0.51
+              }
+            }
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.26
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.159
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Reel",
+          "image-name": "Reel.svg",
+          "fill": {
+            "linear-gradient": [
+              "srgb:0.05490,0.43529,0.96863,1.00000",
+              "srgb:0.20784,0.95686,0.74902,1.00000"
+            ],
+            "orientation": {
+              "start": {
+                "x": 0.31,
+                "y": 0.78
+              },
+              "stop": {
+                "x": 0.82,
+                "y": 0.45
+              }
+            }
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.27
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.159
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

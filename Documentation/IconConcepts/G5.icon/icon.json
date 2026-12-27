@@ -1,0 +1,319 @@
+{
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Upper",
+          "image-name": "Upper.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,1.00000,0.99216,1.00000",
+                  "srgb:1.00000,0.93333,0.88627,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.49,
+                    "y": 0.2
+                  },
+                  "stop": {
+                    "x": 0.25,
+                    "y": 0.6
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,1.00000,0.99216,1.00000",
+                  "srgb:1.00000,0.93333,0.88627,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.49,
+                    "y": 0.2
+                  },
+                  "stop": {
+                    "x": 0.25,
+                    "y": 0.6
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.25
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": true,
+        "value": 0.076
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.36,
+        "depth": 0.038
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Arrow",
+          "image-name": "Arrow.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,0.90588,0.80000,1.00000",
+                  "srgb:1.00000,1.00000,0.98039,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.28,
+                    "y": 0.37
+                  },
+                  "stop": {
+                    "x": 0.73,
+                    "y": 0.56
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,0.90588,0.80000,1.00000",
+                  "srgb:1.00000,1.00000,0.98039,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.28,
+                    "y": 0.37
+                  },
+                  "stop": {
+                    "x": 0.73,
+                    "y": 0.56
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:0.91765,0.91765,0.91765,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.27
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": true,
+        "value": 0.076
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.38,
+        "depth": 0.038
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Lower",
+          "image-name": "Lower.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,0.90196,0.78824,1.00000",
+                  "srgb:1.00000,0.97255,0.94902,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.3,
+                    "y": 0.55
+                  },
+                  "stop": {
+                    "x": 0.44,
+                    "y": 0.81
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,0.90196,0.78824,1.00000",
+                  "srgb:1.00000,0.97255,0.94902,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.3,
+                    "y": 0.55
+                  },
+                  "stop": {
+                    "x": 0.44,
+                    "y": 0.81
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:0.76078,0.76078,0.76078,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.24
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": true,
+        "value": 0.076
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.36,
+        "depth": 0.038
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Rim",
+          "image-name": "Rim.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,0.96471,0.89804,1.00000",
+                  "srgb:1.00000,0.80000,0.59216,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,0.96471,0.89804,1.00000",
+                  "srgb:1.00000,0.80000,0.59216,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:0.87843,0.87843,0.87843,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.18
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": true,
+        "value": 0.076
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.36,
+        "depth": 0.038
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  },
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.90588,0.44706,0.25098,1.00000",
+          "srgb:0.68235,0.24706,0.11373,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.47059,0.17647,0.09804,1.00000",
+          "srgb:0.23137,0.05098,0.06275,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    }
+  ],
+  "features": [
+    "refractivity"
+  ]
+}

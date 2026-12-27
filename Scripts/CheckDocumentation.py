@@ -1,0 +1,87 @@
+"""Check the mobile documentation, including GitHub links and the offline gallery."""
+from collections import Counter
+from pathlib import Path
+import json
+import re
+import sys
+from urllib.parse import unquote, urlsplit
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "Documentation"
+PREVIEW = DOCS / "Preview.html"
+GALLERY = DOCS / "Screenshots"
+LINK = re.compile(r'!?\[[^\]\n]*\]\(([^)\s]+)\)|(?:src|srcset|href)="([^"]+)"')
+TITLE = re.compile(r"^#{1,6}\s+(.+)$", re.M)
+CODE = re.compile(r"^[ \t]*\x60\x60\x60.*?^[ \t]*\x60\x60\x60\s*$|\x60[^\x60\n]+\x60", re.M | re.S)
+
+
+def anchors(body):
+    for title in TITLE.findall(body):
+        yield "".join(ch for ch in title.lower().strip().replace(" ", "-") if ch.isalnum() or ch in "-_")
+
+
+def check():
+    docs = sorted(ROOT.glob("*.md")) + sorted(DOCS.glob("*.md"))
+    bodies = {p: CODE.sub("", p.read_text(encoding="utf-8")) for p in docs}
+    ids = {p: set(anchors(body)) for p, body in bodies.items()}
+    html = PREVIEW.read_text(encoding="utf-8")
+    groups = json.JSONDecoder().raw_decode(html.split("const groups = ", 1)[1])[0]
+    scenes = [scene for _, entries in groups for scene in entries]
+    ids[PREVIEW] = {scene[0] for scene in scenes}
+    if len(ids[PREVIEW]) != len(scenes):
+        raise ValueError("Duplicate scene ID in Preview.html")
+    errors, images = [], set()
+    counts = Counter()
+
+    def require(origin, url):
+        parts = urlsplit(url)
+        if parts.scheme in {"http", "https", "mailto"} or url.startswith("data:"):
+            return
+        relative = unquote(parts.path)
+        dest = (origin.parent / relative).resolve() if relative else origin
+        label = f"{origin.relative_to(ROOT)} → {url}"
+        if parts.scheme or parts.netloc or not dest.is_relative_to(ROOT) or not dest.exists():
+            errors.append(label)
+            return
+        # Case-insensitive filesystems can mask broken GitHub URLs.
+        node = dest
+        while node != ROOT:
+            if not any(p.name == node.name for p in node.parent.iterdir()):
+                errors.append(f"Case mismatch: {label}")
+                return
+            node = node.parent
+        fragment = unquote(parts.fragment)
+        if fragment and dest in ids and fragment not in ids[dest]:
+            errors.append(f"Missing section: {label}")
+        if dest.parent == GALLERY:
+            images.add(dest)
+        counts["links"] += 1
+
+    for page, body in bodies.items():
+        for md, inline in LINK.findall(body):
+            require(page, md or inline)
+    for _, inline in LINK.findall(html):
+        if inline:
+            require(PREVIEW, inline)
+    extension = re.search(r'\+ key \+ "(\.[a-z]+)"', html).group(1)
+    for scene in scenes:
+        for device in ("Phone", "Pad"):
+            variants = [scene[0]]
+            if len(scene) > 3 and scene[3]:
+                variants.append(scene[3])
+            if device == "Pad" and len(scene) > 4 and scene[4]:
+                variants.append(scene[4])
+            for name in variants:
+                require(PREVIEW, f"Screenshots/{device}-{name}{extension}")
+    extras = sorted(p.name for p in GALLERY.iterdir() if p.suffix.lower() in {".jpg", ".png"} and p not in images)
+    print(f"{len(docs)} Markdown files, {counts['links']} links, {len(scenes)} scenes, {len(images)} images")
+    if extras:
+        print("Review unreferenced previews:", ", ".join(extras))
+    for error in errors:
+        print(error, file=sys.stderr)
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    sys.exit(check())

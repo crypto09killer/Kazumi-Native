@@ -1,0 +1,176 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.09412,0.19216,0.50196,1.00000",
+      "srgb:0.01569,0.05490,0.20392,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.21,
+        "y": 0.02
+      },
+      "stop": {
+        "x": 0.85,
+        "y": 0.95
+      }
+    }
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Spine",
+          "image-name": "Spine.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.98039,1.00000,1.00000,1.00000",
+                  "srgb:0.74902,0.96078,1.00000,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.32,
+                    "y": 0.25
+                  },
+                  "stop": {
+                    "x": 0.6,
+                    "y": 0.85
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.96471,1.00000,1.00000,1.00000",
+                  "srgb:0.55686,0.91765,1.00000,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:0.95686,0.95686,0.95686,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Signal",
+          "image-name": "Signal.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "automatic-gradient": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "automatic-gradient": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.38
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.14
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Rise",
+          "image-name": "Rise.svg",
+          "fill": {
+            "linear-gradient": [
+              "srgb:0.16471,0.72941,1.00000,1.00000",
+              "srgb:0.58824,1.00000,0.95686,1.00000"
+            ],
+            "orientation": {
+              "start": {
+                "x": 0.25,
+                "y": 0.6
+              },
+              "stop": {
+                "x": 0.78,
+                "y": 0.2
+              }
+            }
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.21
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.29
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Fall",
+          "image-name": "Fall.svg",
+          "fill": {
+            "linear-gradient": [
+              "srgb:0.39608,0.45490,1.00000,1.00000",
+              "srgb:0.00000,0.85098,1.00000,1.00000"
+            ],
+            "orientation": {
+              "start": {
+                "x": 0.25,
+                "y": 0.4
+              },
+              "stop": {
+                "x": 0.76,
+                "y": 0.94
+              }
+            }
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.32
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.26
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

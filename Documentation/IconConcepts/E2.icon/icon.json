@@ -1,0 +1,185 @@
+{
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Sun",
+          "image-name": "Sun.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.00000,0.87059,0.99608,1.00000",
+                  "srgb:0.00000,0.28235,0.98431,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.28,
+                    "y": 0.29
+                  },
+                  "stop": {
+                    "x": 0.6,
+                    "y": 0.64
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.09412,0.98039,0.98431,1.00000",
+                  "srgb:0.13725,0.43529,0.99608,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:0.98039,0.98039,0.98039,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.29
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.66
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.44,
+        "depth": 0.125
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Glass",
+          "image-name": "Glass.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.24706,0.00784,0.99216,1.00000",
+                  "srgb:0.12941,0.00000,0.82353,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.32,
+                    "y": 0.76
+                  },
+                  "stop": {
+                    "x": 0.64,
+                    "y": 0.47
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.56863,0.47059,1.00000,1.00000",
+                  "srgb:0.13725,0.07451,0.95294,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "automatic-gradient": "srgb:0.60784,0.60784,0.60784,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.23
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.53
+      },
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.44,
+        "depth": 0.12
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  },
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:1.00000,1.00000,1.00000,1.00000",
+          "srgb:0.94902,0.96078,0.98824,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.13333,0.13725,0.17255,1.00000",
+          "srgb:0.05098,0.06275,0.10196,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    }
+  ],
+  "features": [
+    "refractivity"
+  ]
+}
