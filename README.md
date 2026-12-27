@@ -8,7 +8,7 @@
 <h1 align="center">Kazumi Native</h1>
 
 <p align="center">
-  <strong>为 iPhone、iPad、Mac、Windows 和 Android 打造的原生动漫播放器</strong><br>
+  <strong>为 iPhone、iPad、Mac、Windows、Android 和 HarmonyOS 打造的原生动漫播放器</strong><br>
   发现新番，整季导入，接着上次的进度看。
 </p>
 
@@ -18,8 +18,9 @@
   <br>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows x64 安装包 MSI"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/Kazumi-Android-0.2.0-debug.apk"><img src="Documentation/Brand/DownloadAndroid.svg" width="210" alt="下载 Android 0.2.0 调试签名预览版 APK"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap"><img src="Documentation/Brand/DownloadHarmonyOS.svg" width="210" alt="下载 HarmonyOS 0.1.0 未签名预览版 HAP"></a>
   <br>
-  <sub>iOS / iPadOS 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证<br>Windows 1.0.0 · x64 未签名预发行版　　Android 0.2.0 · 调试签名预览版</sub>
+  <sub>iOS / iPadOS 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证<br>Windows 1.0.0 · x64 未签名预发行版　　Android 0.2.0 · 调试签名预览版<br>HarmonyOS 0.1.0 · 未签名预览版，手机和平板共用</sub>
 </p>
 
 <p align="center">
@@ -107,6 +108,14 @@ GitHub 自动生成的 Source code 对应移动版。Mac 请选择上方的 Mac 
 [下载 0.2.0 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/Kazumi-Android-0.2.0-debug.apk) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/SHA256SUMS.txt) · [版本说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.2.0) · [源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/android)
 
 此预览版使用调试签名。下载后核对 SHA-256，在 Android 手机上打开 APK 安装。应用不内置站点规则，详见[规则说明](https://github.com/styxyyc/Kazumi-Native/blob/android-v0.2.0/docs/SOURCES-020.md)。
+
+### HarmonyOS · 7.0.0.130
+
+[下载 0.1.0 未签名 HAP](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap.sha256) · [版本说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.0) · [源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/harmonyos)
+
+目标为 Pura 90 Pro Max（SCA-AL00）和 MatePad Pro 12.2 英寸 2025 款（MRDI-W10）。两款设备共用此包，**安装前需要自行签名**。已完成主机测试和 SDK 界面预览，两款真机仍待验证。
+
+[手机首页](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/screenshots/Phone-Home.jpg)使用底部导航，[平板详情](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/screenshots/Pad-Detail.jpg)使用双列选集。可从「＋」打开自己的文件或 HTTPS 媒体直链，也可[配置视频源](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/SOURCES.md)。查看[与 iOS 的差异](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/IOS.md)及[验收记录](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/TEST_REPORT.md)。
 
 ## 开发
 
