@@ -22,9 +22,9 @@
 </p>
 
 <p align="center">
-  <a href="Documentation/Brand/AllDevices.svg"><img src="Documentation/Brand/AllDevices.svg" width="100%" alt="iPhone 与 iPad 分别以单列和双列显示葬送的芙莉莲，后方为 Mac 首页与 Windows 媒体库"></a>
+  <a href="Documentation/Brand/FiveDevices.svg"><img src="Documentation/Brand/FiveDevices.svg" width="100%" alt="Android 展示首页，iPhone 与 iPad 分别以单列和双列显示葬送的芙莉莲，后方为 Mac 首页与 Windows 媒体库"></a>
   <br>
-  <sub><a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone</a> · <a href="Documentation/Screenshots/Mac-Home.jpg">Mac</a> · <a href="Documentation/Screenshots/Pad-Detail.jpg">iPad</a> · <a href="Documentation/Screenshots/Windows-Library.jpg">Windows</a> · <a href="Documentation/Brand/AppleDevices.svg">Apple 三设备原图</a></sub>
+  <sub><a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone</a> · <a href="Documentation/Screenshots/Mac-Home.jpg">Mac</a> · <a href="Documentation/Screenshots/Pad-Detail.jpg">iPad</a> · <a href="Documentation/Screenshots/Windows-Library.jpg">Windows</a> · <a href="Documentation/Screenshots/Android-Home.jpg">Android</a> · <a href="Documentation/Brand/AppleDevices.svg">Apple 三设备原图</a></sub>
 </p>
 
 <p align="center">
@@ -35,14 +35,14 @@
 
 在 [iPhone 首页](Documentation/Screenshots/Phone-Home.jpg)浏览今日放送，或从 [iPad 顶部导航](Documentation/Screenshots/Pad-HomeLandscape.jpg)打开时间表。点海报看简介和评分，选「追番」把作品留在媒体库。想换一批推荐，点[交叉箭头](使用说明.md#首页轮换)，收藏和观看顺序保持不变。
 
-在 Windows 上，按自己的习惯调整首页片架的顺序，或从时间表查看本周放送。Android 手机上可以搜索片名，点爱心收藏。
+在 Windows 上，按自己的习惯调整首页片架的顺序，或从时间表查看本周放送。在 [Android 首页](Documentation/Screenshots/Android-Home.jpg)查看今日放送，或[搜索片名](Documentation/Screenshots/Android-Search.jpg)打开详情，点爱心收藏。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Documentation/Screenshots/Windows-Home.jpg">
   <img src="Documentation/Screenshots/Windows-Light.jpg" alt="Windows 首页的精选作品与今日放送">
 </picture>
 
-## 一部作品，四种原生布局
+## 从作品详情到选集
 
 手机上单列翻看每集简介，iPad 横屏收起侧栏后并排显示两列。Mac 上也可以收起侧栏，把整个窗口留给作品和剧集。打开 [Windows 详情页](Documentation/Screenshots/Windows-Detail.jpg)，在分集列表里切换海报和列表视图。
 

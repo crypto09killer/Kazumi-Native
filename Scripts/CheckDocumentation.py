@@ -25,6 +25,7 @@ def check_device_art():
     """Reject mismatched captures and metadata in the static layouts."""
     for layout, expected in (
         ("AppleDevices.svg", ("Mac-Home", "Pad-Detail", "Phone-Detail")),
+        ("FiveDevices.svg", ("Mac-Home", "Windows-Library", "Pad-Detail", "Phone-Detail", "Android-Home")),
         ("AllDevices.svg", ("Mac-Home", "Windows-Library", "Pad-Detail", "Phone-Detail")),
         ("WindowsDevice.svg", ("Windows-Library",)),
         ("Player.svg", ("Phone-Playback",)),
@@ -96,8 +97,9 @@ def check():
     if mac != expected:
         errors.append(f"Mac gallery mismatch: {mac ^ expected}")
     windows = {name.replace("Mac-", "Windows-") for name in expected}
-    layouts = {"AllDevices", "AppleDevices", "WindowsDevice"}
-    if ids[PREVIEW] != mac | windows | layouts | {"Home", "Detail", "Playback"}:
+    android = {"Android-Home", "Android-Search"}
+    layouts = {"FiveDevices", "AllDevices", "AppleDevices", "WindowsDevice"}
+    if ids[PREVIEW] != mac | android | windows | layouts | {"Home", "Detail", "Playback"}:
         errors.append("Unexpected or missing offline gallery scenes")
     filenames = {path.name for path in GALLERY.iterdir()}
     for asset in layouts | {"DownloadMobile", "DownloadMac", "DownloadWindows"}:
@@ -113,20 +115,24 @@ def check():
         if scene[0] in layouts:
             require(PREVIEW, f"Brand/{scene[0]}.svg")
             continue
-        if scene[0] in mac | windows:
+        if scene[0] in mac | android | windows:
             name = scene[0] + extension
             require(PREVIEW, f"Screenshots/{name}")
             if name not in filenames:
                 errors.append(f"Missing capture or case mismatch: {name}")
                 continue
             data = (GALLERY / name).read_bytes()
-            if scene[0] in windows:
+            if scene[0] in android | windows:
                 frame = re.search(rb"\xff[\xc0\xc1\xc2]..\x08(.{4})", data, re.S)
                 if not frame:
                     raise ValueError(f"Missing JPEG frame: {name}")
                 dims = frame.group(1)
                 ratio = int.from_bytes(dims[2:], "big") / int.from_bytes(dims[:2], "big")
                 target = 16/9 if scene[0].endswith(("Playback", "Fullscreen")) else 1180/780
+                if scene[0] in android:
+                    target = 390/844
+                    if dims != bytes.fromhex("034c0186"):
+                        errors.append(f"Unexpected Android dimensions: {name}")
                 if abs(ratio - target) > .005 or any(mark in data for mark in (b"GPS", b"XMP", b"\\Users\\")):
                     errors.append(f"Check aspect ratio or metadata: {name}")
             if not (data.startswith(bytes.fromhex("ffd8")) and data.endswith(bytes.fromhex("ffd9"))):

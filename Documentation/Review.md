@@ -1,10 +1,14 @@
-# 四设备界面与操作核对
+# 五设备界面与操作核对
 
 [项目首页](../README.md) · [使用说明](../使用说明.md) · [本地对照页](Preview.html) · [测试报告](../TEST_REPORT.md)
 
 移动端六张图记录 0.1.0 的界面，来自 iOS 与 iPadOS 27.3 模拟器。首页和详情页显示从 Bangumi 公开目录加载的海报与条目。横屏截图来自应用在两台模拟器上播放的《Big Buck Bunny》无声节选。
 
 ## 应用界面
+
+[五设备主图](Brand/FiveDevices.svg) · [Android 首页](Screenshots/Android-Home.jpg) · [Android 搜索](Screenshots/Android-Search.jpg)
+
+Android 画面来自 [0.1.0 分支实拍](https://github.com/styxyyc/Kazumi-Native/tree/7d0ee7bbebaa7c3478eca7c6c9343956fc4e1af9/docs/screenshots)，原始尺寸 390 × 844。手机外框为排版示意。
 
 [四设备概览](Brand/AllDevices.svg) · [Windows 说明](Windows.md) · [浅色首页](Screenshots/Windows-Light.jpg) · [深色首页](Screenshots/Windows-Home.jpg)
 
