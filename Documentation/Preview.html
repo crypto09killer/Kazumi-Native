@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>Kazumi · 三端界面</title>
+<title>Kazumi · 四设备界面</title>
 
 <style>
 :root {
@@ -181,7 +181,7 @@ dialog::backdrop { background: #000b }
             <source media="(prefers-color-scheme: dark)" srcset="Brand/AppIconDark.png">
             <img id="logo" src="Brand/AppIcon.png" width="50" height="50" alt="">
         </picture>
-        <div><b>Kazumi</b><small>iPhone · iPad · Mac</small></div>
+        <div><b>Kazumi</b><small>iPhone · iPad · Mac · Windows</small></div>
     </div>
     <div id="compact"></div>
     <div class="toggle" id="devices" role="group" aria-label="预览设备">
@@ -196,7 +196,7 @@ dialog::backdrop { background: #000b }
     <main>
         <div class="bar">
             <div class="description" aria-live="polite" aria-atomic="true">
-                <h1 id="name">三端界面</h1>
+                <h1 id="name">四设备界面</h1>
                 <p id="summary"></p>
             </div>
             <div class="step">
@@ -223,7 +223,7 @@ dialog::backdrop { background: #000b }
                 <figcaption>Mac · macOS 26.7.4</figcaption>
             </figure>
             <p role="status" id="alert" hidden>没有找到这张截图，请将本页和 Screenshots、Brand 文件夹保存在同一目录。</p>
-            <noscript>请打开 <a href="Review.md">操作与设计说明</a> 查看三端截图。</noscript>
+            <noscript>请打开 <a href="Review.md">操作与设计说明</a> 查看四设备截图。</noscript>
         </div>
         <footer>
             <span>点击截图放大<span id="keyboard">　·　← → 翻页　·　Esc 关闭</span></span>
@@ -243,6 +243,7 @@ dialog::backdrop { background: #000b }
 <script>
 "use strict";
 const groups = [
+    ["设备概览", [["AllDevices", "四设备概览", "设备为示意框，点击图片放大。"], ["AppleDevices", "Apple 三设备", "设备为示意框，点击图片放大。"], ["WindowsDevice", "Windows 笔记本", "设备为示意框，点击图片放大。"]]], ["Windows", [["Windows-Home", "深色首页", "从今日放送开始浏览。"], ["Windows-Light", "浅色首页", "精选与今日放送。"], ["Windows-Detail", "作品详情", "葬送的芙莉莲 · 分集列表。"], ["Windows-Library", "媒体库", "按状态筛选追番。"], ["Windows-Playback", "窗口播放", "Big Buck Bunny · © 2008 Blender Foundation · CC BY 3.0 · 无声节选。"], ["Windows-Fullscreen", "全屏播放", "Big Buck Bunny · © 2008 Blender Foundation · CC BY 3.0 · 无声节选。"]]],
     ["iPhone 与 iPad", [
         ["Home","首页推荐","从今日放送选番。iPhone 使用底部标签，iPad 横屏使用顶部导航。",null,"HomeLandscape"],
         ["Detail","作品详情","《葬送的芙莉莲》在手机上单列选集。iPad 收起侧栏后，横屏铺满窗口，分两列显示剧集。"],
@@ -350,7 +351,10 @@ function fit() {
 }
 function items() {
     const { id, title, tablet, night } = scenes[row];
-    const desktop = id.startsWith("Mac-");
+    const brand = id.endsWith("Device") || id.endsWith("Devices");
+    const windows = id.startsWith("Windows-");
+    const desktop = brand || windows || id.startsWith("Mac-");
+    $("#mac figcaption").textContent = brand ? title : windows ? "Windows · 0.6.1" : "Mac · macOS 26.7.4";
     $("#devices").hidden = desktop;
     const active = desktop ? "mac" : small.matches && device === "both" ? "phone" : device;
     const dark = night && appearance === "dark";
@@ -367,7 +371,7 @@ function items() {
         const img = shot.querySelector("img");
         const phone = figure.id === "phone";
         const key = dark ? night : !phone && tablet ? tablet : id;
-        const source = "Screenshots/" + (desktop ? "" : phone ? "Phone-" : "Pad-") + key + ".jpg";
+        const source = brand ? "Brand/" + id + ".svg" : "Screenshots/" + (desktop ? "" : phone ? "Phone-" : "Pad-") + key + ".jpg";
         const label = caption + " · " + title + (dark ? " · 深色" : "");
         shot.setAttribute("aria-label", "放大 " + label);
         if (figure.hidden) {
@@ -390,7 +394,7 @@ function show() {
     link.setAttribute("aria-current", "page");
     link.scrollIntoView({ block: "nearest" });
     menu.value = String(row);
-    document.title = title + " · Kazumi 三端界面";
+    document.title = title + " · Kazumi 四设备界面";
     $("#name").textContent = title;
     $("#summary").textContent = note;
     $("#previous").disabled = row === 0;

@@ -1,10 +1,21 @@
-# 三端界面与操作核对
+# 四设备界面与操作核对
 
 [项目首页](../README.md) · [使用说明](../使用说明.md) · [本地对照页](Preview.html) · [测试报告](../TEST_REPORT.md)
 
 移动端六张图记录 0.1.0 的界面，来自 iOS 与 iPadOS 27.3 模拟器。首页和详情页显示从 Bangumi 公开目录加载的海报与条目。横屏截图来自应用在两台模拟器上播放的《Big Buck Bunny》无声节选。
 
 ## 应用界面
+
+[四设备概览](Brand/AllDevices.svg) · [Windows 说明](Windows.md) · [浅色首页](Screenshots/Windows-Light.jpg) · [深色首页](Screenshots/Windows-Home.jpg)
+
+| 场景 | Mac | Windows |
+| --- | --- | --- |
+| 首页 | [原图](Screenshots/Mac-Home.jpg) | [原图](Screenshots/Windows-Home.jpg) |
+| 详情 | [原图](Screenshots/Mac-Detail.jpg) | [原图](Screenshots/Windows-Detail.jpg) |
+| 媒体库 | [原图](Screenshots/Mac-Library.jpg) | [原图](Screenshots/Windows-Library.jpg) |
+| 窗口播放 | [原图](Screenshots/Mac-Playback.jpg) | [原图](Screenshots/Windows-Playback.jpg) |
+| 全屏 | [原图](Screenshots/Mac-Fullscreen.jpg) | [原图](Screenshots/Windows-Fullscreen.jpg) |
+
 
 [三设备组合图](Brand/AppleDevices.svg)使用真实应用截图。MacBook Pro 为排版示意框，Mac 窗口来自 macOS 26.7.4 上的本地开发构建，可能与发布版有差异。选用深色首页搭配浅色移动详情，便于对比同一部作品的两种选集布局。媒体库仅在隔离环境中收藏公开条目，不含个人记录。
 
@@ -65,7 +76,7 @@ iPad 在全屏和 375 点窄窗口间调整时，检查侧栏和标签切换，�
 
 ## 两集样片
 
-第一集《归鸟》有同名 SRT，第二集《末班车》为带内嵌字幕和两条静音音轨的 MKV。核对集号、切集、退出和重启续播。见[样片制作与复测](Demo.md)。
+第一集有同名 SRT，第二集为带内嵌字幕和两条静音音轨的 MKV。核对集号、切集、退出和重启续播。见[样片制作与复测](Demo.md)。
 
 ## 手动横屏
 

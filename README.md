@@ -8,21 +8,23 @@
 <h1 align="center">Kazumi Native</h1>
 
 <p align="center">
-  <strong>iPhone、iPad 和 Mac 原生动漫播放器</strong><br>
+  <strong>为 iPhone、iPad、Mac、Windows 和 Android 打造的原生动漫播放器</strong><br>
   发现新番，整季导入，接着上次的进度看。
 </p>
 
 <p align="center">
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 未签名 IPA"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 客户端 DMG"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows x64 便携 ZIP"></a>
   <br>
-  <sub>移动版 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证</sub>
+  <sub>移动版 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证　　Windows 0.6.1 · x64 预览版</sub><br>
+  <a href="https://github.com/styxyyc/Kazumi-Native/tree/android">Android 0.1.0 · 源码与构建指南</a>
 </p>
 
 <p align="center">
-  <a href="Documentation/Brand/AppleDevices.svg"><img src="Documentation/Brand/AppleDevices.svg" width="100%" alt="iPhone 与 iPad 分别以单列和双列显示葬送的芙莉莲，后方为 Mac 首页"></a>
+  <a href="Documentation/Brand/AllDevices.svg"><img src="Documentation/Brand/AllDevices.svg" width="100%" alt="iPhone 与 iPad 分别以单列和双列显示葬送的芙莉莲，后方为 Mac 首页与 Windows 媒体库"></a>
   <br>
-  <sub><a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone</a> · <a href="Documentation/Screenshots/Mac-Home.jpg">Mac</a> · <a href="Documentation/Screenshots/Pad-Detail.jpg">iPad</a></sub>
+  <sub><a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone</a> · <a href="Documentation/Screenshots/Mac-Home.jpg">Mac</a> · <a href="Documentation/Screenshots/Pad-Detail.jpg">iPad</a> · <a href="Documentation/Screenshots/Windows-Library.jpg">Windows</a> · <a href="Documentation/Brand/AppleDevices.svg">Apple 三设备原图</a></sub>
 </p>
 
 <p align="center">
@@ -33,13 +35,22 @@
 
 在 [iPhone 首页](Documentation/Screenshots/Phone-Home.jpg)浏览今日放送，或从 [iPad 顶部导航](Documentation/Screenshots/Pad-HomeLandscape.jpg)打开时间表。点海报看简介和评分，选「追番」把作品留在媒体库。想换一批推荐，点[交叉箭头](使用说明.md#首页轮换)，收藏和观看顺序保持不变。
 
-## 一部作品，三种选集布局
+在 Windows 上，按自己的习惯调整首页片架的顺序，或从时间表查看本周放送。Android 手机上可以搜索片名，点爱心收藏。
 
-手机上单列翻看每集简介，iPad 横屏收起侧栏后并排显示两列。Mac 上也可以收起侧栏，把整个窗口留给作品和剧集。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Documentation/Screenshots/Windows-Home.jpg">
+  <img src="Documentation/Screenshots/Windows-Light.jpg" alt="Windows 首页的精选作品与今日放送">
+</picture>
+
+## 一部作品，四种原生布局
+
+手机上单列翻看每集简介，iPad 横屏收起侧栏后并排显示两列。Mac 上也可以收起侧栏，把整个窗口留给作品和剧集。打开 [Windows 详情页](Documentation/Screenshots/Windows-Detail.jpg)，在分集列表里切换海报和列表视图。
 
 [![Mac 上的葬送的芙莉莲，播放、追番和双列分集](Documentation/Screenshots/Mac-Detail.jpg)](Documentation/Screenshots/Mac-Detail.jpg)
 
 ## 整理你的媒体库
+
+在 [Windows 媒体库](Documentation/Screenshots/Windows-Library.jpg)按状态找番，或用片单整理收藏。拖入单季文件夹，核对集号与同名字幕后入库。Android 支持多选文件，确认分集对应关系后保存。
 
 在 Mac 上按观看状态筛选海报，或从侧栏直达收藏。打开自己的视频用 **⌘O**，导入整季用 **⇧⌘O**。在 iPhone 和 iPad 上选 **＋ → 导入文件夹**，核对集号后导入播放。[同名字幕随集切换](使用说明.md#从文件导入)，遇到缺集时自动连播会停下。
 
@@ -47,11 +58,13 @@
 
 ## 在窗口和全屏之间切换
 
+Windows 上按 **F** 切换全屏，按**空格**暂停，按 **P** 进入迷你置顶窗口。从字幕菜单切换音轨或载入外挂字幕。关窗后，从首页「继续观看」回到上次的位置。
+
 Mac 独立播放窗口可切换全屏。拖动进度条定位，直接调节音量、倍速和画幅。视频带有多条音轨或字幕时，可在播放中切换。
 
-[![Mac 窗口播放 Big Buck Bunny，底部显示玻璃控制条](Documentation/Screenshots/Mac-Playback.jpg)](Documentation/Screenshots/Mac-Playback.jpg)
+[![Windows 窗口播放 Big Buck Bunny](Documentation/Screenshots/Windows-Playback.jpg)](Documentation/Screenshots/Windows-Playback.jpg)
 
-<p align="center"><sub><a href="Documentation/Screenshots/Mac-Fullscreen.jpg">Mac 全屏</a> · <a href="Documentation/Screenshots/Phone-Playback.jpg">iPhone 横屏</a> · <a href="Documentation/Screenshots/Pad-Playback.jpg">iPad 横屏</a><br>
+<p align="center"><sub><a href="Documentation/Screenshots/Windows-Fullscreen.jpg">Windows 全屏</a> · <a href="Documentation/Screenshots/Mac-Playback.jpg">Mac 窗口</a> · <a href="Documentation/Screenshots/Mac-Fullscreen.jpg">Mac 全屏</a> · <a href="Documentation/Screenshots/Phone-Playback.jpg">iPhone 横屏</a> · <a href="Documentation/Screenshots/Pad-Playback.jpg">iPad 横屏</a><br>
 <a href="https://peach.blender.org/about/">Big Buck Bunny</a> © 2008 Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · <a href="THIRD_PARTY_LICENSES.md">无声节选来源</a></sub></p>
 
 **继续观看**　手机和平板双击画面两侧可跳转 10 秒，长按临时加速。下滑退出后，从首页「继续观看」回到上次的位置。
@@ -82,7 +95,19 @@ Mac 版 0.2.2 支持鼠标按页浏览、触控板横滑和关窗续播。在**�
 
 GitHub 自动生成的 Source code 对应移动版。Mac 请选择上方的 Mac 源码 ZIP 或检出 `macos-v0.2.2` 标签。
 
+### Windows · Windows 10 / 11 x64
+
+[下载 0.6.1 便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip.sha256) · [预览版说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.6.1) · [使用指南](Documentation/Windows.md)
+
+完整解压到独立的可写文件夹，运行 `Kazumi.exe`。已包含 .NET 和 VLC，保留同目录的文件。预览版未签名，系统可能提示风险，请先核对来源与校验值。退出后删除解压目录即可移除程序。暂无 ARM64 原生包。
+
+### Android · Android 8.0+
+
+[手机端 0.1.0 源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/android)已公开，暂无公开 APK。自行构建的调试包仅供本地试用。
+
 ## 开发
+
+[Windows 源码与构建](https://github.com/styxyyc/Kazumi-Native/tree/windows) · [测试与限制](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/VERIFICATION.md) · [来源与隐私](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/SOURCES.md) · [第三方许可](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/NOTICE.md) · [Android 工程](https://github.com/styxyyc/Kazumi-Native/tree/android)
 
 使用 SwiftUI、AVKit 和 AVFoundation 实现。源码构建和测试请看[开发指南](DEVELOPMENT.md)。后续开发可从[工程交接](HANDOFF.md)、[协作说明](AGENTS.md)、[验证记录](TEST_REPORT.md#交付版验证摘要)与[已知问题](KNOWN_ISSUES.md)开始。
 

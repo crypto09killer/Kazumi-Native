@@ -22,9 +22,11 @@ def anchors(body):
 
 
 def check_device_art():
-    """Reject mismatched captures and metadata in the two static layouts."""
+    """Reject mismatched captures and metadata in the static layouts."""
     for layout, expected in (
         ("AppleDevices.svg", ("Mac-Home", "Pad-Detail", "Phone-Detail")),
+        ("AllDevices.svg", ("Mac-Home", "Windows-Library", "Pad-Detail", "Phone-Detail")),
+        ("WindowsDevice.svg", ("Windows-Library",)),
         ("Player.svg", ("Phone-Playback",)),
     ):
         root = XML.parse(DOCS / "Brand" / layout).getroot()
@@ -93,11 +95,40 @@ def check():
     expected = {"Mac-Home", "Mac-Light", "Mac-Library", "Mac-Detail", "Mac-Playback", "Mac-Fullscreen"}
     if mac != expected:
         errors.append(f"Mac gallery mismatch: {mac ^ expected}")
+    windows = {name.replace("Mac-", "Windows-") for name in expected}
+    layouts = {"AllDevices", "AppleDevices", "WindowsDevice"}
+    if ids[PREVIEW] != mac | windows | layouts | {"Home", "Detail", "Playback"}:
+        errors.append("Unexpected or missing offline gallery scenes")
+    filenames = {path.name for path in GALLERY.iterdir()}
+    for asset in layouts | {"DownloadMobile", "DownloadMac", "DownloadWindows"}:
+        svg = DOCS / "Brand" / (asset + ".svg")
+        XML.parse(svg)
+        if not any(svg.name in body for body in bodies.values()):
+            errors.append(f"Unused asset: {asset}")
+    for page in (ROOT / "README.md", DOCS / "Windows.md", DOCS / "Review.md", PREVIEW):
+        content = page.read_text(encoding="utf-8")
+        if re.search(r"暮色湖畔|归鸟|末班车|[A-Za-z]:[\\/]Users[\\/]|/Users/", content):
+            errors.append(f"Review sample titles and local paths in {page.name}")
     for scene in scenes:
-        if scene[0] in mac:
+        if scene[0] in layouts:
+            require(PREVIEW, f"Brand/{scene[0]}.svg")
+            continue
+        if scene[0] in mac | windows:
             name = scene[0] + extension
             require(PREVIEW, f"Screenshots/{name}")
+            if name not in filenames:
+                errors.append(f"Missing capture or case mismatch: {name}")
+                continue
             data = (GALLERY / name).read_bytes()
+            if scene[0] in windows:
+                frame = re.search(rb"\xff[\xc0\xc1\xc2]..\x08(.{4})", data, re.S)
+                if not frame:
+                    raise ValueError(f"Missing JPEG frame: {name}")
+                dims = frame.group(1)
+                ratio = int.from_bytes(dims[2:], "big") / int.from_bytes(dims[:2], "big")
+                target = 16/9 if scene[0].endswith(("Playback", "Fullscreen")) else 1180/780
+                if abs(ratio - target) > .005 or any(mark in data for mark in (b"GPS", b"XMP", b"\\Users\\")):
+                    errors.append(f"Check aspect ratio or metadata: {name}")
             if not (data.startswith(bytes.fromhex("ffd8")) and data.endswith(bytes.fromhex("ffd9"))):
                 errors.append(f"Invalid JPEG: {name}")
             if any(tag in data for tag in (b"Exif", b"http://ns.adobe.com", b"/Users/", b"Photoshop 3.0")):
@@ -112,7 +143,7 @@ def check():
     extras = sorted(p.name for p in GALLERY.iterdir() if p.suffix.lower() in {".jpg", ".png"} and p not in images)
     print(f"{len(docs)} Markdown files, {counts['links']} links, {len(scenes)} scenes, {len(images)} images")
     if extras:
-        print("Review unreferenced previews:", ", ".join(extras))
+        errors.append("Unreferenced previews: " + ", ".join(extras))
     for error in errors:
         print(error, file=sys.stderr)
     return int(bool(errors))
