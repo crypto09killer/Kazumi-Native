@@ -8,8 +8,8 @@
 <h1 align="center">Kazumi Native</h1>
 
 <p align="center">
-  <strong>为 iPhone、iPad 和 Mac 打造的原生动漫播放器</strong><br>
-  从今日放送找到新番，把整季视频放进媒体库，下次打开接着看。
+  <strong>iPhone、iPad 和 Mac 原生动漫播放器</strong><br>
+  发现新番，整季导入，接着上次的进度看。
 </p>
 
 <p align="center">
@@ -22,11 +22,11 @@
 <p align="center">
   <a href="Documentation/Brand/AppleDevices.svg"><img src="Documentation/Brand/AppleDevices.svg" width="100%" alt="iPhone 与 iPad 分别以单列和双列显示葬送的芙莉莲，后方为 Mac 首页"></a>
   <br>
-  <sub><a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone 17 Pro Max</a>　·　<a href="Documentation/Screenshots/Mac-Home.jpg">MacBook Pro 示意框</a>　·　<a href="Documentation/Screenshots/Pad-Detail.jpg">iPad Air 11 英寸 (M4)</a></sub>
+  <sub><a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone</a> · <a href="Documentation/Screenshots/Mac-Home.jpg">Mac</a> · <a href="Documentation/Screenshots/Pad-Detail.jpg">iPad</a></sub>
 </p>
 
 <p align="center">
-  <a href="使用说明.md"><strong>使用说明</strong></a>　·　<a href="Documentation/Review.md#应用界面">界面原图</a>　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="NOTICE.md">项目声明</a>
+  <a href="使用说明.md"><strong>使用说明</strong></a> · <a href="Documentation/Review.md#应用界面">看原图</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="NOTICE.md">项目声明</a>
 </p>
 
 ## 发现喜欢的番剧
@@ -51,7 +51,7 @@ Mac 独立播放窗口可切换全屏。拖动进度条定位，直接调节音�
 
 [![Mac 窗口播放 Big Buck Bunny，底部显示玻璃控制条](Documentation/Screenshots/Mac-Playback.jpg)](Documentation/Screenshots/Mac-Playback.jpg)
 
-<p align="center"><sub><a href="Documentation/Screenshots/Mac-Fullscreen.jpg">Mac 全屏</a>　·　<a href="Documentation/Screenshots/Phone-Playback.jpg">iPhone 横屏</a>　·　<a href="Documentation/Screenshots/Pad-Playback.jpg">iPad 横屏</a><br>
+<p align="center"><sub><a href="Documentation/Screenshots/Mac-Fullscreen.jpg">Mac 全屏</a> · <a href="Documentation/Screenshots/Phone-Playback.jpg">iPhone 横屏</a> · <a href="Documentation/Screenshots/Pad-Playback.jpg">iPad 横屏</a><br>
 <a href="https://peach.blender.org/about/">Big Buck Bunny</a> © 2008 Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · <a href="THIRD_PARTY_LICENSES.md">无声节选来源</a></sub></p>
 
 **继续观看**　手机和平板双击画面两侧可跳转 10 秒，长按临时加速。下滑退出后，从首页「继续观看」回到上次的位置。
