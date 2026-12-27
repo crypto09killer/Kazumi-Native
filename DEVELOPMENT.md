@@ -2,7 +2,7 @@
 
 [项目首页](README.md) · [用户安装说明](使用说明.md#安装到设备) · [开发交接](HANDOFF.md) · [测试报告](TEST_REPORT.md)
 
-以下内容供修改源码和运行测试的开发者使用。安装已构建的版本可直接[下载 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.0/Kazumi-0.2.0-Unsigned.ipa)，重签后侧载。
+以下内容供修改源码和运行测试的开发者使用。安装已构建的版本可直接[下载 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.1/Kazumi-0.2.1-Unsigned.ipa)，重签后侧载。
 
 ## 从源码构建
 

@@ -64,7 +64,7 @@ import XCTest
         slider.adjust(toNormalizedSliderPosition: 0.52)
         Thread.sleep(forTimeInterval: 0.9)
         tap("closePlayer")
-        let resume = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "continue-")).firstMatch
+        let resume = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "resume-")).firstMatch
         XCTAssertTrue(resume.waitForExistence(timeout: 12))
         app.terminate()
         app.launchArguments = flags

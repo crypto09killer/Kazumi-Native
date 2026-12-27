@@ -25,7 +25,7 @@ public actor TMDBArtwork {
     private struct Key: Hashable {
         let id: Int
         let link: TMDBSeason?
-        let year: String?
+        let show: Show
     }
     private var cache: [Key: (Date, SeasonStills?)] = [:]
 
@@ -100,7 +100,7 @@ public actor TMDBArtwork {
     /// Per-episode images stay separate from Bangumi metadata and are never written to the portable library.
     public func stills(_ show: Show, link: TMDBSeason? = nil) async throws -> SeasonStills? {
         guard show.id > 0 else { return nil }
-        let key = Key(id: show.id, link: link, year: show.year)
+        let key = Key(id: show.id, link: link, show: show)
         if let (expires, value) = cache[key], expires > Date() { return value }
         let target: TMDBSeason?
         if let link { target = link } else { target = try await locate(show) }

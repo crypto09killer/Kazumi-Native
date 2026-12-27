@@ -178,6 +178,16 @@ final class AutomaticPlaybackTests: XCTestCase {
         XCTAssertEqual(events, ["断开/show", "同名/search", "跨站/search", "缺集/search", "缺集/show"])
     }
 
+    func testSlowFirstSourceDoesNotBlockFastMatch() async throws {
+        defer { clean() }
+        let app = try makeApp(["慢", "可用"])
+        let start = ContinuousClock.now
+        app.play(show)
+        try await wait { !app.resolving }
+        XCTAssertEqual(app.playback?.binding?.ruleID, "可用")
+        XCTAssertLessThan(start.duration(to: .now), .seconds(3))
+    }
+
     func testCancellationManualOverrideAndTimeout() async throws {
         defer { clean() }
         let app = try makeApp(["慢", "可用"])

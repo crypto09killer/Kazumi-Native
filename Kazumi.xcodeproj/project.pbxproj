@@ -92,8 +92,8 @@
                 TARGETED_DEVICE_FAMILY = "1,2";
                 LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
                 CODE_SIGN_STYLE = Automatic;
-                MARKETING_VERSION = 0.2.0;
-                CURRENT_PROJECT_VERSION = 2;
+                MARKETING_VERSION = 0.2.1;
+                CURRENT_PROJECT_VERSION = 3;
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
                 DEBUG_INFORMATION_FORMAT = dwarf;
@@ -121,8 +121,8 @@
                 TARGETED_DEVICE_FAMILY = "1,2";
                 LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
                 CODE_SIGN_STYLE = Automatic;
-                MARKETING_VERSION = 0.2.0;
-                CURRENT_PROJECT_VERSION = 2;
+                MARKETING_VERSION = 0.2.1;
+                CURRENT_PROJECT_VERSION = 3;
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
                 DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";

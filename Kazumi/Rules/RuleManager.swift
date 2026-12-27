@@ -21,7 +21,7 @@ struct RuleManager: View {
                     LabeledContent("上次播放成功", value: last.name)
                 }
             } footer: {
-                Text("优先使用本集已选来源。需要匹配时，会把公开番名依次发给上次播放成功的来源和下方已启用的来源，匹配成功即停止。不会发送本地文件名。")
+                Text("优先使用本集已选来源。需要匹配时，优先尝试上次成功的来源。响应较慢时，最多同时向三个已启用来源发送公开番名，确认分集后停止。不会发送本地文件名。")
             }
             Section {
                 NavigationLink {

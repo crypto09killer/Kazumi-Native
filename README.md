@@ -13,10 +13,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.0/Kazumi-0.2.0-Unsigned.ipa"><img src="Documentation/Brand/Download.svg" width="207" alt="下载未签名 IPA"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.1/Kazumi-0.2.1-Unsigned.ipa"><img src="Documentation/Brand/Download.svg" width="207" alt="下载未签名 IPA"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.0">v0.2.0</a> · 28.95 MiB · iOS / iPadOS 27+ · <a href="使用说明.md#安装到设备">重签与侧载</a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.1">v0.2.1</a> · 28.95 MiB · iOS / iPadOS 27+ · <a href="使用说明.md#安装到设备">重签与侧载</a>
 </p>
 
 <p align="center">
@@ -31,11 +31,11 @@
 
 ## 安装到设备
 
-1. [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.0/Kazumi-0.2.0-Unsigned.ipa)。iPhone 和 iPad 共用一个文件，图标已经包含在内。
+1. [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.1/Kazumi-0.2.1-Unsigned.ipa)。iPhone 和 iPad 共用一个文件，图标已经包含在内。
 2. 将 IPA 导入你信任的侧载工具，用自己的有效签名重签并安装。详细步骤见[安装说明](使用说明.md#安装到设备)。
 3. 打开 Kazumi，点 **＋ → 从“文件”选取** 播放自己的视频。手边没有视频时，选 **播放测试片** 即可试播。
 
-若直链打不开，到[版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.0)展开 **Assets**，选 `Kazumi-0.2.0-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
+若直链打不开，到[版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.1)展开 **Assets**，选 `Kazumi-0.2.1-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
 
 ## 从找番到续播
 

@@ -118,11 +118,15 @@ private actor RequestTape {
     }
     let local = try await service.stills(.personal(title: "不发送个人文件名"))
     #expect(local == nil)
+    var partial = sample
+    partial.original = ""
+    partial.title = "待补全"
+    #expect(try await service.stills(partial) == nil)
     let first = try #require(try await service.stills(sample))
     #expect(first.images.count == 1)
     #expect(first.images[1]?.absoluteString == "https://image.tmdb.org/t/p/w300/frame-a2.jpg")
     _ = try await service.stills(sample)
-    #expect(await log.requests.count == 2)
+    #expect(await log.requests.count == 3)
     let override = try await service.stills(sample, link: TMDBSeason(series: 15, season: 2, offset: 12))
     #expect(override?.images[1]?.lastPathComponent == "frame2.png")
     for bad in ["//other.com/file.jpg", "/../a.jpg", "/file.jpg?x=y", "/a%2Fb.jpg", "/z.yml", "/..jpg"] {

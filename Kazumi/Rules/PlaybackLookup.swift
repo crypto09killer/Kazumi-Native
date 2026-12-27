@@ -2,8 +2,6 @@ import Foundation
 import KazumiCore
 import Observation
 
-/// Only the interactive search fans out. Automatic playback sends a public
-/// title to one enabled rule at a time, stopping at the first usable episode.
 @MainActor @Observable
 final class PlaybackLookup {
     struct Suggestion: Identifiable {
@@ -59,69 +57,95 @@ final class PlaybackLookup {
     }
 
     func next() async throws -> Playlist? {
-        while let rule = remaining.popFirst() {
+        while let first = remaining.popFirst() {
             try Task.checkCancellation()
-            let binding = saved?.ruleID == rule.id ? saved : nil
-            func allowed() -> Bool {
-                (binding != nil || store.automaticMatching) && store.enabled.contains(rule)
-            }
-            guard allowed() else { continue }
-            currentRule = rule
-            do {
-                let match: RuleBinding
-                let roads: [SourceRoad]
-                if let binding {
-                    roads = try await rule.roads(source: binding.source, using: transport)
-                    match = binding
-                } else {
-                    let hits = try await rule.search(request.show.title, using: transport)
-                    try Task.checkCancellation()
-                    guard allowed() else { continue }
-                    let hit = AutomaticSourceMatch.uniqueHit(for: request.show, in: hits)
-                    if suggestions.count < 8 {
-                        let candidates = hit.map { [$0] } ?? Array(hits.prefix(3))
-                        suggestions += candidates.prefix(8 - suggestions.count).map {
-                            Suggestion(rule: rule, hit: $0)
-                        }
+            currentRule = first
+            let batch = [first] + Array(remaining.prefix(2))
+            remaining = remaining.dropFirst(batch.count - 1)
+            var pending = batch
+            let winner: Playlist? = try await withThrowingTaskGroup(of: (SourceRule, Playlist?).self) { group in
+                for (index, rule) in batch.enumerated() {
+                    group.addTask {
+                        if index > 0 { try await Task.sleep(for: .milliseconds(300 * index)) }
+                        return (rule, try await self.attempt(rule))
                     }
-                    guard let hit else {
-                        failure = hits.isEmpty ? "没有找到同名作品，可以换个片名再试。" : "片名无法唯一确认，请核对作品和季度。"
-                        continue
-                    }
-                    guard let host = try rule.chapterRequest(for: hit.source).url?.host(),
-                        rule.targets.contains(host)
-                    else {
-                        failure = "匹配条目的站点与规则不一致，请手动核对。"
-                        continue
-                    }
-                    roads = try await rule.roads(source: hit.source, using: transport)
-                    guard
-                        let confirmed = AutomaticSourceMatch.binding(
-                            ruleID: rule.id, hit: hit, roads: roads, episode: request.number)
-                    else {
-                        failure = "无法确认第 \(request.number) 集，请核对分集和线路。"
-                        continue
-                    }
-                    match = confirmed
                 }
-                try Task.checkCancellation()
-                guard allowed() else { continue }
-                var queue = try Playlist.provider(request, rule: rule, match: match, roads: roads)
-                failure = nil
-                // Retain matches until the player is ready, including the last
-                // candidate. A failed media URL can then be changed without re-searching.
-                if hasNext || !suggestions.isEmpty { queue.lookup = self }
-                return queue
-            } catch {
-                try Task.checkCancellation()
-                failure = readableError(error)
+                defer { group.cancelAll() }
+                for try await (rule, result) in group {
+                    pending.removeAll { $0.id == rule.id }
+                    if let result { return Optional(result) }
+                }
+                return nil as Playlist?
             }
+            try Task.checkCancellation()
+            remaining = (pending + remaining)[...]
+            if var winner {
+                failure = nil
+                if hasNext || !suggestions.isEmpty { winner.lookup = self }
+                return winner
+            }
+        }
+        return nil
+    }
+
+    private func attempt(_ rule: SourceRule) async throws -> Playlist? {
+        let binding = saved?.ruleID == rule.id ? saved : nil
+        func allowed() -> Bool {
+            (binding != nil || store.automaticMatching) && store.enabled.contains(rule)
+        }
+        guard allowed() else { return nil }
+        do {
+            let match: RuleBinding
+            let roads: [SourceRoad]
+            if let binding {
+                roads = try await rule.roads(source: binding.source, using: transport)
+                match = binding
+            } else {
+                let hits = try await rule.search(request.show.title, using: transport)
+                try Task.checkCancellation()
+                guard allowed() else { return nil }
+                let hit = AutomaticSourceMatch.uniqueHit(for: request.show, in: hits)
+                if suggestions.count < 8 {
+                    let candidates = hit.map { [$0] } ?? Array(hits.prefix(3))
+                    suggestions += candidates.prefix(8 - suggestions.count).map {
+                        Suggestion(rule: rule, hit: $0)
+                    }
+                }
+                guard let hit else {
+                    failure = hits.isEmpty ? "没有找到同名作品，可以换个片名再试。" : "片名无法唯一确认，请核对作品和季度。"
+                    return nil
+                }
+                guard let host = try rule.chapterRequest(for: hit.source).url?.host(),
+                    rule.targets.contains(host)
+                else {
+                    failure = "匹配条目的站点与规则不一致，请手动核对。"
+                    return nil
+                }
+                roads = try await rule.roads(source: hit.source, using: transport)
+                guard
+                    let confirmed = AutomaticSourceMatch.binding(
+                        ruleID: rule.id, hit: hit, roads: roads, episode: request.number)
+                else {
+                    failure = "无法确认第 \(request.number) 集，请核对分集和线路。"
+                    return nil
+                }
+                match = confirmed
+            }
+            try Task.checkCancellation()
+            guard allowed() else { return nil }
+            let queue = try Playlist.provider(request, rule: rule, match: match, roads: roads)
+            failure = nil
+            // Retain matches until the player is ready, including the last
+            // candidate. A failed media URL can then be changed without re-searching.
+            return queue
+        } catch {
+            try Task.checkCancellation()
+            failure = readableError(error)
         }
         return nil
     }
 }
 
-/// A slow site must not hold the entire sequential search behind HTTP retries.
 private struct TimedRuleTransport: RuleTransport {
     let base: any RuleTransport
     let timeout: Duration

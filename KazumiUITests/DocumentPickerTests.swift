@@ -145,7 +145,7 @@ import XCTest
         try seekToDemoCue(at: 16)
         capture("DemoSecond", after: 1.4)
         tap("closePlayer")
-        let recent = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'continue-'")).firstMatch
+        let recent = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'resume-'")).firstMatch
         XCTAssertTrue(recent.waitForExistence(timeout: 15))
         app.terminate()
         app.launch()

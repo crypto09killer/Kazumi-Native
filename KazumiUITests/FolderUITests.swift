@@ -136,7 +136,7 @@ import XCTest
         Thread.sleep(forTimeInterval: 1.4)
         current.tap()
         tap("closePlayer")
-        let resume = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'continue-'")).firstMatch
+        let resume = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'resume-'")).firstMatch
         XCTAssertTrue(resume.waitForExistence(timeout: 15))
         tap("settings")
         let network = app.buttons["settingsNetwork"].firstMatch

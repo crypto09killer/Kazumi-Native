@@ -265,9 +265,7 @@ struct ContinueShelf: View {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(items.prefix(20)) { entry in
-                            Button {
-                                app.play(entry.show)
-                            } label: {
+                            NavigationLink(value: Destination.show(entry.show)) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ZStack(alignment: .bottomLeading) {
                                         if let file = entry.files[entry.nextEpisode] {
@@ -281,8 +279,7 @@ struct ContinueShelf: View {
                                             endPoint: .bottom)
                                         VStack(spacing: 9) {
                                             HStack {
-                                                Image(systemName: "play.circle.fill").font(.title)
-                                                    .symbolRenderingMode(.hierarchical)
+                                                Color.clear.frame(width: 32, height: 32)
                                                 Spacer()
                                                 Text("第 \(entry.nextEpisode) 集").font(.caption.bold()).lineLimit(1)
                                             }.foregroundStyle(.white)
@@ -303,6 +300,9 @@ struct ContinueShelf: View {
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("continue-\(entry.id)")
                             .contextMenu { controls(entry) }
+                            .overlay(alignment: .topLeading) {
+                                resume(entry).offset(x: 5, y: (wide ? 155 : 126) - 65)
+                            }
                         }
                     }
                     .scrollTargetLayout()
@@ -313,13 +313,30 @@ struct ContinueShelf: View {
         }
     }
 
+    private func resume(_ entry: LibraryEntry, single: Bool = false) -> some View {
+        Button { app.play(entry.show) } label: {
+            Group {
+                if single {
+                    Image(systemName: "play.fill")
+                        .font(.headline).foregroundStyle(.white)
+                        .frame(width: 39, height: 39).glassEffect(.regular, in: .circle)
+                        .environment(\.colorScheme, .dark)
+                } else {
+                    Image(systemName: "play.circle.fill").font(.system(size: 30))
+                        .foregroundStyle(.white).symbolRenderingMode(.hierarchical)
+                }
+            }.frame(width: 48, height: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("继续播放" + entry.show.title)
+        .accessibilityIdentifier("resume-\(entry.id)")
+    }
+
     private func only(_ entry: LibraryEntry) -> some View {
         let episode = entry.nextEpisode
         let mark = entry.progress[episode]
         return HStack(spacing: 0) {
-            Button {
-                app.play(entry.show)
-            } label: {
+            NavigationLink(value: Destination.show(entry.show)) {
                 HStack(spacing: wide ? 20 : 13) {
                     ZStack {
                         if let file = entry.files[episode] {
@@ -328,10 +345,6 @@ struct ContinueShelf: View {
                             Artwork(url: entry.show.image ?? entry.show.thumbnail, pixels: 680)
                         }
                         Color.black.opacity(0.16)
-                        Image(systemName: "play.fill")
-                            .font(.headline).foregroundStyle(.white)
-                            .frame(width: 39, height: 39).glassEffect(.regular, in: .circle)
-                            .environment(\.colorScheme, .dark)
                     }
                     .frame(width: wide ? 204 : 128, height: wide ? 115 : 79)
                     .clipShape(.rect(cornerRadius: 15))
@@ -352,6 +365,9 @@ struct ContinueShelf: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("continue-\(entry.id)")
             .contextMenu { controls(entry) }
+            .overlay(alignment: .leading) {
+                resume(entry, single: true).frame(width: wide ? 204 : 128)
+            }
             NavigationLink(value: Destination.show(entry.show)) {
                 Image(systemName: "chevron.right").font(.subheadline.bold())
                     .foregroundStyle(.secondary).frame(width: 44, height: 68).contentShape(Rectangle())

@@ -25,14 +25,14 @@ struct DetailView: View {
 
     private struct ArtworkQuery: Hashable {
         let client: ObjectIdentifier?
-        let year: String?
+        let show: Show
         let link: TMDBSeason?
         let version: Int
     }
 
     private var artworkQuery: ArtworkQuery {
         ArtworkQuery(
-            client: app.services.artwork.map(ObjectIdentifier.init), year: show.year,
+            client: app.services.artwork.map(ObjectIdentifier.init), show: show,
             link: app.services.links[show.id], version: artworkVersion)
     }
 

@@ -117,7 +117,7 @@ struct ScheduleView: View {
                 let selected = index == day
                 let date = calendar.date(byAdding: .day, value: index - today, to: now) ?? now
                 Button {
-                    withAnimation(reduceMotion ? nil : .snappy) { day = index }
+                    day = index
                 } label: {
                     VStack(spacing: 8) {
                         Text(index == today ? "今天" : labels[index - 1]).font(.caption.weight(.medium)).lineLimit(1)
@@ -136,6 +136,7 @@ struct ScheduleView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: selected)
                 .id(index)
                 .accessibilityLabel(date.formatted(.dateTime.month().day().weekday(.wide)))
                 .accessibilityAddTraits(selected ? .isSelected : [])

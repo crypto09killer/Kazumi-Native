@@ -1065,9 +1065,13 @@ final class KazumiUITests: XCTestCase {
         pause.tap()
         app.sliders["timeline"].firstMatch.adjust(toNormalizedSliderPosition: 0.46)
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
-        let predicate = NSPredicate(format: "identifier BEGINSWITH %@", "continue-")
+        let predicate = NSPredicate(format: "identifier BEGINSWITH %@", "resume-")
         let watch = app.buttons.matching(predicate).firstMatch
         XCTAssertTrue(watch.waitForExistence(timeout: 10))
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "continue-")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        XCTAssertTrue(app.buttons["playPrimary"].firstMatch.waitForExistence(timeout: 8))
         app.terminate()
         app.launch()
         XCTAssertTrue(watch.waitForExistence(timeout: 15))
