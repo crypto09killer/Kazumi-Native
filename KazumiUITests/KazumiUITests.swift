@@ -111,7 +111,8 @@ final class KazumiUITests: XCTestCase {
         XCTAssertTrue(hero.waitForExistence(timeout: 8))
         XCTAssertGreaterThan(today.frame.midY, hero.frame.midY)
         func handle(_ cell: XCUIElement) -> XCUICoordinate {
-            cell.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -22, dy: 0))
+            // Aim at the middle of the reorder grip, not its trailing edge.
+            cell.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -32, dy: 0))
         }
         let first = app.cells.containing(.button, identifier: "homeRow-resume").firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 5))

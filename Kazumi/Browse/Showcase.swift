@@ -5,7 +5,23 @@ struct Showcase: View {
     let shows: [Show]
     let wide: Bool
     @State private var selected: Int?
+    @State private var visible = false
+    @State private var scrolling = false
+    @AppStorage("pauseShowcase") private var paused = false
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var nextPage: Int? {
+        guard shows.count > 1, visible, !scrolling, !paused, !reduceMotion, !voiceOver,
+            phase == .active, app.tab == .home, app.sheet == nil, app.playback == nil,
+            app.notice == nil, !app.resolving
+        else { return nil }
+        let index = shows.firstIndex { $0.id == selected } ?? 0
+        return shows[(index + 1) % shows.count].id
+    }
 
     var body: some View {
         let height: CGFloat =
@@ -23,6 +39,8 @@ struct Showcase: View {
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $selected)
+        .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
+        .onScrollVisibilityChange(threshold: 0.55) { visible = $0 }
         .frame(height: height)
         .clipShape(.rect(cornerRadius: wide ? 27 : 24, style: .continuous))
         .overlay(alignment: .bottom) {
@@ -34,11 +52,36 @@ struct Showcase: View {
                             width: active ? 16 : 5, height: 5)
                     }
                 }
-                .animation(.snappy(duration: 0.23), value: selected)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.23), value: selected)
                 .padding(.bottom, 14)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if shows.count > 1, !reduceMotion, !voiceOver {
+                Button {
+                    paused.toggle()
+                } label: {
+                    Image(systemName: paused ? "play.fill" : "pause.fill")
+                        .font(.caption2.bold()).foregroundStyle(.white)
+                        .frame(width: 28, height: 28).background(.black.opacity(0.42), in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(paused ? "继续轮播" : "暂停轮播")
+                .accessibilityValue(shows.first(where: { $0.id == selected })?.title ?? shows.first?.title ?? "")
+                .accessibilityIdentifier("toggleShowcase")
+                .help(paused ? "继续轮播" : "暂停轮播")
+                .padding(6)
+            }
+        }
+        .task(id: nextPage) {
+            guard let next = nextPage else { return }
+            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            guard !Task.isCancelled, nextPage == next else { return }
+            // Don't scroll backwards through the entire deck on wraparound.
+            withAnimation(next == shows.first?.id ? nil : .easeInOut(duration: 0.46)) { selected = next }
         }
         .onChange(of: shows.map(\.id)) { _, ids in
             if !ids.contains(selected ?? 0) { selected = ids.first }

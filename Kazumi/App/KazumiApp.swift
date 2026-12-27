@@ -23,7 +23,7 @@ struct KazumiApp: App {
 private struct KazumiRoot: View {
     @State private var model: AppModel = {
         #if DEBUG && targetEnvironment(simulator)
-        if PlaybackFixture.active { return AppModel(transport: PlaybackFixture()) }
+        if PlaybackFixture.active { return PlaybackFixture.makeApp() }
         #endif
         return AppModel()
     }()
@@ -75,15 +75,7 @@ struct AppShell: View {
             app.receiveMovies(items)
         }
         .overlay {
-            if app.resolving {
-                ZStack {
-                    Color.black.opacity(0.3).ignoresSafeArea()
-                    VStack(spacing: 18) {
-                        ProgressView("正在连接视频源")
-                        Button("取消") { app.cancelLookup() }
-                    }.padding(32).glassEffect(.regular, in: .rect(cornerRadius: 34))
-                }
-            }
+            if let lookup = app.sourceLookup { SourceLookupProgress(lookup: lookup) }
         }
         .sheet(item: $app.sheet, onDismiss: app.sheetClosed) { route in
             NavigationStack {

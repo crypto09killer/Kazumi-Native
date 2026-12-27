@@ -61,6 +61,13 @@ final class PlaybackSession {
         return track.episodeLabel + "  " + title
     }
     var issue: String? { problem ?? engine.problem }
+    var loadingText: String {
+        if !resolving { return "正在缓冲" }
+        if let search = queue.lookup, search.currentRule?.id != track.rule?.id {
+            return "正在尝试 " + search.status
+        }
+        return "正在解析视频"
+    }
     var recoveryPosition: Double { engine.ready ? engine.position : pendingResume }
     var waitingID: UUID? {
         guard !locked, !showingSheet, !picture.active, !renderer.active, seeking == nil, issue == nil,
@@ -68,7 +75,10 @@ final class PlaybackSession {
         else { return nil }
         return waitToken
     }
-    var request: PlayRequest { .init(show, number: track.number, episodes: queue.request.episodes) }
+    var request: PlayRequest {
+        if track.number == queue.request.number, let search = queue.lookup { return search.manualRequest }
+        return .init(show, number: track.number, episodes: queue.request.episodes)
+    }
     var currentRoad: Int? { queue.binding?.road }
     private var entry: LibraryEntry? { model?.library.entries[show.id] }
     private var autoplay: Bool { UserDefaults.kazumi.playbackEnabled("autoNext") }
@@ -221,7 +231,8 @@ final class PlaybackSession {
         engine.onEnd = { [weak self] in self?.didFinish() }
         engine.onPlaybackChange = { [weak self] in
             guard let self, !self.closed, !self.renderer.active else { return }
-            if self.issue != nil {
+            if let issue = self.issue {
+                if self.tryNextSource(after: issue) { return }
                 self.together.leave()
                 self.controls = true
             }
@@ -296,12 +307,42 @@ final class PlaybackSession {
                 self.limitStartup()
             } catch {
                 guard let self, !Task.isCancelled, self.trackGeneration == generation else { return }
+                if self.tryNextSource(after: readableError(error)) { return }
                 self.timeout?.cancel()
                 self.resolving = false
                 self.problem = readableError(error)
                 self.controls = true
             }
         }
+    }
+
+    /// Only an automatic startup may consume the remaining sources. An explicit
+    /// switch or a failure after playback began keeps the normal retry controls.
+    private func tryNextSource(after failure: String) -> Bool {
+        guard !closed, !engine.ready, !showingSheet, track.number == queue.request.number,
+            let search = queue.lookup, search.hasNext
+        else { return false }
+        resolver?.cancel()
+        timeout?.cancel()
+        let generation = UUID()
+        trackGeneration = generation
+        waitToken = generation
+        engine.stop()
+        resolvedURL = nil
+        resolving = true
+        controls = true
+        resolver = Task { [weak self] in
+            let next = try? await search.next()
+            guard let self, !self.closed, !Task.isCancelled, self.trackGeneration == generation else { return }
+            self.resolving = false
+            if let next {
+                self.replace(next)
+            } else {
+                self.problem = failure
+                self.updateSystem(playing: false)
+            }
+        }
+        return true
     }
 
     private func limitStartup() {
@@ -313,8 +354,10 @@ final class PlaybackSession {
             guard let self, !Task.isCancelled, !self.closed, self.trackGeneration == generation,
                 !self.engine.ready, self.issue == nil
             else { return }
+            let message = self.resolving ? "获取视频地址超时，请检查网络或更换来源。" : "视频加载时间过长，请重试或更换来源。"
+            if self.tryNextSource(after: message) { return }
             self.resolver?.cancel()
-            self.problem = self.resolving ? "获取视频地址超时，请检查网络或更换来源。" : "视频加载时间过长，请重试或更换来源。"
+            self.problem = message
             self.resolving = false
             self.engine.stop()
             self.controls = true
@@ -331,6 +374,7 @@ final class PlaybackSession {
 
     private func didBecomeReady() {
         timeout?.cancel()
+        queue.lookup = nil
         if openingPending {
             openingPending = false
             pendingResume = Double(timing.opening)
@@ -339,6 +383,7 @@ final class PlaybackSession {
         if !queue.isTest {
             let current = track
             let binding = queue.binding
+            if binding != nil, let rule = current.rule { model?.ruleStore.rememberSuccess(rule) }
             model?.edit(show) { item in
                 if let binding {
                     item.binding = binding
@@ -383,9 +428,9 @@ final class PlaybackSession {
 
     func switchRoad(_ next: Int) {
         guard var binding = queue.binding, let rule = track.rule else { return }
-        binding = RuleBinding(
-            ruleID: binding.ruleID, source: binding.source, title: binding.title, road: next, offset: binding.offset
-        )
+        binding.road = next
+        binding.roadName = nil
+        binding.numbering = binding.requiresExplicitNumbers == true ? .labels : nil
         do { replace(try Playlist.provider(request, rule: rule, match: binding, roads: queue.roads)) } catch {
             notice = readableError(error)
         }

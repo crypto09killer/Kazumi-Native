@@ -46,6 +46,8 @@ final class HomePreferences {
     }
     private(set) var order = HomeShelf.allCases
     private(set) var hidden = Set<HomeShelf>()
+    private(set) var batch: Int
+    @ObservationIgnored private var lastRotation: Date?
     var visible: [HomeShelf] { order.filter { !hidden.contains($0) } }
     var customized: Bool { !hidden.isEmpty || order != HomeShelf.allCases }
     @ObservationIgnored private let defaults: UserDefaults
@@ -54,6 +56,7 @@ final class HomePreferences {
     init(defaults: UserDefaults = .kazumi, key: String = "home.v1") {
         self.defaults = defaults
         self.key = key
+        batch = max(0, defaults.integer(forKey: key + ".batch"))
         guard let data = defaults.data(forKey: self.key),
             let saved = try? JSONDecoder().decode(Saved.self, from: data)
         else { return }
@@ -61,6 +64,19 @@ final class HomePreferences {
         order = (saved.order.compactMap(HomeShelf.init(rawValue:)) + HomeShelf.allCases)
             .filter { inserted.insert($0).inserted }
         hidden = Set(saved.hidden.compactMap(HomeShelf.init(rawValue:)))
+    }
+
+    /// A new process starts with the next batch. Short trips into a detail
+    /// page, another tab or the background preserve the current selection.
+    func rotateIfNeeded(at now: Date = Date(), force: Bool = false) {
+        if !force, let lastRotation, Calendar.current.isDate(lastRotation, inSameDayAs: now),
+            (0..<1800).contains(now.timeIntervalSince(lastRotation))
+        {
+            return
+        }
+        lastRotation = now
+        batch = batch == Int.max ? 0 : batch + 1
+        defaults.set(batch, forKey: key + ".batch")
     }
 
     func setVisible(_ visible: Bool, for row: HomeShelf) {
@@ -121,7 +137,7 @@ struct HomeCustomization: View {
             } header: {
                 Text("轻点显示或隐藏，拖动右侧调整顺序")
             } footer: {
-                Text("没有内容的栏目会自动隐藏。追番新集只显示已缓存的近 14 天放送信息。喜爱推荐在本机计算，看片记录和文件名不会用于线上推荐。")
+                Text("点首页的“换一批”可更换精选和公开片单，点栏目标题可查看完整排序。空栏目会自动隐藏。追番新集只显示已缓存的近 14 天放送信息。喜爱推荐在本机计算。")
             }
             Section {
                 Button("恢复默认布局") { confirm = true }

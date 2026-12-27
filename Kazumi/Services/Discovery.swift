@@ -17,14 +17,6 @@ struct DiscoveryItems: Codable, Sendable {
 
     func today(_ day: Int = BroadcastDay.today()) -> [Show] { days.first { $0.id == day }?.shows ?? [] }
 
-    var covers: [Show] {
-        let items = (trends + season + ranking).unique().filter { $0.image != nil }
-        let enriched = items.prefix(6).map { candidate in
-            season.first { $0.id == candidate.id && !$0.summary.isEmpty } ?? candidate
-        }
-        return enriched
-    }
-
     func hasContent(_ part: DiscoveryPart) -> Bool {
         switch part {
         case .trends: !trends.isEmpty
@@ -36,6 +28,8 @@ struct DiscoveryItems: Codable, Sendable {
 
     func fresh(_ part: DiscoveryPart, at now: Date = Date()) -> Bool {
         guard let date = updates?[part.rawValue] ?? fetched, hasContent(part) else { return false }
+        if part == .calendar, !Calendar.current.isDate(date, inSameDayAs: now) { return false }
+        if part == .season, Season(date: date) != Season(date: now) { return false }
         return (0..<1800).contains(now.timeIntervalSince(date))
     }
 

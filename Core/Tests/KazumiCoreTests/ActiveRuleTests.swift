@@ -89,10 +89,18 @@ func activeRuleSamples() throws {
         let results = try rule.parseSearch(Data(sample.search.utf8))
         guard let match = results.first else { Issue.record("\(name) 未解析搜索样本"); continue }
         #expect(match.title == "风之旅", "\(name) 标题")
+        let show = Show(id: 42, title: "风之旅")
+        #expect(AutomaticSourceMatch.uniqueHit(for: show, in: results) == match, "\(name) 同名匹配")
         let detail = try rule.chapterRequest(for: match.source)
         #expect(detail.url?.scheme == "https", "\(name) 分集")
+        #expect(rule.targets.contains(try #require(detail.url?.host())), "\(name) 分集站点")
         let roads = try rule.parseRoads(Data(sample.detail.utf8), source: match.source)
         #expect(roads.count == sample.roadCount, "\(name) 线路数量")
+        let binding = try #require(
+            AutomaticSourceMatch.binding(ruleID: rule.id, hit: match, roads: roads, episode: 2),
+            "\(name) 自动匹配第二集")
+        let lineup = try SourceLineup(roads: roads, binding: binding, episode: 2)
+        #expect(lineup.episodes[lineup.initial].number == 2, "\(name) 自动播放集号")
         for road in roads {
             #expect(road.episodes.map(\.number) == [1, 2], "\(name) 分集编号")
             #expect(road.episodes.allSatisfy { WebAddress.allowed($0.url) }, "\(name) 分集地址")

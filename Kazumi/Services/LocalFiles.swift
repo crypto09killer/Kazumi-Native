@@ -182,10 +182,18 @@ final class RuleStore {
     private(set) var rules: [InstalledRule] = []
     private(set) var loadError: String?
     var enabled: [SourceRule] { rules.filter(\.enabled).map(\.rule).filter(\.canExecute) }
+    var automaticMatching: Bool {
+        didSet { defaults.set(automaticMatching, forKey: "automaticSourceMatching") }
+    }
+    private(set) var lastSuccessfulID: String?
 
     private let file: URL
-    init(file: URL = LocalFiles.rules) {
+    private let defaults: UserDefaults
+    init(file: URL = LocalFiles.rules, defaults: UserDefaults = .kazumi) {
         self.file = file
+        self.defaults = defaults
+        automaticMatching = defaults.playbackEnabled("automaticSourceMatching")
+        lastSuccessfulID = defaults.string(forKey: "lastSuccessfulSource")
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
             let loaded = try JSONDecoder().decode([InstalledRule].self, from: Data(contentsOf: file))
@@ -200,6 +208,12 @@ final class RuleStore {
                 return copy
             }
         } catch { loadError = "规则文件读取失败，已保留原文件。" }
+    }
+
+    func rememberSuccess(_ rule: SourceRule) {
+        guard rule.id != lastSuccessfulID, enabled.contains(rule) else { return }
+        lastSuccessfulID = rule.id
+        defaults.set(rule.id, forKey: "lastSuccessfulSource")
     }
 
     func install(_ incoming: [SourceRule], replacing oldID: String? = nil) throws {

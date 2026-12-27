@@ -1,12 +1,52 @@
 import KazumiCore
 import SwiftUI
 
+struct SourceLookupProgress: View {
+    @Environment(AppModel.self) private var app
+    let lookup: PlaybackLookup
+    @State private var visible = false
+
+    var body: some View {
+        Color.black.opacity(visible ? 0.25 : 0)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .overlay {
+                if visible {
+                    VStack(spacing: 14) {
+                        ProgressView("正在连接视频源")
+                        Text(lookup.status).font(.subheadline).foregroundStyle(.secondary)
+                            .lineLimit(2).multilineTextAlignment(.center)
+                        HStack(spacing: 16) {
+                            Button("取消", role: .cancel) { app.cancelLookup() }
+                                .accessibilityIdentifier("cancelLookup")
+                            Button("手动选源") { app.chooseSourceInstead() }
+                                .accessibilityIdentifier("chooseSourceInstead")
+                        }
+                        .buttonStyle(.glass)
+                    }
+                    .padding(26).frame(maxWidth: 340)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 30))
+                    .padding()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
+                }
+            }
+            .task(id: ObjectIdentifier(lookup)) {
+                // A fast lookup goes straight to the player without flashing a dialog.
+                visible = false
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                if !Task.isCancelled { visible = true }
+            }
+    }
+}
+
 struct SourcePicker: View {
     let request: PlayRequest
     let choose: (Playlist) -> Void
     @Environment(AppModel.self) private var app
     @State private var alias = ""
     @State private var initialized = false
+    @State private var neededSetup = false
     @State private var catalog = false
     private var ruleList: [SourceRule] {
         var available = app.ruleStore.enabled
@@ -37,6 +77,31 @@ struct SourcePicker: View {
                 if let description = request.explanation {
                     Label(description, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(
                         .secondary)
+                }
+                if neededSetup, !available.isEmpty, app.ruleStore.automaticMatching,
+                    app.sheet?.id == request.id.uuidString, request.show.id > 0,
+                    request.action == .play, keyword == request.show.title
+                {
+                    Button("自动匹配并播放第 \(request.number) 集", systemImage: "play.fill") {
+                        app.playAfterSetup(request)
+                    }.accessibilityIdentifier("playAfterSourceSetup")
+                }
+            }
+            if keyword == request.show.title {
+                let suggestions = request.suggestions.filter { available.contains($0.rule) }
+                if !suggestions.isEmpty {
+                    Section("请确认匹配的作品") {
+                        ForEach(suggestions) { item in
+                            NavigationLink {
+                                RoadPicker(rule: item.rule, hit: item.hit, request: request, choose: choose)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.hit.title).lineLimit(2)
+                                    Text(item.rule.name).font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }.accessibilityIdentifier("confirmSource-\(item.rule.id)")
+                        }
+                    }
                 }
             }
             if let entry = app.library.entries[request.show.id] {
@@ -145,7 +210,11 @@ struct SourcePicker: View {
             }
         }
         .onAppear {
-            if !initialized { alias = request.show.title; initialized = true }
+            if !initialized {
+                neededSetup = available.isEmpty
+                alias = request.show.title
+                initialized = true
+            }
         }
         .navigationDestination(isPresented: $catalog) { RuleCatalogPage(returnToSource: true) }
         .toolbar {

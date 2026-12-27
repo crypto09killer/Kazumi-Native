@@ -4,10 +4,20 @@
 
 ## 安装
 
+可从 [0.2.0 版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.0)下载 IPA，按[设备安装说明](../使用说明.md#安装到设备)重签并侧载。若从源码安装，先运行 `python3 Scripts/PrepareAssets.py`，然后按下列步骤操作。
+
 1. 在装有对应 iOS SDK 的 Mac 上打开 [Kazumi.xcodeproj](../Kazumi.xcodeproj)。选择 Kazumi scheme 和应用目标，确认本地包 Core 已加载。仓库开发环境使用 Xcode 27.3。
 2. 按 [Apple 真机运行流程](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)连接并配对自己的设备。依系统提示在“设置 → 隐私与安全性”启用[开发者模式](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)，重启后确认。如果暂时只想预览，选模拟器即可。
 3. 在 Xcode 的 Signing & Capabilities 选择有权使用的 Team。应用采用自动签名，仓库没有固定团队。若提示注册标识冲突，将应用的 `app.kazuminative.viewer` 改为团队可使用的唯一标识。需要在真机跑单元或 UI 测试时，一并检查两个测试目标的签名及标识。标识变更会影响安装身份和数据访问，请勿用现有正式应用的标识。
 4. 选择已配对的设备运行。首次只验证本地播放即可。建议另测一次脱离调试器的 [Release 构建](https://developer.apple.com/documentation/xcode/testing-a-release-build)，保留设置和日志，隐去账号、网址查询参数、文件名和设备标识。不要向仓库写入开发证书、密钥或凭据。
+
+## 首页轮换与自动选源
+
+- [ ] 升级时沿用原签名团队与重签后的应用标识。核对媒体库、已启用规则、绑定和上次进度。
+- [ ] 多张精选卡片保持可见 8 秒，确认自动翻页，下方列表保持不动。暂停后再次启动检查偏好。旁白或减弱动态效果开启时用手动翻页。
+- [ ] 点“换一批”观察公开栏目，点标题确认完整列表的顺序。下拉刷新后检查“继续观看”与收藏顺序。
+- [ ] 使用有权访问的来源，先播已有绑定，再播无绑定条目。确认成功来源优先、失败再按启用顺序尝试，切换时保留集号和续播位置。
+- [ ] 遇到慢来源时分别取消和切换到手动选源。关闭自动匹配，确认新的未绑定条目进入手选，本地文件仍可直接播放。
 
 ## 前十分钟
 

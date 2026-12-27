@@ -2,7 +2,7 @@
 
 [项目首页](README.md) · [用户安装说明](使用说明.md#安装到设备) · [开发交接](HANDOFF.md) · [测试报告](TEST_REPORT.md)
 
-以下内容供修改源码和运行测试的开发者使用。安装已构建的版本可直接[下载 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.1.0/Kazumi-0.1.0-Unsigned.ipa)，重签后侧载。
+以下内容供修改源码和运行测试的开发者使用。安装已构建的版本可直接[下载 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.0/Kazumi-0.2.0-Unsigned.ipa)，重签后侧载。
 
 ## 从源码构建
 
@@ -20,8 +20,11 @@ python3 Scripts/PrepareAssets.py
 xcrun swift test --package-path Core --scratch-path .builds/core --jobs 2
 xcodebuild -project Kazumi.xcodeproj -scheme Kazumi -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath .builds/Device -jobs 2 \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO AD_HOC_CODE_SIGNING_ALLOWED=NO build
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+  AD_HOC_CODE_SIGNING_ALLOWED=NO DEPLOYMENT_POSTPROCESSING=YES build
 ```
+
+打包时将 `.builds/Device/Build/Products/Release-iphoneos/Kazumi.app` 放在 ZIP 顶层的 `Payload/` 目录下，保留主程序执行权限，扩展名用 `.ipa`。分发构建开启 `DEPLOYMENT_POSTPROCESSING` 以去除调试符号。签名前请复查产物中没有本机路径、测试参数、签名材料或描述文件。
 
 ## 运行含真实系统播放器的测试
 
@@ -50,6 +53,8 @@ python3 Scripts/CheckDocumentation.py
 </details>
 
 ## 已验证的范围
+
+0.2.0 的专项结果见[验证记录](TEST_REPORT.md#首页轮换与自动选源)。以下表格保留上一版的完整回归基线。
 
 | 环境 | 结果 |
 | --- | --- |

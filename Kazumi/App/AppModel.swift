@@ -19,6 +19,7 @@ struct PlayRequest: Identifiable {
     let number: Int
     let episodes: [Episode]
     var explanation: String?
+    var suggestions: [PlaybackLookup.Suggestion] = []
     var action: Action
     var download: Bool { action != .play }
     var restart = false
@@ -43,13 +44,7 @@ struct PlayTrack: Identifiable, Hashable, Sendable {
     var id: Int { number }
     var episodeLabel: String { "第 \(number) 集" }
     var episodeTitle: String? {
-        let bare = name.folding(options: .widthInsensitive, locale: nil).lowercased().filter { !$0.isWhitespace }
-        if let ordinal = bare.wholeMatch(of: /(?:第|ep(?:isode)?\.?)?([0-9]+)(?:集|话|話|回)?/),
-            Int(ordinal.1) == number
-        {
-            return nil
-        }
-        return name.nonEmpty
+        SourceEpisode.bareNumber(in: name) == number ? nil : name.nonEmpty
     }
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.number == rhs.number && lhs.url == rhs.url }
     func hash(into hasher: inout Hasher) { hasher.combine(url); hasher.combine(number) }
@@ -69,6 +64,7 @@ struct Playlist: Identifiable {
     let initial: Int
     var binding: RuleBinding?
     var roads: [SourceRoad] = []
+    var lookup: PlaybackLookup?
     var isTest = false
     var show: Show { request.show }
 
@@ -153,15 +149,20 @@ final class AppModel {
     var library = MediaLibrary() { didSet { editVersion &+= 1 } }
     private(set) var editVersion = 0
     let network = CatalogNetwork()
-    let discovery = Discovery()
+    let discovery: Discovery
     let home = HomePreferences()
     let services = Integrations()
     let ruleStore: RuleStore
     let ruleTransport: any RuleTransport
     @ObservationIgnored var resolveTrack: @MainActor (PlayTrack) async throws -> URL = { try await $0.resolve() }
     let downloads = DownloadCenter.shared
-    private(set) var resolving = false
-    @ObservationIgnored private var pending: Playlist?
+    private(set) var sourceLookup: PlaybackLookup?
+    var resolving: Bool { sourceLookup != nil }
+    private enum PendingPlayback {
+        case ready(Playlist)
+        case match(PlayRequest)
+    }
+    @ObservationIgnored private var pending: PendingPlayback?
     private(set) var receivedVideos: [IncomingMovie] = []
     @ObservationIgnored private var lookup: Task<Void, Never>?
     @ObservationIgnored private var revision = 0
@@ -172,9 +173,11 @@ final class AppModel {
 
     init(
         store: URL = LocalFiles.library, shortcuts: ShortcutRequests = .shared,
-        rules: RuleStore = RuleStore(), transport: any RuleTransport = RuleConnections.shared
+        rules: RuleStore = RuleStore(), transport: any RuleTransport = RuleConnections.shared,
+        discovery: Discovery = Discovery()
     ) {
         self.shortcuts = shortcuts
+        self.discovery = discovery
         ruleStore = rules
         ruleTransport = transport
         disk = LibraryDisk(file: store)
@@ -302,8 +305,10 @@ final class AppModel {
             start(queue)
             return
         }
-        guard let binding = item.binding, let rule = ruleStore.enabled.first(where: { $0.id == binding.ruleID })
-        else {
+        let search = PlaybackLookup(
+            request: request, binding: item.binding, store: ruleStore, transport: ruleTransport,
+            lastSuccessful: ruleStore.lastSuccessfulID ?? library.lastPlayedRuleID)
+        guard search.hasNext else {
             if action == .chooseDownloads, !item.links.isEmpty {
                 let number =
                     item.links[request.number] != nil ? request.number : (item.links.keys.min() ?? request.number)
@@ -316,25 +321,31 @@ final class AppModel {
             sheet = .sources(request)
             return
         }
-        resolving = true
-        let transport = ruleTransport
+        sourceLookup = search
         lookup = Task { [weak self] in
-            do {
-                let roads = try await rule.roads(source: binding.source, using: transport)
-                try Task.checkCancellation()
-                let list = try Playlist.provider(request, rule: rule, match: binding, roads: roads)
-                self?.resolving = false
-                self?.start(list)
-            } catch {
-                guard !Task.isCancelled else { return }
-                self?.resolving = false
-                request.explanation = readableError(error)
-                self?.sheet = .sources(request)
-            }
+            let list = try? await search.next()
+            guard let self, !Task.isCancelled, self.sourceLookup === search else { return }
+            self.sourceLookup = nil
+            self.lookup = nil
+            if let list { self.start(list) } else { self.sheet = .sources(search.manualRequest) }
         }
     }
 
-    func cancelLookup() { lookup?.cancel(); lookup = nil; resolving = false }
+    func cancelLookup() { lookup?.cancel(); lookup = nil; sourceLookup = nil }
+
+    func chooseSourceInstead() {
+        guard let search = sourceLookup else { return }
+        cancelLookup()
+        sheet = .sources(search.manualRequest)
+    }
+
+    func playAfterSetup(_ request: PlayRequest) {
+        guard case .sources(let presented) = sheet, presented.id == request.id,
+            request.action == .play, request.show.id > 0, ruleStore.automaticMatching, !ruleStore.enabled.isEmpty
+        else { return }
+        pending = .match(request)
+        sheet = nil
+    }
 
     func start(_ queue: Playlist) {
         if queue.request.action == .chooseDownloads {
@@ -349,14 +360,21 @@ final class AppModel {
             return
         }
         if sheet != nil {
-            pending = queue
+            pending = .ready(queue)
             sheet = nil
         } else {
             playback = queue
         }
     }
     func sheetClosed() {
-        if let pending { self.pending = nil; playback = pending } else { presentReceivedVideos() }
+        let action = pending
+        pending = nil
+        switch action {
+        case .ready(let queue): playback = queue
+        case .match(let request):
+            play(request.show, episode: request.number, episodes: request.episodes, restart: request.restart)
+        case nil: presentReceivedVideos()
+        }
     }
 
     func receiveMovies(_ files: [IncomingMovie]) {

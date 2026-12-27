@@ -65,6 +65,7 @@ public struct SourceLineup: Sendable {
         var mapping: [Int: Int] = [:]
         if let explicit {
             guard road.episodes.indices.contains(explicit) else { throw mismatch }
+            updated.requiresExplicitNumbers = nil
             if !info.hasLabels {
                 updated.numbering = .order
                 updated.offset = explicit + 1 - episode
@@ -81,7 +82,10 @@ public struct SourceLineup: Sendable {
         switch mode {
         case .labels:
             guard info.hasLabels else { throw mismatch }
-            for (label, index) in info.uniqueLabels { mapping[label - updated.offset] = index }
+            for (label, index) in info.uniqueLabels {
+                if updated.requiresExplicitNumbers == true, !road.episodes[index].explicitlyNumbered { continue }
+                mapping[label - updated.offset] = index
+            }
         case .order:
             guard !info.hasLabels else { throw mismatch }
             for index in road.episodes.indices { mapping[index + 1 - updated.offset] = index }

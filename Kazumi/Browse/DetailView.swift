@@ -56,14 +56,17 @@ struct DetailView: View {
         return "播放第 \(current) 集"
     }
     private var sourceLabel: String {
-        guard let entry else { return "选择视频源" }
+        let fallback =
+            show.id > 0 && app.ruleStore.automaticMatching && !app.ruleStore.enabled.isEmpty
+            ? "自动匹配视频源" : "选择视频源"
+        guard let entry else { return fallback }
         let choice = app.preferredSource(entry, episode: current)
         if choice == .file, let file = entry.files[current] { return file.downloaded ? "已下载" : "本地文件" }
         if choice == .link, let url = entry.links[current] { return url.host() ?? "播放网址" }
         if let binding = entry.binding, let rule = app.ruleStore.enabled.first(where: { $0.id == binding.ruleID }) {
             return rule.name + " · 线路 \(binding.road + 1)"
         }
-        return "选择视频源"
+        return fallback
     }
     private var playRequest: PlayRequest { PlayRequest(show, number: current, episodes: episodes) }
 

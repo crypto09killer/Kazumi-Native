@@ -22,11 +22,22 @@ struct HomeContent {
     let covers: [Show]
     var rows: [HomeShelf] = []
     var catalog: [HomeShelf: [Show]] = [:]
+    var previews: [HomeShelf: [Show]] = [:]
     var captions: [HomeShelf: [Int: String]] = [:]
 
-    init(visible: [HomeShelf], feed: DiscoveryItems, library: MediaLibrary, highlights: HomeHighlights) {
+    var canRotate: Bool { covers.count > 1 || previews.values.contains { $0.count > 1 } }
+
+    init(
+        visible: [HomeShelf], feed: DiscoveryItems, library: MediaLibrary, highlights: HomeHighlights,
+        batch: Int = 0, day: Date = Date()
+    ) {
+        let rotation = HomeRotation(batch: batch)
         continuing = visible.contains(.resume) ? library.continuing : []
-        covers = visible.contains(.showcase) ? feed.covers : []
+        covers =
+            visible.contains(.showcase)
+            ? rotation.featured(
+                trends: feed.trends, season: feed.season, ranking: visible.contains(.ranking) ? feed.ranking : [])
+            : []
         let collected = library.collected
         let local =
             visible.contains(.local)
@@ -41,31 +52,39 @@ struct HomeContent {
                 continue
             case .showcase:
                 if !covers.isEmpty { rows.append(row) }
-                seen.formUnion(covers.prefix(1).map(\.id))
+                seen.formUnion(covers.map(\.id))
                 continue
             case .recent, .suggestions:
                 let items = row == .recent ? highlights.recent : highlights.suggestions
                 titles = items.map(\.show)
                 captions[row] = Dictionary(
                     items.map { ($0.id, $0.caption) }, uniquingKeysWith: { first, _ in first })
-            case .today: titles = feed.today().prioritizingNew(excluding: seen)
+            case .today: titles = feed.today(BroadcastDay.today(day)).unique()
             case .following: titles = collected.filter { $0.shelf == .watching }.map(\.show)
-            case .season: titles = feed.season.prioritizingNew(excluding: seen)
+            case .season: titles = feed.season
             case .local:
                 titles = local.map(\.show)
                 captions[row] = Dictionary(
                     local.map { ($0.id, "\($0.files.count) 集在本机") }, uniquingKeysWith: { a, _ in a })
-            case .popular: titles = feed.trends.prioritizingNew(excluding: seen)
+            case .popular: titles = feed.trends
             case .favorites: titles = collected.filter(\.favorite).map(\.show)
             case .ranking: titles = feed.ranking
             }
             if !titles.isEmpty {
                 rows.append(row)
                 catalog[row] = titles
-                seen.formUnion(titles.prefix(6).map(\.id))
+                if row == .today || row == .season || row == .popular || row == .ranking {
+                    previews[row] = rotation.preview(titles, avoiding: seen)
+                }
+                seen.formUnion((previews[row] ?? titles).prefix(6).map(\.id))
             }
         }
     }
+}
+
+private struct HomeRowID: Hashable {
+    let row: HomeShelf
+    let batch: Int
 }
 
 struct HomeView: View {
@@ -91,7 +110,9 @@ struct HomeView: View {
         let refresh = HomeRefresh(
             revision: app.discovery.revision, edits: app.editVersion, day: day,
             recent: visible.contains(.recent), suggestions: favorites, isPlaying: app.playback != nil)
-        let content = HomeContent(visible: visible, feed: feed, library: app.library, highlights: highlights)
+        let batch = app.home.batch
+        let content = HomeContent(
+            visible: visible, feed: feed, library: app.library, highlights: highlights, batch: batch, day: day)
         let wide = horizontal == .regular || vertical == .compact
         let inset: CGFloat = horizontal == .regular ? 28 : 20
         let width: CGFloat =
@@ -112,11 +133,15 @@ struct HomeView: View {
                     case .resume:
                         ContinueShelf(items: content.continuing, inset: inset, wide: wide)
                     case .showcase:
-                        Showcase(shows: content.covers, wide: wide).padding(.horizontal, inset)
+                        Showcase(shows: content.covers, wide: wide)
+                            .id(HomeRowID(row: row, batch: batch))
+                            .padding(.horizontal, inset)
                     default:
                         PosterShelf(
                             title: row.title, shows: content.catalog[row] ?? [], width: width, inset: inset,
-                            captions: content.captions[row] ?? [:])
+                            captions: content.captions[row] ?? [:], preview: content.previews[row]
+                        )
+                        .id(HomeRowID(row: row, batch: content.previews[row] == nil ? 0 : batch))
                     }
                 }
                 if let issue, !loading, content.rows.isEmpty {
@@ -148,11 +173,22 @@ struct HomeView: View {
             .padding(.bottom, 32)
         }
         .navigationTitle("Kazumi")
-        .toolbar { AppToolbar() }
+        .toolbar {
+            if content.canRotate {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("换一批", systemImage: "shuffle") { app.home.rotateIfNeeded(force: true) }
+                        .accessibilityIdentifier("rotateHome")
+                        .help("更换精选和公开片单")
+                }
+            }
+            AppToolbar()
+        }
         .refreshable {
+            if content.canRotate { app.home.rotateIfNeeded(force: true) }
             await app.discovery.load(parts, refresh: true)
             await updateHighlights(refresh)
         }
+        .onAppear { updateDay() }
         .task(id: parts) { await app.discovery.load(parts) }
         .task(id: refresh) { await updateHighlights(refresh) }
         .onChange(of: phase) { _, phase in
@@ -161,11 +197,15 @@ struct HomeView: View {
                 if app.tab == .home, app.playback == nil { Task { await app.discovery.load(parts) } }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in updateDay() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            updateDay()
+            if app.tab == .home, app.playback == nil { Task { await app.discovery.load(parts) } }
+        }
     }
 
     private func updateDay() {
         day = Calendar.current.startOfDay(for: Date())
+        app.home.rotateIfNeeded()
     }
 
     private func updateHighlights(_ key: HomeRefresh) async {
@@ -187,6 +227,7 @@ struct PosterShelf: View {
     var width: CGFloat = 130
     var inset: CGFloat = 20
     var captions: [Int: String] = [:]
+    var preview: [Show]?
     var body: some View {
         if !shows.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
@@ -194,7 +235,7 @@ struct PosterShelf: View {
                     .horizontal, inset)
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 13) {
-                        ForEach(shows.prefix(20)) { show in
+                        ForEach((preview ?? shows).prefix(20)) { show in
                             PosterTile(show: show, subtitle: captions[show.id], inShelf: true).frame(width: width)
                         }
                     }
@@ -353,11 +394,5 @@ private struct LoadingShowcase: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 26).fill(.quaternary).frame(height: 365)
             .overlay { ProgressView("正在加载番剧") }
-    }
-}
-
-private extension Array where Element == Show {
-    func prioritizingNew(excluding ids: Set<Int>) -> Self {
-        filter { !ids.contains($0.id) } + filter { ids.contains($0.id) }
     }
 }

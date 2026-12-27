@@ -5,6 +5,68 @@ import XCTest
 
 @MainActor
 final class HomeLayoutTests: XCTestCase {
+    func testRotationOnRelaunchRefreshAndDayChangeButNotShortVisits() throws {
+        let suite = "Home-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let day = Calendar.current.startOfDay(for: Date())
+        let preferences = HomePreferences(defaults: defaults)
+        preferences.rotateIfNeeded(at: day)
+        let initial = preferences.batch
+        preferences.rotateIfNeeded(at: day.addingTimeInterval(1799))
+        XCTAssertEqual(preferences.batch, initial)
+        preferences.rotateIfNeeded(at: day.addingTimeInterval(1800))
+        XCTAssertEqual(preferences.batch, initial + 1)
+        preferences.rotateIfNeeded(at: day.addingTimeInterval(1801), force: true)
+        XCTAssertEqual(preferences.batch, initial + 2)
+        let restored = HomePreferences(defaults: defaults)
+        restored.rotateIfNeeded(at: day.addingTimeInterval(1802))
+        XCTAssertEqual(restored.batch, initial + 3)
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: day))
+        restored.rotateIfNeeded(at: tomorrow.addingTimeInterval(-1))
+        let late = restored.batch
+        restored.rotateIfNeeded(at: tomorrow)
+        XCTAssertEqual(restored.batch, late + 1)
+        XCTAssertFalse(restored.customized)
+    }
+
+    func testRotationOnlyChangesPreviewsAndRespectsWeekday() throws {
+        let day = Date()
+        let today = BroadcastDay.today(day)
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: day))
+        let shows = (1...48).map { Show(id: $0, title: "作品 \($0)") }
+        let feed = DiscoveryItems(
+            trends: shows, season: shows, ranking: shows,
+            days: [
+                BroadcastDay(id: today, shows: Array(shows.prefix(8))),
+                BroadcastDay(id: BroadcastDay.today(tomorrow), shows: Array(shows.suffix(3))),
+            ])
+        var library = MediaLibrary()
+        library.edit(shows[10]) {
+            $0.favorite = true; $0.shelf = .watching
+        }
+        library.edit(shows[11]) {
+            $0.favorite = true; $0.record(.init(episode: 1, elapsed: 12))
+        }
+        func home(_ batch: Int, at date: Date) -> HomeContent {
+            HomeContent(
+                visible: HomeShelf.allCases, feed: feed, library: library, highlights: .init(),
+                batch: batch, day: date)
+        }
+        let first = home(0, at: day)
+        let second = home(1, at: day)
+        XCTAssertEqual(first.catalog, second.catalog)
+        XCTAssertEqual(first.catalog[.ranking], shows)
+        XCTAssertEqual(first.continuing.map(\.id), second.continuing.map(\.id))
+        XCTAssertEqual(Set(first.previews.keys), [.today, .season, .popular, .ranking])
+        for (shelf, items) in first.previews {
+            XCTAssertNotEqual(items.first, second.previews[shelf]?.first)
+            XCTAssertEqual(Set(items), Set(first.catalog[shelf] ?? []))
+        }
+        XCTAssertEqual(home(2, at: tomorrow).catalog[.today], Array(shows.suffix(3)))
+        XCTAssertEqual(home(0, at: day).previews, first.previews)
+    }
+
     func testMoveHideRestoreAndMigrate() throws {
         let suite = "Home-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

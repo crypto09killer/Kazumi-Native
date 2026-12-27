@@ -2,7 +2,7 @@
 
 ## 打开项目
 
-已构建的 [0.1.0 未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.1.0) 随 GitHub Release 提供。用户只需[下载、重签和侧载](使用说明.md#安装到设备)。以下步骤供源码开发者使用。
+已构建的 [0.2.0 未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.0) 随 GitHub Release 提供。用户只需[下载、重签和侧载](使用说明.md#安装到设备)。以下步骤供源码开发者使用。
 
 第一次从 GitHub 获取工程后，在根目录执行 `python3 Scripts/PrepareAssets.py`。这会从设计源文件重建应用所需的 28 个 PNG。加上 `--concepts` 可同时重建历史方案，共 53 个文件。随后打开 [Kazumi.xcodeproj](Kazumi.xcodeproj)，选择共享 scheme **Kazumi**。部署目标为 iOS 和 iPadOS 27.0。本地 [KazumiCore 包](Core/Package.swift)随工程提供，无需 Flutter、账号或自建服务即可播放本机文件。编译和测试入口见[开发指南](DEVELOPMENT.md)，用户操作见[使用说明](使用说明.md)与[演示步骤](Documentation/Demo.md)，界面可按流程查看[对照页](Documentation/Preview.html)或[双端实拍](Documentation/Review.md)。
 
@@ -10,7 +10,7 @@
 
 ## 当前版本
 
-0.1.0，构建号 1。两台 27.3 模拟器的[常规回归](TEST_REPORT.md#交付版验证摘要)均无失败。iPhone 通过 135 项，跳过 5 项平板专用操作，iPad 通过 140 项。如另有交付目录，其中的 `使用说明.md` 记录本地 Git 版本与从压缩包解压后的复测情况，`SHA256SUMS.txt` 对应应用包、源码、演示包和录屏。
+0.2.0，构建号 2。详见[首页轮换与自动选源验证](TEST_REPORT.md#首页轮换与自动选源)。沿用应用标识 `app.kazuminative.viewer`。真机重签、升级保留数据和实际来源可用性仍需按[设备清单](Documentation/DeviceValidation.md)验证。
 
 后续优先实测真机画中画、后台音频、锁屏和真实媒体。设备与外部服务的待验项分开记录，避免把模拟器表现推算到硬件上。准备工程的 Xcode 环境需要 iOS 27 SDK，工程没有固定团队。
 

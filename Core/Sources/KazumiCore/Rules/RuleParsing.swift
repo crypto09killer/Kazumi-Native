@@ -54,7 +54,7 @@ extension SourceRule {
                 let href = html.text(node, attribute: "href")
                 guard !href.hasPrefix("#"), let url = try? resolve(href) else { return nil }
                 let title = html.text(node).filter { !$0.isWhitespace }
-                return SourceEpisode(name: String(title.prefix(240)).nonEmpty ?? "第\(i + 1)集", url: url)
+                return SourceEpisode(label: title, index: i, url: url)
             }.unique()
             if !episodes.isEmpty { roads.append(SourceRoad(name: "线路 \(roads.count + 1)", episodes: episodes)) }
         }
@@ -85,7 +85,7 @@ extension SourceRule {
                 guard let candidate = try? resolve(rawURL) else { return nil }
                 url = candidate
             }
-            return SourceEpisode(name: String(name.prefix(240)).nonEmpty ?? "第\(index + 1)集", url: url)
+            return SourceEpisode(label: name, index: index, url: url)
         }
 
         var roads: [SourceRoad] = []

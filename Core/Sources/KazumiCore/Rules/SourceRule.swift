@@ -10,8 +10,26 @@ public struct RuleHit: Hashable, Identifiable, Sendable {
 public struct SourceEpisode: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     public var url: URL
+    private var generatedName: Bool?
     public var id: String { url.absoluteString }
     public init(name: String, url: URL) { self.name = name; self.url = url }
+    init(label: String, index: Int, url: URL) {
+        let title = String(label.prefix(240)).nonEmpty
+        self.init(name: title ?? "第\(index + 1)集", url: url)
+        if title == nil { generatedName = true }
+    }
+
+    public static func bareNumber(in name: String) -> Int? {
+        let label = name.trimmed.folding(options: .widthInsensitive, locale: nil).lowercased()
+        let ordinal = label.wholeMatch(of: /(?:第\s*|ep(?:isode)?\.?\s*)?([0-9]+)(?:\s*(?:集|话|話|回))?/)
+        return ordinal.flatMap { Int($0.1) }
+    }
+
+    /// A generated row number, trailer, range or special isn't proof of an episode.
+    var explicitlyNumbered: Bool {
+        generatedName != true && Self.bareNumber(in: name) != nil
+    }
+
     public var number: Int? {
         let text = name.trimmed.folding(options: .widthInsensitive, locale: nil).lowercased()
         let prefix = text.replacingOccurrences(

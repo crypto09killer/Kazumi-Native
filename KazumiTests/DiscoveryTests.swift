@@ -24,6 +24,19 @@ private actor DiscoveryServer {
 
 @MainActor
 final class DiscoveryTests: XCTestCase {
+    func testMidnightAndQuarterBoundaryInvalidateOnlyTimeSensitiveCharts() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let day = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)))
+        let show = Show(id: 1, title: "年末")
+        let feed = DiscoveryItems(
+            trends: [show], season: [show], ranking: [show], days: [.init(id: 1, shows: [show])],
+            fetched: day.addingTimeInterval(-5))
+        XCTAssertFalse(feed.fresh(.calendar, at: day))
+        XCTAssertFalse(feed.fresh(.season, at: day))
+        XCTAssertTrue(feed.fresh(.ranking, at: day))
+        XCTAssertTrue(feed.fresh(.trends, at: day))
+    }
+
     func testOnlyVisibleShelvesAndNoRemoteCallForLocalCollections() {
         XCTAssertEqual(HomeShelf.catalogParts(for: [.today, .resume, .local], hasFavorites: true), [.calendar])
         XCTAssertEqual(

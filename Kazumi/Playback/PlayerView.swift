@@ -53,7 +53,7 @@ struct PlayerView: View {
                         PlaybackGestures(session: session, skip: skip)
                     }
                     if !recovery && (session.engine.buffering || session.resolving) {
-                        ProgressView(session.resolving ? "正在解析视频" : "正在缓冲")
+                        ProgressView(session.loadingText)
                             .tint(.white).padding(22)
                             .background(.black.opacity(0.53), in: .rect(cornerRadius: 22))
                             .allowsHitTesting(false)

@@ -9,10 +9,20 @@ struct RuleManager: View {
     @State private var importing = false
     @State private var draft: DraftRule?
     @State private var recover = false
-    private var store: RuleStore { app.ruleStore }
-
     var body: some View {
+        @Bindable var store = app.ruleStore
         List {
+            Section {
+                Toggle("播放时自动匹配视频源", isOn: $store.automaticMatching)
+                    .accessibilityIdentifier("automaticSourceMatching")
+                if store.automaticMatching,
+                    let last = store.enabled.first(where: { $0.id == store.lastSuccessfulID })
+                {
+                    LabeledContent("上次播放成功", value: last.name)
+                }
+            } footer: {
+                Text("优先使用本集已选来源。需要匹配时，会把公开番名依次发给上次播放成功的来源和下方已启用的来源，匹配成功即停止。不会发送本地文件名。")
+            }
             Section {
                 NavigationLink {
                     RuleCatalogPage()

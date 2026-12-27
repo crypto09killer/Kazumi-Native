@@ -16,6 +16,26 @@ struct PlaybackFixture: RuleTransport {
             && UserDefaults.standard.string(forKey: "TestRunId").flatMap(UUID.init(uuidString:)) != nil
     }
 
+    private static var home: Bool {
+        active && ProcessInfo.processInfo.arguments.contains("-fixtureHomeRotation")
+    }
+
+    @MainActor static func makeApp() -> AppModel {
+        let discovery = home ? Discovery(cache: nil, observePath: false, fetch: homeFeed) : Discovery()
+        return AppModel(transport: PlaybackFixture(), discovery: discovery)
+    }
+
+    private static func homeFeed(_ part: DiscoveryPart) async throws -> Discovery.Response {
+        // A non-HTTP placeholder keeps this fixture entirely offline.
+        let image = URL(filePath: "/fixture/cover")
+        let base = (DiscoveryPart.allCases.firstIndex(of: part) ?? 0) * 100 + 71000
+        let shows = (1...24).map { number in
+            Show(id: base + number, title: "\(title) \(base + number)", image: image, episodeCount: 2)
+        }
+        if part == .calendar { return .days([BroadcastDay(id: BroadcastDay.today(), shows: shows)]) }
+        return .shows(shows)
+    }
+
     static func makeRule(_ name: String = provider) throws -> SourceRule {
         let text = RuleExample.json
             .replacingOccurrences(of: "本地练习", with: name)
@@ -79,6 +99,7 @@ struct PlaybackFixture: RuleTransport {
                 }
                 return try resolve(track)
             }
+            if home { return }
             app.play(
                 Show(id: -63_120, title: title, episodeCount: 2), episode: 1,
                 action: selection ? .chooseDownloads : .play)
@@ -108,12 +129,23 @@ struct PlaybackFixture: RuleTransport {
         guard request.httpMethod == "GET", let url = request.url, url.host() == Self.host else {
             throw MediaError.badAddress
         }
-        if rule.name == Self.unavailable { throw MediaError.status(503) }
+        if rule.name == Self.unavailable {
+            if Self.home, ProcessInfo.processInfo.arguments.contains("-fixtureSlowLookup") {
+                try await Task.sleep(for: .seconds(20))
+            }
+            throw MediaError.status(503)
+        }
         guard rule.name == Self.provider else { throw MediaError.unexpectedData }
         switch url.path {
         case "/search":
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-            guard query?.first(where: { $0.name == "q" })?.value == Self.title else {
+            let keyword = query?.first(where: { $0.name == "q" })?.value
+            if Self.home, let keyword, keyword.hasPrefix(Self.title + " "),
+                let number = Int(keyword.suffix(5)), (71001...71324).contains(number)
+            {
+                return Data(RuleExample.results.replacingOccurrences(of: Self.title, with: keyword).utf8)
+            }
+            guard keyword == Self.title else {
                 throw MediaError.unexpectedData
             }
             return Data(RuleExample.results.utf8)

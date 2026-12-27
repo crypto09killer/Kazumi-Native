@@ -56,6 +56,9 @@ public struct RuleBinding: Hashable, Codable, Sendable {
     public var offset: Int
     public var roadName: String?
     public var numbering: Numbering?
+    /// Automatic matches require actual episode labels on every subsequent lookup.
+    /// Older, manually confirmed bindings keep their original numbering policy.
+    public var requiresExplicitNumbers: Bool?
     public init(ruleID: String, source: String, title: String, road: Int, offset: Int = 0) {
         self.ruleID = ruleID; self.source = source; self.title = title; self.road = road; self.offset = offset
     }
@@ -226,6 +229,19 @@ public struct MediaLibrary: Codable, Sendable {
         entries.values.filter { !$0.progress.isEmpty }.sorted {
             ($0.latest?.updated ?? .distantPast) > ($1.latest?.updated ?? .distantPast)
         }
+    }
+    /// Seed automatic matching for libraries that predate the last-source preference.
+    /// A newer local episode shouldn't hide the provider used on a previous episode.
+    public var lastPlayedRuleID: String? {
+        var latest: (date: Date, id: String)?
+        for entry in entries.values {
+            guard let id = entry.binding?.ruleID, let choices = entry.sourceChoices else { continue }
+            for mark in entry.progress.values where choices[mark.episode] == .provider {
+                if let latest, latest.date >= mark.updated { continue }
+                latest = (mark.updated, id)
+            }
+        }
+        return latest?.id
     }
     public var continuing: [LibraryEntry] { history.filter(\.hasContinuation) }
     public var collected: [LibraryEntry] { entries.values.filter(\.isCollected).sorted { $0.updated > $1.updated } }
