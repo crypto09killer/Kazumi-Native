@@ -13,14 +13,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/Download.svg" width="210" alt="下载 iOS / iPadOS 未签名 IPA"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 未签名 IPA"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/macos-v0.2.1/Kazumi-macOS-0.2.1.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 客户端 DMG"></a>
   <br>
   <sub>移动版 0.2.2 · 需重签　　Mac 版 0.2.1 · 临时签名，未公证</sub>
 </p>
 
 <p align="center">
-  <a href="Documentation/Brand/Devices.svg"><img src="Documentation/Brand/Devices.svg" width="100%" alt="iPhone 与 iPad 分别以单列和双列显示葬送的芙莉莲，后方为 Mac 首页"></a>
+  <a href="Documentation/Brand/AppleDevices.svg"><img src="Documentation/Brand/AppleDevices.svg" width="100%" alt="iPhone 与 iPad 分别以单列和双列显示葬送的芙莉莲，后方为 Mac 首页"></a>
   <br>
   <sub><a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone 17 Pro Max</a>　·　<a href="Documentation/Screenshots/Mac-Home.jpg">MacBook Pro 示意框</a>　·　<a href="Documentation/Screenshots/Pad-Detail.jpg">iPad Air 11 英寸 (M4)</a></sub>
 </p>

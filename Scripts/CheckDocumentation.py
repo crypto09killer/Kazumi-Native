@@ -24,7 +24,7 @@ def anchors(body):
 def check_device_art():
     """Reject mismatched captures and metadata in the two static layouts."""
     for layout, expected in (
-        ("Devices.svg", ("Mac-Home", "Pad-Detail", "Phone-Detail")),
+        ("AppleDevices.svg", ("Mac-Home", "Pad-Detail", "Phone-Detail")),
         ("Player.svg", ("Phone-Playback",)),
     ):
         root = XML.parse(DOCS / "Brand" / layout).getroot()

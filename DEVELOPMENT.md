@@ -68,7 +68,7 @@ python3 Scripts/CheckDocumentation.py
 
 ## 文档用图
 
-[设备对照图](Documentation/Brand/Devices.svg)嵌入 [Mac 首页](Documentation/Screenshots/Mac-Home.jpg) 和两张模拟器截图。iPad 横屏和 iPhone 竖屏分别使用 [Pad-Detail.jpg](Documentation/Screenshots/Pad-Detail.jpg) 和 [Phone-Detail.jpg](Documentation/Screenshots/Phone-Detail.jpg)。设备边框为示意，屏幕内为原始画面。后续换图先复核画面及元数据，再替换 SVG 的三处 JPEG 内容并运行 `python3 Scripts/CheckDocumentation.py`。不要提交整个测试目录、凭据、私人文件或观看记录。
+[设备对照图](Documentation/Brand/AppleDevices.svg)嵌入 [Mac 首页](Documentation/Screenshots/Mac-Home.jpg) 和两张模拟器截图。iPad 横屏和 iPhone 竖屏分别使用 [Pad-Detail.jpg](Documentation/Screenshots/Pad-Detail.jpg) 和 [Phone-Detail.jpg](Documentation/Screenshots/Phone-Detail.jpg)。设备边框为示意，屏幕内为原始画面。后续换图先复核画面及元数据，再替换 SVG 的三处 JPEG 内容并运行 `python3 Scripts/CheckDocumentation.py`。不要提交整个测试目录、凭据、私人文件或观看记录。
 
 [本地对照页](Documentation/Preview.html)下载到本机后可离线打开。请保留旁边的 `Screenshots` 和 `Brand` 目录。方向键切换场景，点截图放大。[横屏预览](Documentation/Brand/Player.svg)对应[实际播放截图](Documentation/Screenshots/Phone-Playback.jpg)。两端播放截图使用有明确授权的影片片段，更新前请核对[素材来源及署名](THIRD_PARTY_LICENSES.md)。应用内置试播视频单独用于功能测试。
 
