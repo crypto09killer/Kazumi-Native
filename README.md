@@ -20,6 +20,10 @@
 </p>
 
 <p align="center">
+  <strong>Mac 原生版 · macOS 26+</strong>　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/macos-v0.2.1/Kazumi-macOS-0.2.1.dmg">下载 DMG</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/macos-v0.2.1">ZIP 和校验</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac 源码</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/blob/macos/使用说明.md">使用说明</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/blob/macos/HANDOFF.md">开发交接</a>
+</p>
+
+<p align="center">
   <a href="Documentation/Review.md#应用界面"><img src="Documentation/Brand/Devices.svg" width="100%" alt="《葬送的芙莉莲》详情页，左侧为 iPad Air 横屏顶部导航和全宽双列剧集，右侧为 iPhone 17 Pro Max 竖屏选集"></a>
   <br>
   <sub><a href="Documentation/Screenshots/Pad-Detail.jpg">iPad Air 11 英寸 (M4)</a>　·　<a href="Documentation/Screenshots/Phone-Detail.jpg">iPhone 17 Pro Max</a>　·　27.3 模拟器截图</sub>
