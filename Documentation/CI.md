@@ -10,10 +10,15 @@
 
 ## 运行环境和故障处理
 
-[xcode-27 是 GitHub 提供的 Apple 芯片托管镜像](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/)。无需登记或长期启动个人 Mac。日志列出实际 Xcode、SDK 和模拟器运行时。平台测试只使用测试资料。Mac 图形宿主只允许在 GitHub 托管的隔离作业中显式启用，参见 [runner 环境字段](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#runner-context)。
+两种 Mac 运行器均由 GitHub 托管，无需登记或长期启动个人 Mac。
+
+- 核心包、可选的公开服务抽检和 Mac 宿主使用 [macos-26-intel](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories)。[托管镜像](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md)提供 Xcode 26 系列，符合 Swift 包的工具链要求。Intel 虚拟环境的结果不能替代用户机器安装验收。
+- 手机、平板及发布核验使用 [xcode-27 托管镜像](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/)，需要 iOS 27 SDK 和运行时。平台任务分开列出，单台运行器无法分配时，可单独重跑对应作业。
+
+日志列出实际 Xcode、SDK 和模拟器运行时。平台测试只使用测试资料。Mac 图形宿主只允许在 GitHub 托管的隔离作业中显式启用，参见 [runner 环境字段](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#runner-context)。
 
 1. 仓库首次接入必需检查时，优先审阅含工作流的基础 PR。main 尚无工作流期间，直接从旧 main 分出的独立 PR 可能没有此检查。后续分支先基于含工作流的提交开发，基础 PR 合入后再同步 main 并重新检查。不要直接推送 main。
-2. 长时间排队先核对账户的 Actions 使用额度、并发占用、[GitHub 服务状态](https://www.githubstatus.com/)与[托管镜像](https://github.com/actions/runner-images)。等待容量恢复，再重跑缺失或失败的任务。队列时间与作业开始后的执行超时分开看。
+2. 长时间排队先核对账户的 Actions 使用额度、并发占用、[GitHub 服务状态](https://www.githubstatus.com/)与[托管镜像](https://github.com/actions/runner-images)。若作业步骤为空、运行器为空且注释显示未能分配托管机器，在该次 Actions 运行页等待容量恢复后仅重跑受影响的作业及其下游。队列等待与作业开始后的执行超时分开看。切换核心与桌面到独立的 Intel 池可减少 Apple 芯片机器的申请，仍须等待移动端实际完成。
 3. 镜像下线或 SDK 缺失时，在独立分支验证可提供同一 SDK 和运行时的替代托管镜像。需要改成自托管时应另行评审，只使用隔离、一次性、无个人数据和签名材料的机器，先在测试仓库验证。避免将个人桌面注册成公开 PR 的运行器。保留检查名和来源，禁止将未执行写成成功。
 
 ## 验收记录
