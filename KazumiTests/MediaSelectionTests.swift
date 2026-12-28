@@ -90,7 +90,8 @@ final class MediaSelectionTests: XCTestCase {
         let store = RuleStore(file: folder.appending(path: "rules.json"), defaults: defaults)
         try store.install(names.map(PlaybackFixture.makeRule))
         return AppModel(
-            store: folder.appending(path: "library.json"), rules: store, transport: FixtureRules(twoRoads: roads))
+            store: folder.appending(path: "library.json"), rules: store, transport: FixtureRules(twoRoads: roads),
+            discovery: Discovery(cache: nil, observePath: false))
     }
 
     private func clean() {
@@ -142,6 +143,32 @@ final class MediaSelectionTests: XCTestCase {
         XCTAssertEqual(session.track.rule?.id, "高带宽")
         XCTAssertGreaterThan(winner.throughput ?? 0, measured)
         XCTAssertGreaterThan(winner.startup, 0.4)
+    }
+
+    func testDecoderStillMeasuringBandwidthIsReusedWithoutResolvingAgain() async throws {
+        try await requireFixture()
+        let app = try makeApp(["前台", "备选"])
+        defer { clean() }
+        let primary = try fixture("Dusk.mp4"), backup = try fixture("Paced.mp4")
+        var resolutions = 0
+        app.resolveTrack = { track in
+            if track.rule?.id == "前台" { return primary }
+            resolutions += 1
+            try await Task.sleep(for: .milliseconds(220))
+            return backup
+        }
+        let session = try await begin(app)
+        defer { session.stop() }
+        try await wait("主线路先交付") { session.engine.playing }
+        XCTAssertEqual(session.track.rule?.id, "前台")
+        XCTAssertTrue(session.standby.active)
+        try await wait("保留仍在测速的播放器") { session.standby.ready != nil }
+        let preview = try XCTUnwrap(session.standby.ready?.preview)
+        XCTAssertEqual(resolutions, 1)
+        XCTAssertTrue(preview.player.isMuted)
+        XCTAssertEqual(preview.player.rate, 0)
+        XCTAssertEqual(preview.url, backup)
+        XCTAssertTrue(session.engine.playing)
     }
 
     func testSlowerMatchWithFasterVideoWinsAtSavedPosition() async throws {
@@ -250,6 +277,152 @@ final class MediaSelectionTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(session.sourcePerformance).startup, 4)
     }
 
+    func testRotationDoesNotRestartLastWorkingSiteAfterLateMatch() async throws {
+        let app = try makeApp(["先匹配", "上次成功", "无响应", "无效甲", "无效乙"])
+        defer { clean() }
+        let request = PlayRequest(show, number: 2)
+        let lookup = PlaybackLookup(
+            request: request, binding: nil, store: app.ruleStore, transport: app.ruleTransport,
+            lastSuccessful: "上次成功")
+        let first = try XCTUnwrap(app.ruleStore.enabled.first)
+        let initial = try await lookup.attempt(first)
+        let seed = try XCTUnwrap(initial)
+        let movie = try XCTUnwrap(Bundle.main.url(forResource: "Dusk", withExtension: "mp4"))
+        var starts: [String] = []
+        let selection = SourceSelection(
+            search: lookup,
+            resolve: { track in
+                let id = try XCTUnwrap(track.rule?.id)
+                starts.append(id)
+                if id == "上次成功" {
+                    try await Task.sleep(for: .milliseconds(4250))
+                    return movie
+                }
+                if !id.hasPrefix("无效") { try await Task.sleep(for: .seconds(20)) }
+                throw MediaError.badAddress
+            },
+            target: .init(position: 0, previousDuration: 0, intro: 0, heightLimit: 0, speed: 1),
+            excluding: [], blocked: [])
+        let result = try await selection.best(seed: seed)
+        XCTAssertEqual(result?.queue.binding?.ruleID, "上次成功")
+        XCTAssertEqual(starts.filter { $0 == "上次成功" }.count, 1)
+        XCTAssertTrue(starts.contains("无效甲"))
+    }
+
+    func testStaleStandbyRetriesItsExactRoadOnceAheadOfUnprovenSites() async throws {
+        let app = try makeApp(["主站", "未试甲", "未试乙", "未试丙", "已出画"], roads: true)
+        defer { clean() }
+        let request = PlayRequest(show, number: 2)
+        let lookup = PlaybackLookup(
+            request: request, binding: nil, store: app.ruleStore, transport: app.ruleTransport, lastSuccessful: nil)
+        let rules = app.ruleStore.enabled
+        let first = try await lookup.attempt(rules[0])
+        let seed = try XCTUnwrap(first)
+        let last = try await lookup.attempt(rules[4])
+        let original = try XCTUnwrap(last)
+        var binding = try XCTUnwrap(original.binding)
+        binding.road = 1
+        binding.roadName = nil
+        let queue = try Playlist.provider(request, rule: rules[4], match: binding, roads: original.roads)
+        let route = try XCTUnwrap(SourceSelection.Route(queue.binding))
+        let movie = try XCTUnwrap(Bundle.main.url(forResource: "Dusk", withExtension: "mp4"))
+        func target(_ position: Double) -> MediaPreview.Target {
+            .init(position: position, previousDuration: 40, intro: 0, heightLimit: 720, speed: 1)
+        }
+        let standby = PlaybackStandby()
+        standby.start()
+        let old = try await MediaPreview.prepare(url: movie, userAgent: nil, target: target(4), began: .now)
+        standby.keepForRetry(.init(queue: queue, preview: old))
+        // Lose the old decoder during an advance seek, leaving just its road.
+        old.player.replaceCurrentItem(with: nil)
+        standby.prepare(inherited: true) {
+            guard let next = try? await old.aligned(to: target(21)) else { return nil }
+            return .init(queue: queue, preview: next)
+        }
+        let work = try XCTUnwrap(standby.pending)
+        let failed = await work.value
+        XCTAssertNil(failed)
+        XCTAssertFalse(standby.active)
+        let retry = try XCTUnwrap(standby.takeRetry())
+        XCTAssertNil(standby.takeRetry())
+        XCTAssertNil(retry.lookup)
+        var tried: [String] = []
+        func race(blocked: Set<SourceSelection.Route> = []) -> SourceSelection {
+            SourceSelection(
+                search: lookup,
+                resolve: { track in
+                    tried.append(track.provider)
+                    guard track.rule?.id == "已出画", track.url.path == "/b/2.m3u8" else {
+                        throw MediaError.status(503)
+                    }
+                    return movie
+                }, target: target(21), excluding: [], blocked: blocked)
+        }
+        let result = try await race().best(seed: seed, prefetch: true, avoiding: [route], retry: retry)
+        let recovered = try XCTUnwrap(result)
+        XCTAssertEqual(recovered.queue.binding?.road, 1)
+        XCTAssertEqual(recovered.queue.tracks[recovered.queue.initial].number, 2)
+        XCTAssertTrue(recovered.preview.canTakeOver(target(21)))
+        XCTAssertFalse(recovered.preview.player === old.player)
+        XCTAssertEqual(tried.filter { $0.hasPrefix("已出画") }.count, 1)
+        XCTAssertLessThanOrEqual(tried.count, 3)
+        tried.removeAll()
+        let rejected = try await race(blocked: [route]).best(seed: seed, prefetch: true, retry: retry)
+        XCTAssertNil(rejected)
+        XCTAssertFalse(tried.contains("已出画 · 线路 2"))
+        standby.keepForRetry(recovered)
+        XCTAssertNil(standby.takeRetry(now: .now + .seconds(301)))
+        standby.reset()
+        standby.keepForRetry(recovered)
+        standby.validate(now: .now) { _ in false }
+        XCTAssertFalse(standby.active)
+        XCTAssertNil(standby.takeRetry())
+        standby.keepForRetry(recovered)
+        recovered.preview.player.replaceCurrentItem(with: nil)
+        standby.validate(now: .now) { _ in true }
+        XCTAssertFalse(standby.active)
+        XCTAssertEqual(standby.takeRetry()?.binding?.road, 1)
+        standby.rememberInterruptedSeek(queue)
+        standby.start()
+        XCTAssertNil(standby.takeRetry())
+    }
+
+    func testLateStandbyFinishesOnlyOneDecoderWithoutStartingMorePages() async throws {
+        try await requireFixture()
+        let app = try makeApp(["正播", "限速视频", "未解析网页"])
+        defer { clean() }
+        app.play(show, episode: 2)
+        try await wait("分集匹配") { !app.resolving }
+        let seed = try XCTUnwrap(app.playback)
+        let lookup = try XCTUnwrap(seed.lookup)
+        let target = MediaPreview.Target(position: 14, previousDuration: 40, intro: 0, heightLimit: 720, speed: 1)
+        let movie = try fixture("Paced.mp4")
+        var resolutions = 0
+        var pageCancelled = false
+        let race = SourceSelection(
+            search: lookup,
+            resolve: { track in
+                resolutions += 1
+                if track.rule?.id == "未解析网页" {
+                    defer { pageCancelled = Task.isCancelled }
+                    try await Task.sleep(for: .seconds(18))
+                    throw MediaError.unexpectedData
+                }
+                try await Task.sleep(for: .milliseconds(7700))
+                return movie
+            }, target: target, excluding: [], blocked: [])
+        let start = ContinuousClock.now
+        let result = try await race.best(seed: seed, prefetch: true)
+        let candidate = try XCTUnwrap(result)
+        XCTAssertGreaterThan(ContinuousClock.now - start, .seconds(8))
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(13))
+        XCTAssertEqual(candidate.queue.binding?.ruleID, "限速视频")
+        XCTAssertTrue(candidate.preview.canTakeOver(target))
+        XCTAssertEqual(resolutions, 2)
+        XCTAssertTrue(pageCancelled)
+        XCTAssertNil(race.interruptedSeek)
+    }
+
     func testColdBackupHasTimeForASeekWithoutExtendingNormalStartup() async throws {
         try await requireFixture()
         let app = try makeApp(["当前", "冷启动"])
@@ -318,9 +491,201 @@ final class MediaSelectionTests: XCTestCase {
         XCTAssertNil(session.sourcePerformance)
     }
 
+    func testPausingCancelsSpeculativeWorkBeforeThePrimaryEverStalls() async throws {
+        try await requireFixture()
+        let app = try makeApp(["正常播放", "预备中"])
+        defer { clean() }
+        let fast = try fixture("Dusk.mp4")
+        let other = try fixture("Master.m3u8")
+        var calls = 0
+        var cancelled = false
+        app.resolveTrack = { track in
+            if track.rule?.id == "正常播放" { return fast }
+            calls += 1
+            if calls == 1 { throw MediaError.status(503) }
+            do { try await Task.sleep(for: .seconds(8)) } catch { cancelled = true }
+            return other
+        }
+        let session = try await begin(app)
+        defer { session.stop() }
+        try await wait("后台准备备用源") { calls == 2 && session.standby.pending != nil }
+        let primary = session.engine.player
+        XCTAssertTrue(session.engine.playing)
+        XCTAssertFalse(session.recoveringSource)
+        session.play(false)
+        session.seek(to: 16)
+        try await wait("停止预备，完成手动跳转") { cancelled && !session.engine.isSeeking }
+        XCTAssertTrue(session.engine.player === primary)
+        XCTAssertFalse(session.standby.active)
+        XCTAssertFalse(session.engine.intendsPlayback)
+        XCTAssertEqual(session.engine.position, 16, accuracy: 0.25)
+        XCTAssertEqual(app.ruleStore.lastSuccessfulID, "正常播放")
+        XCTAssertEqual(app.library.entries[show.id]?.progress[2]?.elapsed ?? 0, 16, accuracy: 0.25)
+    }
+
+    func testMeasuredRunnerUpStaysPausedAndIsDroppedWhenDisabled() async throws {
+        try await requireFixture()
+        let app = try makeApp(["正播", "次选"])
+        defer { clean() }
+        let video = try fixture("Dusk.mp4")
+        let alternative = try fixture("Master.m3u8")
+        var attempts = 0
+        app.resolveTrack = { track in
+            if track.rule?.id == "正播" { return video }
+            attempts += 1
+            try await Task.sleep(for: .milliseconds(200))
+            return alternative
+        }
+        let session = try await begin(app)
+        defer { session.stop() }
+        try await wait("两路均已试播") { session.engine.playing && session.standby.ready != nil }
+        let candidate = try XCTUnwrap(session.standby.ready)
+        let preview = candidate.preview
+        XCTAssertEqual(candidate.queue.binding?.ruleID, "次选")
+        XCTAssertTrue(preview.player.isMuted)
+        XCTAssertFalse(preview.player.allowsExternalPlayback)
+        XCTAssertFalse(preview.player.preventsDisplaySleepDuringVideoPlayback)
+        XCTAssertFalse(session.engine.player === preview.player)
+        XCTAssertEqual(preview.player.rate, 0)
+        let point = preview.player.currentTime().seconds
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(preview.player.currentTime().seconds, point, accuracy: 0.1)
+        XCTAssertGreaterThan(session.engine.position, 1.5)
+        XCTAssertEqual(app.ruleStore.lastSuccessfulID, "正播")
+        XCTAssertEqual(attempts, 1, "不重复解析起播时已成功的备用源")
+        let planning = PlaybackStandby()
+        planning.start()
+        planning.keepForRetry(candidate)
+        let now = ContinuousClock.now
+        planning.didSeek(now: now)
+        func target(_ position: Double, _ seconds: Double) -> Double? {
+            planning.alignmentPoint(
+                position: position, ahead: 120 - position, speed: 1, duration: 180,
+                now: now + .seconds(seconds))
+        }
+        XCTAssertNil(target(102, 0))
+        XCTAssertNil(target(102.5, 0.5))
+        XCTAssertEqual(target(103, 1), 109)
+        XCTAssertNil(target(104, 2))
+        XCTAssertEqual(try XCTUnwrap(target(110, 8)), 119.65, accuracy: 0.01)
+        XCTAssertNil(target(116, 14))
+        session.scrubbing(true)
+        session.seeking = 16
+        try await Task.sleep(for: .milliseconds(450))
+        session.scrubbing(false)
+        try await wait("拖动后主视频继续") { session.engine.playing && session.engine.position > 16 }
+        XCTAssertTrue(session.standby.ready?.preview.player === preview.player)
+        XCTAssertEqual(preview.player.rate, 0)
+        XCTAssertEqual(attempts, 1)
+        app.ruleStore.standbyPolicy = .off
+        try await wait("丢弃备用播放器") { !session.standby.active }
+        XCTAssertTrue(session.engine.playing)
+        XCTAssertEqual(session.track.rule?.id, "正播")
+    }
+
+    func testSeekDuringWarmupKeepsTheRequestAndNeverAdoptsTheOldPoint() async throws {
+        try await requireFixture()
+        let app = try makeApp(["正播", "备用"])
+        defer { clean() }
+        let video = try fixture("Dusk.mp4"), alternative = try fixture("Master.m3u8")
+        var calls = 0
+        app.resolveTrack = { track in
+            if track.rule?.id == "正播" { return video }
+            calls += 1
+            if calls == 1 { throw MediaError.status(503) }
+            try await Task.sleep(for: .milliseconds(750))
+            return alternative
+        }
+        let session = try await begin(app)
+        defer { session.stop() }
+        try await wait("开始准备") { session.engine.playing && calls == 2 && session.standby.pending != nil }
+        let primary = session.engine.player
+        session.seek(to: 16)
+        try await wait("拖动后复用请求") {
+            session.standby.ready != nil && session.engine.position > 16.2 && session.engine.playing
+        }
+        let preview = try XCTUnwrap(session.standby.ready?.preview)
+        XCTAssertTrue(session.engine.player === primary)
+        XCTAssertEqual(calls, 2)
+        XCTAssertTrue(preview.player.isMuted)
+        XCTAssertEqual(preview.player.rate, 0)
+        let target = MediaPreview.Target(
+            position: session.engine.player.currentTime().seconds, previousDuration: session.engine.duration,
+            intro: 0, heightLimit: 0, speed: 1)
+        XCTAssertFalse(preview.canTakeOver(target))
+        let aligned = try await preview.aligned(to: target)
+        XCTAssertTrue(aligned.canTakeOver(target))
+        XCTAssertTrue(aligned.player === preview.player)
+        XCTAssertTrue(aligned.layer === preview.layer)
+        XCTAssertEqual(aligned.player.currentTime().seconds, target.position, accuracy: 0.2)
+        let otherCut = MediaPreview.Target(
+            position: target.position, previousDuration: target.previousDuration + 30,
+            intro: 0, heightLimit: 0, speed: 1)
+        XCTAssertFalse(aligned.canTakeOver(otherCut))
+        do {
+            _ = try await aligned.aligned(to: otherCut)
+            XCTFail("时长明显不同的剪辑不能接管播放")
+        } catch {
+            XCTAssertTrue(aligned.player.isMuted)
+            XCTAssertEqual(aligned.player.rate, 0)
+        }
+        XCTAssertEqual(app.ruleStore.lastSuccessfulID, "正播")
+        try app.ruleStore.enable("备用", false)
+        try await wait("停用后立刻丢弃") { !session.standby.active }
+        XCTAssertTrue(session.engine.player === primary)
+    }
+
+    func testPreparedBackupSeeksToTheFreezeAndReusesItsLayer() async throws {
+        try await requireFixture()
+        let app = try makeApp(["中断", "接管"])
+        defer { clean() }
+        let interrupted = try fixture("Wait.m3u8")
+        let alternative = try fixture("Dusk.mp4")
+        var calls = 0
+        app.resolveTrack = { track in
+            if track.rule?.id == "中断" { return interrupted }
+            calls += 1
+            if calls == 1 { throw MediaError.status(503) }
+            try await Task.sleep(for: .milliseconds(450))
+            return alternative
+        }
+        let session = try await begin(app)
+        defer { session.stop() }
+        try await wait("正常播放期间完成预备", seconds: 6) { session.standby.ready != nil }
+        let preview = try XCTUnwrap(session.standby.ready?.preview)
+        let old = session.engine.player
+        XCTAssertTrue(session.engine.playing)
+        XCTAssertTrue(preview.player.isMuted)
+        XCTAssertEqual(preview.player.rate, 0)
+        XCTAssertTrue(preview.layer.isReadyForDisplay)
+        XCTAssertEqual(app.ruleStore.lastSuccessfulID, "中断")
+        try await wait("模拟真实断流", seconds: 14) {
+            session.engine.position > 6 && old.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        }
+        let began = ContinuousClock.now
+        let position = old.currentTime().seconds
+        try await wait("复用已备好的画面", seconds: 5) {
+            session.engine.playing && session.engine.player === preview.player
+                && session.engine.player.currentTime().seconds > position + 0.2
+        }
+        let elapsed = ContinuousClock.now - began
+        print("预备后换源耗时", elapsed)
+        XCTAssertLessThan(elapsed, .seconds(2.5))
+        XCTAssertEqual(calls, 2, "发生卡顿后不需要再次解析")
+        XCTAssertTrue(session.engine.surface === preview.layer)
+        XCTAssertTrue(session.engine.surface.isReadyForDisplay)
+        XCTAssertFalse(session.engine.player.isMuted)
+        XCTAssertEqual(session.engine.player.currentTime().seconds, position, accuracy: 0.8)
+        XCTAssertEqual(session.track.number, 2)
+        XCTAssertEqual(app.library.entries[show.id]?.progress[2]?.elapsed ?? -1, position, accuracy: 0.8)
+        XCTAssertEqual(app.ruleStore.lastSuccessfulID, "接管")
+    }
+
     func testPauseAndSeekRejectLateRecovery() async throws {
         try await requireFixture()
         let app = try makeApp(["卡顿", "迟到"])
+        // Exercise the on-demand path even when Wi-Fi prefetch is available.
+        app.ruleStore.standbyPolicy = .off
         defer { clean() }
         let interrupted = try fixture("Wait.m3u8"), fast = try fixture("Dusk.mp4")
         var attempts = 0
@@ -349,6 +714,105 @@ final class MediaSelectionTests: XCTestCase {
         XCTAssertEqual(session.track.rule?.id, "卡顿")
         XCTAssertEqual(app.ruleStore.lastSuccessfulID, "卡顿")
         XCTAssertEqual(app.library.entries[show.id]?.progress[2]?.elapsed ?? 0, 2, accuracy: 0.3)
+    }
+
+    func testInheritedFailureDoesNotUseRetriesAndWarningIsBounded() async throws {
+        let standby = PlaybackStandby()
+        standby.start()
+        let now = ContinuousClock.now + .seconds(60)
+        func fail(inherited: Bool = false) async throws {
+            standby.prepare(inherited: inherited) { nil }
+            let work = try XCTUnwrap(standby.pending)
+            _ = await work.value
+            XCTAssertFalse(standby.active)
+        }
+        try await fail(inherited: true)
+        try await fail()
+        XCTAssertTrue(standby.canPrepare(now: now))
+        try await fail()
+        XCTAssertFalse(standby.canPrepare(now: now))
+        func warning(_ position: Double, _ ahead: Double, _ seconds: Int) -> Double? {
+            standby.alignmentPoint(
+                position: position, ahead: ahead, speed: 1,
+                duration: 200, now: now + .seconds(seconds))
+        }
+        XCTAssertNil(warning(20, 7, 0))
+        XCTAssertNil(warning(21, 6, 1))
+        XCTAssertNil(warning(22, 7, 2))
+        XCTAssertEqual(try XCTUnwrap(warning(24, 5, 4)), 28.65, accuracy: 0.01)
+        try await fail()
+        XCTAssertNil(warning(80, 7, 60))
+        XCTAssertNil(warning(82, 5, 62))
+        XCTAssertFalse(standby.canPrepare(now: now + .seconds(120)))
+        standby.start()
+        XCTAssertTrue(standby.canPrepare(now: now))
+    }
+
+    func testStallCanUseAnUnfinishedWarmupWithoutAnotherLookup() async throws {
+        try await requireFixture()
+        let app = try makeApp(["中断", "预备中"])
+        defer { clean() }
+        let interrupted = try fixture("Wait.m3u8"), alternative = try fixture("Dusk.mp4")
+        var calls = 0
+        @MainActor final class Gate { var open = false }
+        let gate = Gate()
+        app.resolveTrack = { track in
+            if track.rule?.id == "中断" { return interrupted }
+            calls += 1
+            // The first retry starts a little later, so its bounded
+            // prefetch window spans the delayed third segment.
+            if calls <= 2 { throw MediaError.status(503) }
+            while !gate.open { try await Task.sleep(for: .milliseconds(25)) }
+            return alternative
+        }
+        let session = try await begin(app)
+        defer { session.stop() }
+        try await wait("备用线路准备中") { calls == 3 && session.standby.pending != nil }
+        let original = session.engine.player
+        try await wait("等待正在准备的备用源") { session.recoveringSource }
+        let freeze = original.currentTime().seconds
+        gate.open = true
+        try await wait("接管刚完成的试播", seconds: 4) {
+            session.engine.playing && session.engine.player !== original && session.engine.position > freeze + 0.2
+        }
+        XCTAssertEqual(calls, 3)
+        XCTAssertEqual(session.track.rule?.id, "预备中")
+        XCTAssertEqual(session.engine.position, freeze, accuracy: 0.8)
+        XCTAssertTrue(session.engine.surface.isReadyForDisplay)
+        XCTAssertEqual(app.library.entries[show.id]?.progress[2]?.elapsed ?? 0, freeze, accuracy: 0.8)
+    }
+
+    func testBriefStallKeepsTheOriginalAndItsPreparedStandby() async throws {
+        try await requireFixture()
+        let app = try makeApp(["短暂停顿", "已备好"])
+        defer { clean() }
+        let interrupted = try fixture("Resume.m3u8"), alternative = try fixture("Dusk.mp4")
+        var calls = 0
+        app.resolveTrack = { track in
+            if track.rule?.id == "短暂停顿" { return interrupted }
+            calls += 1
+            if calls == 1 { throw MediaError.status(503) }
+            return alternative
+        }
+        let session = try await begin(app)
+        defer { session.stop() }
+        try await wait("提前准备") { session.standby.ready != nil }
+        let primary = session.engine.player
+        let spare = try XCTUnwrap(session.standby.ready?.preview.player)
+        try await wait("确认卡顿期间") {
+            session.recoveringSource && session.standby.ready?.preview.player === spare
+        }
+        let frozen = primary.currentTime().seconds
+        _ = try await URLSession.shared.data(from: fixture("release"))
+        try await wait("主线路继续播放") {
+            session.engine.playing && !session.recoveringSource && session.engine.position > frozen + 0.4
+        }
+        XCTAssertTrue(session.engine.player === primary)
+        XCTAssertTrue(session.standby.ready?.preview.player === spare)
+        XCTAssertTrue(spare.isMuted)
+        XCTAssertEqual(spare.rate, 0)
+        XCTAssertEqual(app.ruleStore.lastSuccessfulID, "短暂停顿")
+        XCTAssertEqual(calls, 2)
     }
 
     func testOriginalSourceCatchingUpCancelsPendingRecovery() async throws {

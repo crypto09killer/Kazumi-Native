@@ -108,6 +108,7 @@ final class Discovery {
     private(set) var revision = 0
     private(set) var offline = false
     private(set) var canPrefetchCovers = true
+    private(set) var standbyNetwork: StandbyNetwork = .unavailable
     private var failures: [DiscoveryPart: String] = [:]
     private var cleared = Set<DiscoveryPart>()
     private var pending: [DiscoveryPart: Task<Void, Never>] = [:]
@@ -122,15 +123,18 @@ final class Discovery {
         self.disk = disk
         self.fetch = fetch ?? Self.fetchPart
         monitor = observePath ? NWPathMonitor() : nil
+        if !observePath { standbyNetwork = .unmetered }
         if cache != nil { restoring = Task { await disk.read() } }
         monitor?.pathUpdateHandler = { [weak self] path in
             let disconnected = path.status == .unsatisfied
             let prefetch = path.status == .satisfied && !path.isConstrained
+            let metered = path.isExpensive || path.usesInterfaceType(.cellular)
             Task { @MainActor in
                 guard let self else { return }
                 let reconnect = self.offline && !disconnected
                 self.offline = disconnected
                 self.canPrefetchCovers = prefetch
+                self.standbyNetwork = prefetch ? (metered ? .metered : .unmetered) : .unavailable
                 if reconnect { await self.retry(Set(self.failures.keys)) }
             }
         }

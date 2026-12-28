@@ -6,12 +6,18 @@ import XCTest
 
 private actor PlaybackProbe: RuleTransport {
     private(set) var requests: [String] = []
+    private(set) var cancelled: [String] = []
 
     func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
         let url = try XCTUnwrap(request.url)
         guard url.host() == PlaybackFixture.host else { throw MediaError.badAddress }
         requests.append(rule.id + url.path)
-        if rule.id == "慢" { try await Task.sleep(for: .seconds(30)) }
+        if rule.id == "慢" {
+            do { try await Task.sleep(for: .seconds(30)) } catch {
+                cancelled.append(rule.id)
+                throw error
+            }
+        }
         if rule.id == "等待" { try await Task.sleep(for: .milliseconds(250)) }
         if rule.id == "断开" { throw MediaError.status(503) }
         if url.path == "/search" {
@@ -186,6 +192,54 @@ final class AutomaticPlaybackTests: XCTestCase {
         try await wait { !app.resolving }
         XCTAssertEqual(app.playback?.binding?.ruleID, "可用")
         XCTAssertLessThan(start.duration(to: .now), .seconds(3))
+    }
+
+    func testUnfinishedChapterRequestSurvivesSeedAndIsNotFetchedTwice() async throws {
+        defer { clean() }
+        let app = try makeApp(["等待", "可用"])
+        let first = try XCTUnwrap(app.ruleStore.enabled.first)
+        let lookup = PlaybackLookup(
+            request: .init(show, number: 2), binding: nil, store: app.ruleStore, transport: probe,
+            lastSuccessful: nil)
+        let seed = try await lookup.next()
+        XCTAssertEqual(seed?.binding?.ruleID, "可用")
+        let next = PlaybackLookup(
+            request: .init(show, number: 2), binding: nil, store: app.ruleStore, transport: probe,
+            lastSuccessful: nil)
+        next.reuseMatches(from: lookup)
+        XCTAssertFalse(lookup.hasPending(first))
+        let other = try await next.attempt(first)
+        XCTAssertEqual(other?.binding?.ruleID, "等待")
+        XCTAssertEqual(other?.request.number, 2)
+        let repeated = try await next.attempt(first)
+        XCTAssertEqual(other?.id, repeated?.id)
+        XCTAssertFalse(next.hasPending(first))
+        let events = await probe.requests
+        XCTAssertEqual(events.filter { $0.hasPrefix("等待/") }, ["等待/search", "等待/show"])
+    }
+
+    func testOnlyTheCurrentEpisodeCanInheritWorkAndStoppingCancelsIt() async throws {
+        defer { clean() }
+        let app = try makeApp(["慢", "可用"])
+        let first = try XCTUnwrap(app.ruleStore.enabled.first)
+        func lookup(_ episode: Int) -> PlaybackLookup {
+            PlaybackLookup(
+                request: .init(show, number: episode), binding: nil, store: app.ruleStore,
+                transport: probe, lastSuccessful: nil)
+        }
+        let initial = lookup(1)
+        let seed = try await initial.next()
+        XCTAssertEqual(seed?.binding?.ruleID, "可用")
+        XCTAssertTrue(initial.hasPending(first))
+        let other = lookup(2)
+        other.reuseMatches(from: initial)
+        XCTAssertFalse(other.hasPending(first))
+        XCTAssertTrue(initial.hasPending(first))
+        initial.cancelPending()
+        try await wait { await self.probe.cancelled == ["慢"] }
+        XCTAssertFalse(initial.hasPending(first))
+        let events = await probe.requests
+        XCTAssertEqual(events.filter { $0.hasPrefix("慢/") }, ["慢/search"])
     }
 
     func testCancellationManualOverrideAndTimeout() async throws {

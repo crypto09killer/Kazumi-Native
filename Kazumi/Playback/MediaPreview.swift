@@ -67,7 +67,6 @@ struct MediaPreview {
         }
         while item.status == .unknown { try await waitForMedia() }
         guard item.status == .readyToPlay else { throw MediaError.unexpectedData }
-        onReady()
         // A VOD manifest may acquire its duration just after readyToPlay.
         // Never seek a live/indefinite timeline as if it were this episode.
         if target.recovering || target.position > 0 {
@@ -80,8 +79,64 @@ struct MediaPreview {
             guard SourcePerformance.canResume(at: point, duration: duration, previous: target.previousDuration)
             else { throw MediaError.unexpectedData }
         }
+        onReady()
+        let displayed = try await cue(
+            player: player, item: item, layer: layer, point: point, target: target,
+            deadline: began + target.budget)
+        let startup = (displayed - began) / .seconds(1)
+        let rates = await rates(for: item, url: url, userAgent: userAgent)
+        try Task.checkCancellation()
+        guard item.status == .readyToPlay else { throw MediaError.unexpectedData }
+        keep = true
+        return Self(
+            player: player, layer: layer, url: url, point: point,
+            performance: SourcePerformance(startup: startup, throughput: rates.download, mediaRate: rates.media))
+    }
+
+    /// Reuse the already-open asset, decoder and HTTP connection. A paused
+    /// preview is never simply unmuted at its old timestamp.
+    func aligned(to target: Target, budget: Duration = .seconds(4)) async throws -> Self {
+        try Task.checkCancellation()
+        guard player.isMuted, !player.allowsExternalPlayback, layer.player === player,
+            let item = player.currentItem, item.status == .readyToPlay,
+            SourcePerformance.canResume(
+                at: target.position, duration: item.duration.seconds, previous: target.previousDuration),
+            (performance.headroom(speed: target.speed) ?? 1.05) >= 1.05
+        else { throw MediaError.unexpectedData }
+        let result = Self(player: player, layer: layer, url: url, point: target.position, performance: performance)
+        if !result.canTakeOver(target) {
+            player.pause()
+            defer { player.pause() }
+            item.preferredForwardBufferDuration = max(2, 1.5 * target.speed + 0.5)
+            item.preferredMaximumResolution =
+                target.heightLimit > 0
+                ? CGSize(width: target.heightLimit * 2, height: target.heightLimit) : .zero
+            do {
+                _ = try await Self.cue(
+                    player: player, item: item, layer: layer, point: target.position, target: target,
+                    deadline: .now + budget)
+            } catch {
+                item.cancelPendingSeeks()
+                throw error
+            }
+        }
+        try Task.checkCancellation()
+        guard result.canTakeOver(target) else { throw MediaError.unexpectedData }
+        return result
+    }
+
+    private static func cue(
+        player: AVPlayer, item: AVPlayerItem, layer: AVPlayerLayer, point: Double,
+        target: Target, deadline: ContinuousClock.Instant
+    ) async throws -> ContinuousClock.Instant {
+        func waitForMedia() async throws {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            guard item.status != .failed else { throw MediaError.unexpectedData }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let duration = item.duration.seconds
         let seek = Seek()
-        if point > 0 {
+        if point > 0 || item.currentTime().seconds > 0.15 {
             player.seek(
                 to: CMTime(seconds: point, preferredTimescale: 600), toleranceBefore: .zero,
                 toleranceAfter: .zero
@@ -99,30 +154,25 @@ struct MediaPreview {
             // Wait for a completed seek, a running clock and a visible frame.
             let time = item.currentTime().seconds
             if seek.finished == true, time.isFinite, time > point + 0.01, layer.isReadyForDisplay {
-                guard time - point < 1 else { throw MediaError.unexpectedData }
+                guard time - point < (target.recovering ? 0.2 : 1) else { throw MediaError.unexpectedData }
                 break
             }
             try await waitForMedia()
         }
-        let startup = (ContinuousClock.now - began) / .seconds(1)
+        let displayed = ContinuousClock.now
         player.pause()
         if target.recovering {
             let cushion = min(1.5 * target.speed, duration - point - 0.1)
             while bufferedSeconds(item, at: point) < cushion { try await waitForMedia() }
         }
-        let rates = await rates(for: item, url: url, userAgent: userAgent)
-        try Task.checkCancellation()
-        guard item.status == .readyToPlay else { throw MediaError.unexpectedData }
-        keep = true
-        return Self(
-            player: player, layer: layer, url: url, point: point,
-            performance: SourcePerformance(startup: startup, throughput: rates.download, mediaRate: rates.media))
+        return displayed
     }
 
     /// Require a playable cushion at the exact stalled position. A manifest,
     /// the availability of a key frame, or a speed test alone isn't enough.
     func canTakeOver(_ target: Target) -> Bool {
-        guard layer.isReadyForDisplay, layer.player === player,
+        guard layer.isReadyForDisplay, layer.player === player, player.rate == 0,
+            abs(player.currentTime().seconds - target.position) < 0.2,
             let item = player.currentItem, item.status == .readyToPlay,
             SourcePerformance.canResume(
                 at: target.position, duration: item.duration.seconds, previous: target.previousDuration)

@@ -46,6 +46,42 @@ import XCTest
         }
     }
 
+    func testLaunchAssetsContainOnlyTheFoldAndTheLightFadesBeforeThePage() throws {
+        for icon in HomeIcon.allCases {
+            for style in [UIUserInterfaceStyle.light, .dark] {
+                let image = try XCTUnwrap(
+                    UIImage(
+                        named: icon.launch, in: .main, compatibleWith: UITraitCollection(userInterfaceStyle: style))?
+                        .cgImage)
+                let sample = try XCTUnwrap(
+                    CGContext(
+                        data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 128,
+                        space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                            | CGBitmapInfo.byteOrder32Big.rawValue))
+                sample.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+                let pixels = try XCTUnwrap(sample.data).assumingMemoryBound(to: UInt8.self)
+                func alpha(_ x: Int, _ y: Int) -> UInt8 { pixels[(y * 32 + x) * 4 + 3] }
+                XCTAssertEqual(alpha(4, 16), 0, "图标外侧不应残留矩形底色")
+                XCTAssertEqual(alpha(16, 4), 0)
+                XCTAssertGreaterThan(alpha(12, 16), 200)
+            }
+        }
+        let first = KazumiLaunchMark.Frame(0)
+        XCTAssertEqual(first.scale, 1)
+        XCTAssertEqual(first.selection, 0)
+        XCTAssertEqual(first.lightOpacity, 0)
+        XCTAssertEqual(first.backgroundOpacity, 1)
+        XCTAssertEqual(KazumiLaunchMark.Frame(0.22).lightOpacity, 0)
+        let sweep = KazumiLaunchMark.Frame(0.338)
+        XCTAssertEqual(sweep.selection, 1)
+        XCTAssertEqual(sweep.lightOpacity, 1)
+        XCTAssertEqual(sweep.reach, 0.99, accuracy: 0.001)
+        XCTAssertEqual(KazumiLaunchMark.Frame(0.90).lightOpacity, 0)
+        XCTAssertEqual(KazumiLaunchMark.Frame(1).iconOpacity, 0)
+        XCTAssertEqual(KazumiLaunchMark.Frame(1).backgroundOpacity, 0)
+    }
+
     func testAllChoicesAndRestoringPrimaryAreReadFromTheSystem() async {
         let client = Service()
         let state = HomeIconSelection(service: client)

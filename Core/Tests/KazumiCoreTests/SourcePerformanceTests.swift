@@ -41,3 +41,29 @@ import Testing
     #expect(!SourcePerformance.canResume(at: 1439, duration: 1438, previous: 1440))
     #expect(!SourcePerformance.canResume(at: 1, duration: .infinity, previous: 1440))
 }
+
+@Test func recoveryPreparationOverlapsConfirmationAndDebouncesJitter() {
+    let start = ContinuousClock.now
+    var window = BufferingWindow()
+    func decision(
+        _ milliseconds: Int, ready: Bool = true, waiting: Bool = true, failed: Bool = false
+    )
+        -> ContinuousClock.Instant?
+    {
+        window.recoveryDeadline(
+            waiting: waiting, prepared: ready, failed: failed, now: start + .milliseconds(milliseconds))
+    }
+
+    #expect(decision(0) == start + .milliseconds(800))
+    #expect(decision(220, waiting: false) == nil)
+    #expect(decision(400, ready: false) == nil)
+    #expect(decision(720, ready: false) == nil)
+    #expect(decision(880, ready: false) == start + .milliseconds(1650))
+    #expect(decision(960, waiting: false) == nil)
+    #expect(decision(1200) == start + .milliseconds(2000))
+    #expect(decision(1800, waiting: false) == nil)
+    #expect(decision(2600) == start + .milliseconds(3150))
+    #expect(decision(3000, waiting: false) == nil)
+    #expect(decision(35_000) == start + .milliseconds(35_800))
+    #expect(decision(35_010, failed: true) == start + .milliseconds(35_010))
+}

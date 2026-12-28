@@ -202,6 +202,42 @@ final class KazumiUITests: XCTestCase {
         return app
     }
 
+    func testStandbyNetworkChoiceIsOptionalAndSurvivesRelaunch() {
+        let key = UUID().uuidString
+        func openRules() -> XCUIApplication {
+            let app = launch(["-TestRunId", key, "-fixtureSources", "-fixtureCatalog", "-fixtureHomeRotation"])
+            tap(app.buttons["settings"].firstMatch, "设置", timeout: 20)
+            tap(app.buttons["settingsRules"].firstMatch, "视频源规则")
+            return app
+        }
+        func check(_ app: XCUIApplication, _ expected: String) -> XCUIElement {
+            let row = app.descendants(matching: .any)["sourceStandbyPolicy"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue((row.label + (row.value as? String ?? "")).contains(expected))
+            return row
+        }
+        let app = openRules()
+        let policy = check(app, "仅非计费网络")
+        let disclosure = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "提前准备会额外消耗流量"))
+            .firstMatch
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        XCTAssertTrue(disclosure.isHittable)
+        capture("StandbySettings")
+        policy.tap()
+        tap(app.buttons["允许蜂窝网络"].firstMatch, "允许蜂窝网络")
+        _ = check(app, "允许蜂窝网络")
+        app.terminate()
+        let restored = openRules()
+        defer { restored.terminate() }
+        let saved = check(restored, "允许蜂窝网络")
+        let automatic = restored.switches["automaticSourceMatching"].firstMatch
+        XCTAssertTrue(automatic.waitForExistence(timeout: 5))
+        automatic.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 5))
+        automatic.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
+        _ = check(restored, "允许蜂窝网络")
+    }
+
     func testCatalogOneTapBulkRetryAndUpdates() {
         let key = UUID().uuidString
         let app = catalogWindow(key)

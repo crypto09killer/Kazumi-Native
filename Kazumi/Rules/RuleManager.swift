@@ -15,13 +15,27 @@ struct RuleManager: View {
             Section {
                 Toggle("播放时自动匹配视频源", isOn: $store.automaticMatching)
                     .accessibilityIdentifier("automaticSourceMatching")
+                if store.automaticMatching {
+                    Picker("提前准备备用源", selection: $store.standbyPolicy) {
+                        Text("仅非计费网络").tag(StandbyPolicy.unmetered)
+                        Text("允许蜂窝网络").tag(StandbyPolicy.all)
+                        Text("关闭").tag(StandbyPolicy.off)
+                    }
+                    .accessibilityIdentifier("sourceStandbyPolicy")
+                }
                 if store.automaticMatching,
                     let last = store.enabled.first(where: { $0.id == store.lastSuccessfulID })
                 {
                     LabeledContent("上次播放成功", value: last.name)
                 }
             } footer: {
-                Text("自动匹配会向已启用来源发送公开番名，最多同时试播三条线路，按首帧速度和下载带宽选择。持续卡顿时会尝试保留进度换源。试播会额外消耗流量。手动选源、本地文件和已存网址不参与。")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("自动匹配会向已启用的来源发送公开番名，按出画速度和下载带宽选源。手动选源、本地文件和已存网址不参与。")
+                    if store.automaticMatching {
+                        Text("试播和提前准备会额外消耗流量。低电量或低数据模式下暂停预备。关闭预备后，卡顿时仍会尝试从原进度换源。")
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
             Section {
                 NavigationLink {

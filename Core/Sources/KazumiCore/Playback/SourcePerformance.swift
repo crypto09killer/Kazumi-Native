@@ -48,19 +48,43 @@ public struct BufferingWindow: Sendable {
 
     public init() {}
 
-    public mutating func update(waiting: Bool, now: ContinuousClock.Instant = .now) -> Bool {
+    /// Return a hand-off deadline as soon as work should start. Positioning a
+    /// paused decoder and confirming a real stall happen concurrently. There
+    /// is still a debounce interval even if the spare frame is already ready.
+    public mutating func recoveryDeadline(
+        waiting: Bool, prepared: Bool, failed: Bool, now: ContinuousClock.Instant = .now
+    ) -> ContinuousClock.Instant? {
+        observe(waiting: waiting, now: now)
+        guard let current else { return nil }
+        if failed { return now }
+        let repeated = recent.count >= 2
+        guard prepared || repeated || now - current >= .milliseconds(450) else { return nil }
+        return current + .milliseconds(repeated ? 550 : prepared ? 800 : 1250)
+    }
+
+    private mutating func observe(waiting: Bool, now: ContinuousClock.Instant) {
         let cutoff = now - .seconds(30)
         recent.removeAll { $0.end <= cutoff }
-        guard waiting else {
-            if let current, now - current >= .seconds(1) { recent.append((current, now)) }
+        if waiting {
+            if current == nil { current = now }
+        } else if let start = current {
+            if now - start >= .milliseconds(450) { recent.append((start, now)) }
             current = nil
-            return false
         }
-        let start = current ?? now
-        current = start
-        let elapsed = now - start
+    }
+
+    /// Compatibility for callers that only start work after confirming a
+    /// sustained stall and do not have a pre-positioned player.
+    public mutating func update(waiting: Bool, now: ContinuousClock.Instant = .now) -> Bool {
+        observe(waiting: waiting, now: now)
+        guard let current else { return false }
+        let cutoff = now - .seconds(30)
+        let elapsed = now - current
         if elapsed >= .seconds(4) { return true }
         guard elapsed >= .milliseconds(1500) else { return false }
-        return recent.reduce(elapsed) { $0 + ($1.end - max($1.start, cutoff)) } >= .seconds(6)
+        let total = recent.filter { $0.end - $0.start >= .seconds(1) }.reduce(elapsed) {
+            $0 + ($1.end - max($1.start, cutoff))
+        }
+        return total >= .seconds(6)
     }
 }

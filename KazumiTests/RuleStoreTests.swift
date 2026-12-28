@@ -18,6 +18,26 @@ final class RuleStoreTests: XCTestCase {
         return try XCTUnwrap(SourceRule.importing(value).first)
     }
 
+    func testStandbyRespectsNetworkAndPowerAndPersistsIndependently() throws {
+        let domain = "standby-" + folder.lastPathComponent
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let store = RuleStore(file: file, defaults: defaults)
+        XCTAssertEqual(store.standbyPolicy, .unmetered)
+        XCTAssertTrue(store.standbyPolicy.permits(.unmetered, lowPower: false, thermal: .fair))
+        XCTAssertFalse(store.standbyPolicy.permits(.metered, lowPower: false, thermal: .nominal))
+        store.standbyPolicy = .all
+        XCTAssertTrue(store.standbyPolicy.permits(.metered, lowPower: false, thermal: .nominal))
+        XCTAssertFalse(store.standbyPolicy.permits(.unavailable, lowPower: false, thermal: .nominal))
+        XCTAssertFalse(store.standbyPolicy.permits(.unmetered, lowPower: true, thermal: .nominal))
+        XCTAssertFalse(store.standbyPolicy.permits(.unmetered, lowPower: false, thermal: .serious))
+        XCTAssertEqual(RuleStore(file: file, defaults: defaults).standbyPolicy, .all)
+        store.standbyPolicy = .off
+        let after = RuleStore(file: file, defaults: defaults)
+        XCTAssertTrue(after.automaticMatching)
+        XCTAssertFalse(after.standbyPolicy.permits(.unmetered, lowPower: false, thermal: .nominal))
+    }
+
     func testInstallRestoreAndCopy() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = RuleStore(file: file)
@@ -47,9 +67,12 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertEqual(read.rules.map(\.id), [initial.id, sample.id, copy.id])
         XCTAssertThrowsError(try read.install([copy], replacing: initial.id))
         XCTAssertEqual(read.rules.first?.rule, newer)
+        try read.enable(initial.id, true)
         try read.move(IndexSet(integer: 2), 0)
-        XCTAssertEqual(RuleStore(file: file).rules.first?.id, copy.id)
+        XCTAssertEqual(read.enabled, [copy, newer])
+        XCTAssertEqual(RuleStore(file: file).enabled, [copy, newer])
         try read.remove(copy.id)
+        XCTAssertEqual(read.enabled, [newer])
         XCTAssertFalse(read.rules.contains { $0.id == copy.id })
     }
 

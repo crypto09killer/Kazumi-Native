@@ -30,6 +30,12 @@ final class SourceSelection {
         case deadline
     }
 
+    /// Do not repeat an 18 second web resolution if that same page already
+    /// timed out during the race. A decoded runner-up can remain paused.
+    private(set) var resolvedSeed = false
+    private(set) var runnerUp: Candidate?
+    private(set) var interruptedSeek: Playlist?
+    private(set) var attempted: Set<Route> = []
     private let search: PlaybackLookup
     private let resolve: @MainActor (PlayTrack) async throws -> URL
     private let target: MediaPreview.Target
@@ -71,41 +77,140 @@ final class SourceSelection {
 
     private enum Stage: Int { case matching, resolving, loading, seeking }
     private var stages: [Int: Stage] = [:]
+    private var decoders: [Int: PlaybackStandby.Work] = [:]
+    private var reserved: Int?
+    private var finishing: PlaybackStandby.Work?
 
-    private func measure(_ queue: Playlist, slot: Int) async -> Candidate? {
+    isolated deinit { finishing?.cancel() }
+
+    func takeFinishing() -> PlaybackStandby.Work? {
+        defer { finishing = nil }
+        return finishing
+    }
+
+    private func measure(_ queue: Playlist, slot: Int, seed: UUID, transferable: Bool) async -> Candidate? {
         let track = queue.tracks[queue.initial]
         guard !Task.isCancelled, let rule = track.rule, search.permits(rule),
             let route = Route(queue.binding), !blocked.contains(route)
         else { return nil }
+        attempted.insert(route)
         let began = ContinuousClock.now
         guard let url = try? await resolve(track), !Task.isCancelled, search.permits(rule),
             seen.insert(url).inserted
         else { return nil }
+        if queue.id == seed { resolvedSeed = true }
         stages[slot] = .loading
-        guard
-            let preview = try? await MediaPreview.prepare(
-                url: url, userAgent: rule.userAgent, target: target, began: began,
-                onReady: { self.stages[slot] = .seeking }),
-            !Task.isCancelled, search.permits(rule)
+        let decode: @MainActor () async -> Candidate? = { [weak self, target, search] in
+            guard
+                let preview = try? await MediaPreview.prepare(
+                    url: url, userAgent: rule.userAgent, target: target, began: began,
+                    onReady: { [weak self] in
+                        self?.stages[slot] = .seeking
+                        if target.recovering { self?.interruptedSeek = queue }
+                    }),
+                !Task.isCancelled, search.permits(rule)
+            else { return nil }
+            if self?.interruptedSeek?.id == queue.id { self?.interruptedSeek = nil }
+            if target.recovering, !preview.canTakeOver(target) { return nil }
+            return Candidate(queue: queue, preview: preview)
+        }
+        guard transferable else { return await decode() }
+        let decoder = Task { await decode() }
+        decoders[slot] = decoder
+        defer {
+            decoders[slot] = nil
+            if reserved != slot { decoder.cancel() }
+        }
+        return await decoder.valueUntilCancelled() ?? nil
+    }
+
+    /// Start with the measured spare, including an in-flight prefetch. If
+    /// it cannot seek promptly, race it against a fresh lookup without
+    /// spending a whole second timeout on a stale URL.
+    func recover(
+        seed: Playlist, warm: PlaybackStandby.Work?, busy: Bool, avoiding: Set<Route>, retry: Playlist?
+    ) async -> Candidate? {
+        guard let warm else { return try? await best(seed: seed, avoiding: avoiding, retry: retry) }
+        return await withTaskGroup(of: Candidate?.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { await self.align(warm) }
+            group.addTask {
+                do {
+                    try await Task.sleep(for: .milliseconds(700))
+                    // An unfinished warm-up can still own two slots.
+                    return try await self.best(
+                        seed: seed, avoiding: avoiding, slots: busy ? 1 : 2, retry: retry)
+                } catch { return nil }
+            }
+            for await result in group {
+                if let result { return result }
+            }
+            return nil
+        }
+    }
+
+    private func align(_ warm: PlaybackStandby.Work) async -> Candidate? {
+        let candidate = await withTaskCancellationHandler {
+            await warm.value
+        } onCancel: {
+            warm.cancel()
+        }
+        guard !Task.isCancelled, let candidate, let rule = candidate.queue.tracks[candidate.queue.initial].rule,
+            search.permits(rule), let route = Route(candidate.queue.binding),
+            !blocked.contains(route), !seen.contains(candidate.preview.url),
+            let preview = try? await candidate.preview.aligned(to: target)
         else { return nil }
-        if target.recovering, !preview.canTakeOver(target) { return nil }
-        return Candidate(queue: queue, preview: preview)
+        return Candidate(queue: candidate.queue, preview: preview)
+    }
+
+    /// Reopening a verified standby must not fall back to the first road
+    /// of that provider. It may be a different cut or a non-video page.
+    private func eligibleRetry(_ queue: Playlist?, for seed: Playlist) -> Playlist? {
+        guard target.recovering, let queue, queue.show.id == seed.show.id,
+            queue.binding?.requiresExplicitNumbers == true,
+            queue.request.number == seed.request.number,
+            queue.tracks[queue.initial].number == seed.tracks[seed.initial].number,
+            let rule = queue.tracks[queue.initial].rule, search.permits(rule),
+            let route = Route(queue.binding), route.rule == rule.id,
+            route != Route(seed.binding), !blocked.contains(route)
+        else { return nil }
+        return queue
     }
 
     /// At most three providers in flight and six media previews. When a
     /// cold start takes more than four seconds, keep the furthest-progressed
     /// attempt alive and release only the slots needed by untried sources.
-    func best(seed: Playlist) async throws -> Candidate? {
-        let available = search.comparisonRules.filter { $0.id != seed.binding?.ruleID }
-        var rules = available.prefix(target.recovering ? 3 : 2)
+    func best(
+        seed: Playlist, keepRunnerUp: Bool = false, prefetch: Bool = false,
+        avoiding: Set<Route> = [], slots: Int = 3, retry: Playlist? = nil
+    ) async throws -> Candidate? {
+        defer {
+            // Only the next standby pass may inherit unfinished catalogue work.
+            if Task.isCancelled || !keepRunnerUp || runnerUp != nil || finishing != nil { search.cancelPending() }
+        }
+        let capacity = min(prefetch ? 2 : 3, max(1, slots))
+        let limit = prefetch ? 3 : 6
+        let proven = eligibleRetry(retry, for: seed)
+        let others = search.comparisonRules.filter {
+            $0.id != seed.binding?.ruleID && $0.id != proven?.binding?.ruleID
+        }
+        // One provider with six roads must not occupy the entire first wave.
+        // For standby, try unused sites before retrying a page that just failed.
+        let tried = Set(avoiding.map(\.rule))
+        let unused = others.filter { !tried.contains($0.id) }
+        let ordered =
+            unused.filter { search.hasPending($0) } + unused.filter { !search.hasPending($0) }
+            + others.filter { tried.contains($0.id) }
+        let available = ordered.prefix(prefetch ? 3 : ordered.count)
+        var primary = target.recovering ? [proven].compactMap { $0 } : [seed]
+        var rules = available.prefix(capacity - primary.count)
         var reserve = available.dropFirst(rules.count)
-        var spare = alternatives(seed)
-        guard !rules.isEmpty || !spare.isEmpty else { return nil }
-        var primary: [Playlist] = []
-        if !spare.isEmpty { primary.append(spare.removeFirst()) }
-        if !target.recovering { primary.append(seed) }
+        var spare = alternatives(seed).filter { Route($0.binding) != Route(proven?.binding) }
+        guard proven != nil || !rules.isEmpty || !spare.isEmpty else { return nil }
 
-        let end = ContinuousClock.now + target.budget
+        let start = ContinuousClock.now
+        let end = start + (prefetch ? min(target.budget, .seconds(8)) : target.budget)
+        let cutoff = start + target.budget
         return try await withThrowingTaskGroup(of: (Int, Event).self) { group in
             group.addTask {
                 try await Task.sleep(until: end, clock: .continuous)
@@ -116,29 +221,43 @@ final class SourceSelection {
                 return (0, .rotate)
             }
             var pending: [Int: Task<Event, Never>] = [:]
+            var providers: [Int: SourceRule] = [:]
             defer {
                 group.cancelAll()
                 for task in pending.values { task.cancel() }
             }
             var serial = 0
             var attempts = 0
+            var matching = 0
             var expand = false
             var comparing = false
+            var finishingMedia = false
             var best: Candidate?
             while true {
                 try Task.checkCancellation()
-                let capacity = best == nil ? 3 : 2
-                while pending.count < capacity, attempts < 6 {
+                let free = best == nil ? capacity : max(1, capacity - 1)
+                // Reserve the right to measure a pending chapter lookup.
+                // A long list of failing roads can otherwise spend its entire
+                // budget before the first other provider has replied.
+                while pending.count < free, attempts + matching < limit, !(prefetch && comparing), !finishingMedia {
                     let slot = serial + 1
                     let task: Task<Event, Never>
                     if let queue = primary.popLast() {
                         attempts += 1
+                        providers[slot] = queue.tracks[queue.initial].rule
                         stages[slot] = .resolving
-                        task = Task { .measured(await self.measure(queue, slot: slot)) }
+                        task = Task {
+                            .measured(
+                                await self.measure(queue, slot: slot, seed: seed.id, transferable: keepRunnerUp))
+                        }
                     } else if let rule = rules.popFirst() {
+                        matching += 1
                         stages[slot] = .matching
-                        task = Task { .match(try? await self.search.attempt(rule)) }
-                    } else if !spare.isEmpty {
+                        providers[slot] = rule
+                        task = Task {
+                            .match(try? await self.search.attempt(rule, transferring: keepRunnerUp))
+                        }
+                    } else if !spare.isEmpty && !comparing && (!expand || reserve.isEmpty) {
                         primary.append(spare.removeFirst())
                         continue
                     } else {
@@ -148,7 +267,7 @@ final class SourceSelection {
                         guard !reserve.isEmpty,
                             expand || (pending.isEmpty && best == nil) || (margin ?? 2) < 1.25
                         else { break }
-                        rules = reserve.prefix(3)
+                        rules = reserve.prefix(capacity)
                         reserve = reserve.dropFirst(rules.count)
                         expand = false
                         continue
@@ -169,8 +288,10 @@ final class SourceSelection {
                 try Task.checkCancellation()
                 pending[slot] = nil
                 stages[slot] = nil
+                providers[slot] = nil
                 switch event {
                 case .match(let result):
+                    matching -= 1
                     if let result {
                         primary.append(result)
                         spare.append(contentsOf: alternatives(result))
@@ -178,12 +299,34 @@ final class SourceSelection {
                 case .measured(let result):
                     guard let result else { continue }
                     let performance = result.preview.performance
-                    if let prior = best,
-                        !performance.preferred(over: prior.preview.performance, speed: target.speed)
-                    {
-                        continue
+                    if let prior = best {
+                        let wins = performance.preferred(over: prior.preview.performance, speed: target.speed)
+                        let alternate = wins ? prior : result
+                        if keepRunnerUp, !target.recovering,
+                            (alternate.preview.performance.headroom(speed: target.speed) ?? 1.05) >= 1.05,
+                            runnerUp.map({
+                                alternate.preview.performance.preferred(
+                                    over: $0.preview.performance, speed: target.speed)
+                            }) ?? true
+                        {
+                            runnerUp = alternate
+                        }
+                        if !wins { continue }
                     }
                     best = result
+                    if prefetch {
+                        // Compare another already-running decoder without
+                        // opening a new page just to find a marginal gain.
+                        if pending.isEmpty { return result }
+                        if !comparing {
+                            comparing = true
+                            group.addTask {
+                                try await Task.sleep(for: .milliseconds(240))
+                                return (0, .deadline)
+                            }
+                        }
+                        continue
+                    }
                     // A quick first frame on a stream slower than playback
                     // must not cut off a viable candidate still decoding.
                     let ratio = performance.headroom(speed: target.speed) ?? 1
@@ -191,7 +334,8 @@ final class SourceSelection {
                         comparing = true
                         let grace: Duration =
                             ratio >= 1.25
-                            ? .milliseconds(target.recovering ? 450 : 750) : .milliseconds(1800)
+                            ? .milliseconds(target.recovering ? 120 : 550)
+                            : .milliseconds(target.recovering ? 350 : 1400)
                         group.addTask {
                             try await Task.sleep(for: grace)
                             return (0, .deadline)
@@ -199,17 +343,59 @@ final class SourceSelection {
                     }
                 case .rotate:
                     let waiting = primary.count + rules.count + spare.count + reserve.count
-                    guard !comparing, attempts < 6, waiting > 0 else { continue }
+                    guard !comparing, attempts < limit, waiting > 0 else { continue }
                     expand = true
-                    let needed = min(6 - attempts, waiting) - max(0, capacity - pending.count)
-                    let count = min(pending.count - 1, max(0, needed))
+                    let needed = min(limit - attempts, waiting) - max(0, free - pending.count)
+                    let count = min(max(0, pending.count - 1), max(0, needed))
                     // Prefer a decoded asset over a page still resolving.
                     // Ties keep the earlier attempt with the most time invested.
                     let slowest = pending.keys.sorted {
                         (stages[$0]?.rawValue ?? 0, -$0) < (stages[$1]?.rawValue ?? 0, -$1)
                     }
-                    for key in slowest.prefix(count) { pending[key]?.cancel() }
+                    // A late catalogue response can move a known working
+                    // site behind the first match. Give one of its roads the
+                    // original budget, never a score bonus or extra time.
+                    let preferred =
+                        target.recovering
+                        ? nil
+                        : search.preferredRuleID.flatMap { id in
+                            slowest.last { providers[$0]?.id == id }
+                        }
+                    for key in slowest.dropLast().filter({ $0 != preferred }).prefix(count) {
+                        if stages[key] == .matching, let rule = providers[key] { search.cancelPending(for: rule) }
+                        pending[key]?.cancel()
+                    }
                 case .deadline:
+                    // A late chapter can leave only a fraction of the
+                    // preparation window for the actual media. Let one
+                    // active decoder finish within the normal seek budget.
+                    // No more pages, matches or extra decoders may start.
+                    if prefetch, !finishingMedia, best == nil, ContinuousClock.now < cutoff,
+                        let key = pending.keys.filter({
+                            pending[$0]?.isCancelled == false && (stages[$0] == .loading || stages[$0] == .seeking)
+                        }).max(by: {
+                            (stages[$0]?.rawValue ?? 0, -$0) < (stages[$1]?.rawValue ?? 0, -$1)
+                        })
+                    {
+                        finishingMedia = true
+                        for (id, work) in pending where id != key { work.cancel() }
+                        group.addTask {
+                            try await Task.sleep(until: cutoff, clock: .continuous)
+                            return (0, .deadline)
+                        }
+                        continue
+                    }
+                    // Keep at most one decoder that has already obtained the
+                    // video. Do not extend the winner's wait or restart a
+                    // web view in the background for this same address.
+                    if keepRunnerUp, best != nil, runnerUp == nil,
+                        let key = decoders.keys.filter({ pending[$0]?.isCancelled == false }).max(by: {
+                            (stages[$0]?.rawValue ?? 0, -$0) < (stages[$1]?.rawValue ?? 0, -$1)
+                        })
+                    {
+                        reserved = key
+                        finishing = decoders[key]
+                    }
                     return best
                 }
             }

@@ -53,6 +53,11 @@ def render_launch(name, icon, temporary, missing_only=False):
             export_image(icon, rendition, png, points * scale)
             folder.mkdir(parents=True, exist_ok=True)
             (folder / filename).write_bytes(png.read_bytes())
+    # Keep SpringBoard's launch image and the SwiftUI foreground identical.
+    cutter = Path(temporary) / "FacetMask"
+    if not cutter.is_file():
+        subprocess.run(["xcrun", "swiftc", "-O", "Scripts/FacetMask.swift", "-o", cutter], check=True)
+    subprocess.run([cutter, "launch", *(folder / row["filename"] for row in images)], check=True)
     if not missing_only or not (folder / "Contents.json").exists():
         contents(folder, images=images)
 

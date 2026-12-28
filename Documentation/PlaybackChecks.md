@@ -44,6 +44,11 @@ xcodebuild -project Kazumi.xcodeproj -scheme Kazumi -configuration Debug \
 - `RulePlaybackTests` 验证地址解析超时、取消后迟到的结果、切换失败、暂停重试、同集进度和上一次有效线路。
 - `testWaitRetryAndResumeSameEpisode` 使用保存在第 14 秒的本地进度，测试等待、重新连接、服务错误和再次尝试。
 - `testLargePlaybackFailureKeepsCloseVisible` 使用最大的辅助功能字号，检查竖屏、横屏、滚动和关闭入口。
+- `testPreparedBackupSeeksToTheFreezeAndReusesItsLayer` 检查同一集、停顿位置、缓存、静音、画面、历史记录和播放器复用。以原播放器进入等待为起点，直到替换后的画面可见且媒体时间至少前进 0.2 秒。
+- `testStaleStandbyRetriesItsExactRoadOnceAheadOfUnprovenSites` 让备用播放器失效，核对重试仍然使用已验证的第二条线路，且不会跨集、重复重试或复用被排除的线路。
+- `testLateStandbyFinishesOnlyOneDecoderWithoutStartingMorePages` 给限速视频保留定位时间，确认其他仍在解析的页面已取消。
+- `testBriefStallKeepsTheOriginalAndItsPreparedStandby` 在切换确认期内放行原视频，确认没有切错线路，也没有重新打开备用网站。
+- `testSeekDuringWarmupKeepsTheRequestAndNeverAdoptsTheOldPoint` 在预备期间拖动，拒绝旧位置与不同时长的剪辑，并验证停用规则后丢弃备用播放器。
 - `testStalledPlaybackAutomaticallyReturnsToVideo` 需要先启动 [开发指南中的本机测试服务](../DEVELOPMENT.md#运行含真实系统播放器的测试)。它提供一个独立播放列表，延迟第 3 段的后续字节。播放器应提示等待，在缓冲足够后自动继续。
 
 ## 编码与离线

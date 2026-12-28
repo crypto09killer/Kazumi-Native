@@ -4,7 +4,7 @@
 
 ## 安装
 
-可从 [0.2.3 版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)下载 IPA，按[设备安装说明](../使用说明.md#安装到设备)重签并侧载。若从源码安装，先运行 `python3 Scripts/PrepareAssets.py`，然后按下列步骤操作。
+从 [0.2.4 发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.4) 下载构建 8 的未签名 IPA，按[设备安装说明](../使用说明.md#安装到设备)重签并侧载。若从源码安装，先运行 `python3 Scripts/PrepareAssets.py`，然后按下列步骤操作。
 
 1. 在装有对应 iOS SDK 的 Mac 上打开 [Kazumi.xcodeproj](../Kazumi.xcodeproj)。选择 Kazumi scheme 和应用目标，确认本地包 Core 已加载。仓库开发环境使用 Xcode 27.3。
 2. 按 [Apple 真机运行流程](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)连接并配对自己的设备。依系统提示在“设置 → 隐私与安全性”启用[开发者模式](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)，重启后确认。如果暂时只想预览，选模拟器即可。
@@ -20,6 +20,7 @@
 - [ ] 多张精选卡片保持可见 8 秒，确认自动翻页，下方列表保持不动。暂停后再次启动检查偏好。旁白或减弱动态效果开启时用手动翻页。
 - [ ] 点“换一批”观察公开栏目，点标题确认完整列表的顺序。下拉刷新后检查“继续观看”与收藏顺序。
 - [ ] 使用有权访问的来源，先播已有自动绑定，再播无绑定条目。让先返回分集的站点限速，核对“当前来源”下的试播首帧和下载带宽。更换 Wi-Fi 和蜂窝网络复测。
+- [ ] 对同一集同一位置，比较“提前准备备用源”的默认和关闭状态。记录进入等待、原片停顿点、恢复画面及之后 3 秒的进度。检查待机线路静音，监测 Wi-Fi 与蜂窝切换、低数据模式、低电量模式、长时间流量和发热。
 - [ ] 播放中暂停当前线路的数据传输，检查换源后仍为同一集、进度接续、画面与声音正常。再试原线路先恢复、用户暂停、拖动和手动换线，确认不会发生迟到的切换。
 - [ ] 遇到慢来源时分别取消和切换到手动选源。关闭自动匹配，确认新的未绑定条目进入手选，本地文件仍可直接播放。
 

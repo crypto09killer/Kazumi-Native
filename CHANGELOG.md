@@ -1,5 +1,14 @@
 # 开发变更
 
+## 0.2.4 · 提前准备备用源，卡顿后接着看
+
+2026-12-28 · 构建号 8 · iOS / iPadOS 27+ · [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa.sha256)
+
+- 起播时比较同集画面和下载带宽，复用尚未完成的分集查询。播放期间可保留一个暂停的备用播放器。
+- 缓存快耗尽时提前定位。确认原视频确实卡住、备用源已在对应位置出画后再切换。原视频恢复时取消切换，拖动后按新位置继续。已验证的备用播放器失效时，可重新打开原来那条线路。
+- 在 **设置 → 视频源规则** 增加 **提前准备备用源**，默认仅使用非计费网络，支持允许蜂窝网络或关闭。详见[用法和流量说明](使用说明.md#获取视频源规则)。
+- 手机和平板启动时显示透明底 Kazumi 折纸图标，浅色用柔影，深色用辉光。减弱动态效果开启时直接进入首页。
+
 ## 0.2.3 · 连续浏览、排行榜与卡顿续播
 
 2026-12-28 · 构建号 5 · iOS / iPadOS 27+ · [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa.sha256)

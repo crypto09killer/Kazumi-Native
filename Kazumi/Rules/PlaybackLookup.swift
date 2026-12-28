@@ -2,6 +2,21 @@ import Foundation
 import KazumiCore
 import Observation
 
+// Cancelling a phase stops its waiter immediately. The bounded task can
+// move to the next phase of this same episode without a second request.
+extension Task where Failure == Never {
+    func valueUntilCancelled() async -> Success? {
+        let (stream, completion) = AsyncStream<Success>.makeStream()
+        let observer = Task<Void, Never> {
+            completion.yield(await self.value)
+            completion.finish()
+        }
+        defer { observer.cancel() }
+        var iterator = stream.makeAsyncIterator()
+        return await iterator.next()
+    }
+}
+
 @MainActor @Observable
 final class PlaybackLookup {
     struct Suggestion: Identifiable {
@@ -16,10 +31,17 @@ final class PlaybackLookup {
     private let transport: any RuleTransport
     private var remaining: ArraySlice<SourceRule>
     private let count: Int
+    let preferredRuleID: String?
     private var suggestions: [Suggestion] = []
     // Reuse verified chapter lists if a preview cannot be decoded and the
     // regular player needs to try that provider. Never cache resolved URLs.
     private var matched: [String: Playlist] = [:]
+    private struct Pending {
+        let rule: SourceRule
+        let id = UUID()
+        let task: Task<Playlist?, Never>
+    }
+    @ObservationIgnored private var pendingMatches: [String: Pending] = [:]
     private var failure: String?
     private(set) var currentRule: SourceRule?
     var status: String {
@@ -31,6 +53,37 @@ final class PlaybackLookup {
         guard store.automaticMatching else { return [] }
         let enabled = store.enabled
         return remaining.filter { enabled.contains($0) }
+    }
+
+    /// Only carry verified catalogue rows within this exact playback request.
+    /// Do not retain the originating lookup, cookies or resolved stream links.
+    func reuseMatches(from other: PlaybackLookup) {
+        guard other !== self, request.show.id == other.request.show.id, request.number == other.request.number
+        else { return }
+        for (id, work) in other.pendingMatches {
+            if permits(work.rule) {
+                pendingMatches[id] = work
+            } else {
+                work.task.cancel()
+            }
+        }
+        other.pendingMatches.removeAll()
+        for (id, queue) in other.matched {
+            guard let rule = queue.tracks[queue.initial].rule, permits(rule) else { continue }
+            matched[id] = queue
+        }
+    }
+
+    func cancelPending() {
+        for job in pendingMatches.values { job.task.cancel() }
+        pendingMatches.removeAll()
+    }
+
+    func hasPending(_ rule: SourceRule) -> Bool { pendingMatches[rule.id]?.rule == rule }
+
+    func cancelPending(for rule: SourceRule) {
+        guard hasPending(rule) else { return }
+        pendingMatches.removeValue(forKey: rule.id)?.task.cancel()
     }
 
     func permits(_ rule: SourceRule) -> Bool {
@@ -59,13 +112,17 @@ final class PlaybackLookup {
         let enabled = store.enabled
         let bound = enabled.first { $0.id == binding?.ruleID }
         saved = bound == nil ? nil : binding
+        var priority = bound?.id
         var ordered = [bound].compactMap { $0 }
         if enabled.count > ordered.count, request.action == .play, request.show.id > 0, store.automaticMatching,
             request.show.title.nonEmpty != nil, (1...100_000).contains(request.number)
         {
-            ordered += AutomaticSourceMatch.ordered(enabled, lastSuccessful: lastSuccessful())
+            let recent = lastSuccessful()
+            priority = priority ?? recent
+            ordered += AutomaticSourceMatch.ordered(enabled, lastSuccessful: recent)
                 .filter { $0.id != bound?.id }
         }
+        preferredRuleID = priority
         remaining = ordered[...]
         count = ordered.count
         // Keep the existing timeout policy for an explicitly bound source
@@ -79,6 +136,8 @@ final class PlaybackLookup {
     /// This seed isn't a speed measurement. The player compares media at
     /// its actual resume point before committing an automatic selection.
     func next() async throws -> Playlist? {
+        defer { if Task.isCancelled { cancelPending() } }
+        let canTransfer = request.action == .play && request.show.id > 0 && store.automaticMatching && count > 1
         while let first = remaining.popFirst() {
             try Task.checkCancellation()
             currentRule = first
@@ -89,7 +148,7 @@ final class PlaybackLookup {
                 for (index, rule) in batch.enumerated() {
                     group.addTask {
                         if index > 0 { try await Task.sleep(for: .milliseconds(300 * index)) }
-                        return (rule, try await self.attempt(rule))
+                        return (rule, try await self.attempt(rule, transferring: canTransfer))
                     }
                 }
                 defer { group.cancelAll() }
@@ -102,6 +161,7 @@ final class PlaybackLookup {
             try Task.checkCancellation()
             remaining = (pending + remaining)[...]
             if var winner {
+                if winner.binding?.requiresExplicitNumbers != true { cancelPending() }
                 failure = nil
                 if hasNext || !suggestions.isEmpty || winner.binding?.requiresExplicitNumbers == true {
                     winner.lookup = self
@@ -112,13 +172,51 @@ final class PlaybackLookup {
         return nil
     }
 
-    func attempt(_ rule: SourceRule) async throws -> Playlist? {
+    /// The first catalogue result opens the player. Its other two searches
+    /// may already be downloading chapters. Stop waiting for them without
+    /// restarting those requests in the next phase of the same episode.
+    func attempt(_ rule: SourceRule, transferring: Bool = false) async throws -> Playlist? {
+        try Task.checkCancellation()
+        if !transferring && !hasPending(rule) { return try await fetch(rule) }
+        if let cached = matched[rule.id], cached.tracks[cached.initial].rule == rule, permits(rule) {
+            pendingMatches[rule.id] = nil
+            return cached
+        }
+        let work: Pending
+        if let prior = pendingMatches[rule.id], prior.rule == rule {
+            work = prior
+        } else {
+            pendingMatches[rule.id]?.task.cancel()
+            work = Pending(rule: rule, task: Task { [weak self] in try? await self?.fetch(rule) })
+            pendingMatches[rule.id] = work
+        }
+        let result: Playlist?
+        if transferring {
+            result = await work.task.valueUntilCancelled() ?? nil
+            try Task.checkCancellation()
+        } else {
+            result = await withTaskCancellationHandler {
+                await work.task.value
+            } onCancel: {
+                work.task.cancel()
+            }
+        }
+        if pendingMatches[rule.id]?.id == work.id { pendingMatches[rule.id] = nil }
+        try Task.checkCancellation()
+        guard let result, store.enabled.contains(rule), store.automaticMatching || saved?.ruleID == rule.id else {
+            return nil
+        }
+        matched[rule.id] = result
+        return result
+    }
+
+    private func fetch(_ rule: SourceRule) async throws -> Playlist? {
         let binding = saved?.ruleID == rule.id ? saved : nil
         func allowed() -> Bool {
             (binding != nil || store.automaticMatching) && store.enabled.contains(rule)
         }
         guard allowed(), !Task.isCancelled else { return nil }
-        if let cached = matched[rule.id] { return cached }
+        if let cached = matched[rule.id], cached.tracks[cached.initial].rule == rule { return cached }
         do {
             let match: RuleBinding
             let roads: [SourceRoad]

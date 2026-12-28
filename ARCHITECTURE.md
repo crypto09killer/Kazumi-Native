@@ -67,6 +67,8 @@ LocalMedia 根据媒体库建立快照，按物理文件合并相同的引用。
 
 播放器的触控区与键盘操作调用同一个播放会话。视频视图在控制条淡出时仍留在窗口中，通过 [UIKeyCommand](https://developer.apple.com/documentation/uikit/uikeycommand) 接收无修饰键的空格、左右键和 Esc。只在视图进入窗口或输入权限变化时更新[响应者](https://developer.apple.com/documentation/uikit/uiresponder/keycommands)，避免播放计时更新反复抢走输入焦点。显示选集、设置、警告或错误页时，以及窗口失活、DLNA 远程控制或画中画期间，视频视图不注册这些命令。关闭面板后再恢复。焦点已回到播放器且旁白未运行时，让播放按键[优先于焦点移动](https://developer.apple.com/documentation/uikit/uikeycommand/wantspriorityoversystembehavior)。
 
+[PlaybackStandby](Kazumi/Playback/PlaybackStandby.swift) 管理一个同集的静音备用播放器。起播比较可移交已验证的次选或一个尚未完成的解码任务。网络计费、低数据、低电量和温控策略只影响提前准备。换源和拖动分开处理，拖动时放弃旧停顿点，真正接管前用新位置复核缓存、画面和时长。
+
 ## 主屏幕图标
 
 应用按 [Xcode 备用图标配置](https://developer.apple.com/documentation/xcode/configuring-your-app-to-use-alternate-app-icons)编译四份 Icon Composer 资源。主图标名为 `Kazumi`，另有 `KazumiOcean`、`KazumiTeal`、`KazumiIndigo`。两种构建配置使用相同的主图标和备用名，设备声明交给资产编译器生成。

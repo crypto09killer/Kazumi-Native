@@ -181,9 +181,12 @@ struct InstalledRule: Codable, Identifiable, Sendable {
 final class RuleStore {
     private(set) var rules: [InstalledRule] = []
     private(set) var loadError: String?
-    var enabled: [SourceRule] { rules.filter(\.enabled).map(\.rule).filter(\.canExecute) }
+    private(set) var enabled: [SourceRule] = []
     var automaticMatching: Bool {
         didSet { defaults.set(automaticMatching, forKey: "automaticSourceMatching") }
+    }
+    var standbyPolicy: StandbyPolicy {
+        didSet { defaults.set(standbyPolicy.rawValue, forKey: "sourceStandbyPolicy") }
     }
     private(set) var lastSuccessfulID: String?
 
@@ -193,6 +196,7 @@ final class RuleStore {
         self.file = file
         self.defaults = defaults
         automaticMatching = defaults.playbackEnabled("automaticSourceMatching")
+        standbyPolicy = StandbyPolicy(rawValue: defaults.string(forKey: "sourceStandbyPolicy") ?? "") ?? .unmetered
         lastSuccessfulID = defaults.string(forKey: "lastSuccessfulSource")
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
@@ -202,11 +206,7 @@ final class RuleStore {
             else {
                 throw MediaError.unexpectedData
             }
-            rules = loaded.map { item in
-                var copy = item
-                copy.enabled = item.enabled && item.rule.canExecute
-                return copy
-            }
+            apply(loaded)
         } catch { loadError = "规则文件读取失败，已保留原文件。" }
     }
 
@@ -269,7 +269,7 @@ final class RuleStore {
             "sources-" + UUID().uuidString + ".bak")
         try FileManager.default.moveItem(at: file, to: preserved)
         loadError = nil
-        rules = []
+        apply([])
     }
     func move(_ from: IndexSet, _ to: Int) throws {
         var next = rules
@@ -282,7 +282,18 @@ final class RuleStore {
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(next).write(
             to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        rules = next
+        apply(next)
         Task { await RuleConnections.shared.clear() }
+    }
+
+    // Validation parses the request URLs. Do it only when the catalogue
+    // changes, not for every tick of the playback watchdog.
+    private func apply(_ items: [InstalledRule]) {
+        rules = items.map { item in
+            var validated = item
+            validated.enabled = item.enabled && item.rule.canExecute
+            return validated
+        }
+        enabled = rules.compactMap { $0.enabled ? $0.rule : nil }
     }
 }

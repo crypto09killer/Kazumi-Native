@@ -84,7 +84,41 @@ func write(_ image: NSBitmapImageRep, at file: URL) throws {
     try data.write(to: file, options: .atomic)
 }
 
+/// UILaunchScreen cannot apply a SwiftUI clip. Keep only the rounded paper
+/// foreground from the app's own Icon Composer export, including in dark mode.
+/// A previously clipped file must not be multiplied by its alpha again.
+func launchMark(_ file: URL) throws {
+    guard let bitmap = NSBitmapImageRep(data: try Data(contentsOf: file)),
+        let source = bitmap.cgImage, source.width == source.height, source.width > 0
+    else { throw MaskError.rasterization }
+    let n = source.width
+    if bitmap.colorAt(x: n / 8, y: n / 2)?.alphaComponent == 0 { return }
+    guard
+        let context = CGContext(
+            data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { throw MaskError.rasterization }
+    let ratio = CGFloat(n) / 1024
+    context.scaleBy(x: ratio, y: ratio)
+    let top = CGPoint(x: 282, y: 172)
+    let bottom = CGPoint(x: 282, y: 852)
+    let tip = CGPoint(x: 282 + 340 * sqrt(3.0), y: 512)
+    context.move(to: CGPoint(x: 282, y: 512))
+    context.addArc(tangent1End: top, tangent2End: tip, radius: 65)
+    context.addArc(tangent1End: tip, tangent2End: bottom, radius: 65)
+    context.addArc(tangent1End: bottom, tangent2End: top, radius: 65)
+    context.closePath()
+    context.clip()
+    context.draw(source, in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
+    guard let mark = context.makeImage() else { throw MaskError.rasterization }
+    try write(NSBitmapImageRep(cgImage: mark), at: file)
+}
+
 let arguments = CommandLine.arguments
+if arguments.count > 2, arguments[1] == "launch" {
+    for file in arguments.dropFirst(2) { try launchMark(URL(filePath: file)) }
+    exit(EXIT_SUCCESS)
+}
 guard arguments.count == 3, let light = PaperLight.variants[arguments[1]] else { throw MaskError.arguments }
 let destination = URL(filePath: arguments[2], directoryHint: .isDirectory)
 let beam = try raster()

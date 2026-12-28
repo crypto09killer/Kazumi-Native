@@ -24,6 +24,10 @@ struct PlaybackOptions: View {
                         .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         .accessibilityIdentifier("sourcePerformance")
                 }
+                if let name = session.standby.provider {
+                    LabeledContent("备用源已就绪", value: name)
+                        .accessibilityIdentifier("standbySource")
+                }
                 if session.castURL != nil {
                     NavigationLink {
                         RendererSetup(session: session).onAppear { expand() }
