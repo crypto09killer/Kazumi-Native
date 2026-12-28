@@ -13,14 +13,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 未签名 IPA"></a>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 客户端 DMG"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 0.2.2 未签名 IPA"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 0.2.2 DMG"></a>
   <br>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows x64 安装包 MSI"></a>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/Kazumi-Android-0.2.0-debug.apk"><img src="Documentation/Brand/DownloadAndroid.svg" width="210" alt="下载 Android 0.2.0 调试签名预览版 APK"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.msi"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows 1.0.2 x64 安装包 MSI"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.1/Kazumi-Android-0.5.1.apk"><img src="Documentation/Brand/DownloadAndroid.svg" width="210" alt="下载 Android 0.5.1 正式版 APK"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.4/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap"><img src="Documentation/Brand/DownloadHarmonyOS.svg" width="210" alt="下载 HarmonyOS 0.1.4 未签名预览版 HAP"></a>
   <br>
-  <sub>iOS / iPadOS 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证<br>Windows 1.0.1 · x64 未签名预发行版　　Android 0.2.0 · 调试签名预览版<br>HarmonyOS 0.1.4 · 未签名预览版，手机和平板共用</sub>
+  <sub>
+    <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2">iOS / iPadOS 0.2.2</a> · 需重签　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2">macOS 0.2.2</a> · 临时签名，未公证<br>
+    <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.2">Windows 1.0.2</a> · x64 未签名预发行版　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.1">Android 0.5.1</a> · 正式版，需 Android 14+<br>
+    <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.4">HarmonyOS 0.1.4</a> · 未签名预览版，手机和平板共用
+  </sub>
 </p>
 
 <p align="center">
@@ -71,7 +75,7 @@ Mac 独立播放窗口可切换全屏。拖动进度条定位，直接调节音�
 
 **继续观看**　手机和平板双击画面两侧可跳转 10 秒，长按临时加速。下滑退出后，从首页「继续观看」回到上次的位置。
 
-**移动版 0.2.2**　按首帧耗时和实测带宽自动选源，持续卡顿时尝试从当前进度换线。试播会增加流量，可在 **设置 → 视频源规则** 关闭自动匹配。Bangumi 提供目录和海报，播放需自备视频或[有权访问的来源](使用说明.md#获取视频源规则)。
+**iPhone 与 iPad 自动选源**　播放器会比较首帧耗时和实测带宽，持续卡顿时尝试从当前进度换线。试播会增加流量，可在 **设置 → 视频源规则** 关闭自动匹配。Bangumi 提供目录和海报，播放需自备视频或[有权访问的来源](使用说明.md#获取视频源规则)。
 
 [播放手势与键盘](使用说明.md#播放操作) · [跳过片头片尾](使用说明.md#续播和片头片尾) · [离线观看](使用说明.md#离线观看) · [清理缓存](使用说明.md#清理海报和缩略图)
 
@@ -83,7 +87,7 @@ Mac 独立播放窗口可切换全屏。拖动进度条定位，直接调节音�
 2. 将 IPA 导入你信任的侧载工具，用自己的有效签名重签并安装。详细步骤见[安装说明](使用说明.md#安装到设备)。
 3. 打开 Kazumi，点 **＋ → 从“文件”选取** 播放自己的视频。手边没有视频时，选 **播放测试片** 即可试播。
 
-若直链打不开，到[统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)展开 **Assets**，选 `Kazumi-0.2.2-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
+若直链打不开，到 [Apple 平台发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)展开 **Assets**，选 `Kazumi-0.2.2-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
 
 [iPhone 与 iPad 版 0.2.2](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2) · 29.02 MiB · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa.sha256)
 
@@ -93,21 +97,25 @@ Mac 版 0.2.2 支持鼠标按页浏览、触控板横滑和关窗续播。在**�
 
 [下载 DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg)，打开后将 Kazumi 拖入「应用程序」。0.2.2 为临时签名，尚未完成 Apple 公证，系统可能阻止启动。Apple 芯片与 Intel 共用安装包，Intel 尚未实机验证。
 
-[统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2) · [应用 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.zip) · [Mac SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2-SHA256SUMS.txt) · [Mac 源码 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2-Source.zip) · [Mac 使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos/使用说明.md) · [Mac 源码](https://github.com/styxyyc/Kazumi-Native/tree/macos) · [开发交接](https://github.com/styxyyc/Kazumi-Native/blob/macos/HANDOFF.md)
+[Apple 平台发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2) · [应用 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.zip) · [Mac SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2-SHA256SUMS.txt) · [Mac 源码 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2-Source.zip) · [Mac 使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos/使用说明.md) · [Mac 源码](https://github.com/styxyyc/Kazumi-Native/tree/macos) · [开发交接](https://github.com/styxyyc/Kazumi-Native/blob/macos/HANDOFF.md)
 
-GitHub 自动生成的 Source code 对应移动版。Mac 请选择上方的 Mac 源码 ZIP 或检出 `macos-v0.2.2` 标签。
+此发布页中 GitHub 自动生成的 Source code 对应 iPhone 与 iPad 版。Mac 请选择上方的 Mac 源码 ZIP 或检出 `macos-v0.2.2` 标签。
 
-### Windows · Windows 10 / 11 x64
+### Windows · Windows 10 1809 及以上 / Windows 11 x64
 
-[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.1) · [使用指南](Documentation/Windows.md)
+[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.2) · [使用指南](Documentation/Windows.md)
 
-双击 MSI 安装到当前账户，从开始菜单打开。若选便携 ZIP，完整解压到独立的可写文件夹后运行 `Kazumi.exe`。两种方式均已包含 .NET 和 LibVLC。预发行版未签名，请先核对下载来源与校验值。卸载后保留用户媒体库。暂无 ARM64 原生包。
+双击 MSI 为当前账户安装，首次安装可输入路径或点「浏览」选择空文件夹。升级和修复沿用原目录。换盘时请先卸载再安装，媒体库和设置会保留。使用便携版时，将 ZIP 完整解压到独立的可写文件夹，再运行 `Kazumi.exe`。
 
-### Android · Android 8.0+
+两个包均已包含 .NET 和 LibVLC。当前预发行版未签名，请先核对下载来源与校验值。暂无 ARM64 原生包。打开主窗口的 **设置 → 软件更新** 可检查 Windows 预发行版。
 
-[下载 0.2.0 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/Kazumi-Android-0.2.0-debug.apk) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/SHA256SUMS.txt) · [版本说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.2.0) · [源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/android)
+### Android · Android 14+（API 34）
 
-此预览版使用调试签名。下载后核对 SHA-256，在 Android 手机上打开 APK 安装。应用不内置站点规则，详见[规则说明](https://github.com/styxyyc/Kazumi-Native/blob/android-v0.2.0/docs/SOURCES-020.md)。
+[下载 0.5.1 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.1/Kazumi-Android-0.5.1.apk) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.1/SHA256SUMS.txt) · [版本说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.1) · [源码 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.1/Kazumi-Android-0.5.1-source.zip) · [源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/android)
+
+请在 Android 14 及以上的手机上核对 SHA-256 后打开 APK。使用 **0.4.9 及更早版本** 的用户可下载上方正式版 APK 直接覆盖安装，无需卸载。之后可在 **首页设置 → 检查更新** 获取 Android 正式版。
+
+从首页右上角的齿轮进入[规则仓库](https://github.com/styxyyc/Kazumi-Native/blob/android-v0.5.1/docs/ACCEPTANCE-042.md#规则仓库)，预览并安装可信且有权使用的规则。[更新方式与验证记录](https://github.com/styxyyc/Kazumi-Native/blob/android-v0.5.1/docs/ACCEPTANCE-051.md)
 
 ### HarmonyOS 7 · API 26
 
@@ -121,7 +129,7 @@ GitHub 自动生成的 Source code 对应移动版。Mac 请选择上方的 Mac 
 
 [Windows 源码与构建](https://github.com/styxyyc/Kazumi-Native/tree/windows) · [测试与限制](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/VERIFICATION.md) · [来源与隐私](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/SOURCES.md) · [第三方许可](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/NOTICE.md) · [Android 工程](https://github.com/styxyyc/Kazumi-Native/tree/android)
 
-使用 SwiftUI、AVKit 和 AVFoundation 实现。源码构建和测试请看[开发指南](DEVELOPMENT.md)。后续开发可从[工程交接](HANDOFF.md)、[协作说明](AGENTS.md)、[验证记录](TEST_REPORT.md#交付版验证摘要)与[已知问题](KNOWN_ISSUES.md)开始。
+主分支的 iPhone 与 iPad 版使用 SwiftUI、AVKit 和 AVFoundation 实现。源码构建和测试请看[开发指南](DEVELOPMENT.md)。后续开发可从[工程交接](HANDOFF.md)、[协作说明](AGENTS.md)、[验证记录](TEST_REPORT.md#交付版验证摘要)与[已知问题](KNOWN_ISSUES.md)开始。
 
 ## 许可与声明
 
