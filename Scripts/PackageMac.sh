@@ -8,9 +8,10 @@ fi
 cd "$(dirname "$0")/.."
 derived="$PWD/.builds/mac-release"
 mkdir -p "$derived"
+python3 Scripts/PrepareAssets.py --mac
 xcodebuild -project Kazumi.xcodeproj -scheme KazumiMac \
     -configuration Release -destination 'generic/platform=macOS' \
-    -derivedDataPath "$derived" -jobs 2 ONLY_ACTIVE_ARCH=NO 'ARCHS=arm64 x86_64' build
+    -derivedDataPath "$derived" -jobs 2 ARCHS=arm64 DEPLOYMENT_POSTPROCESSING=YES build
 
 sourceApp="$derived/Build/Products/Release/Kazumi.app"
 plist="$sourceApp/Contents/Info.plist"
@@ -34,11 +35,9 @@ for resource in Dusk.mp4 Kazumi.icns Assets.car PrivacyInfo.xcprivacy LICENSE NO
     test -s "$sourceApp/Contents/Resources/$resource"
 done
 codesign --verify --deep --strict --verbose=2 "$sourceApp"
-for arch in arm64 x86_64; do
-    xcrun lipo "$sourceApp/$exe" -verify_arch "$arch"
-    codesign -d --arch "$arch" --entitlements - --xml "$sourceApp" > "$derived/$arch-entitlements.plist"
-done
-python3 - "$derived"/{arm64,x86_64}-entitlements.plist <<'PY'
+test "$(xcrun lipo -archs "$sourceApp/$exe")" = arm64
+codesign -d --arch arm64 --entitlements - --xml "$sourceApp" > "$derived/arm64-entitlements.plist"
+python3 - "$derived/arm64-entitlements.plist" <<'PY'
 from pathlib import Path
 import plistlib, sys
 
@@ -51,7 +50,7 @@ PY
 
 out="$(mktemp -d "$PWD/.builds/KazumiMac.XXXXXXXX")"
 check="$(mktemp -d "$derived/verify.XXXXXXXX")"
-archive="Kazumi-macOS-$version.zip"
+archive="Kazumi-macOS-arm64-$version.zip"
 ditto --norsrc --noextattr "$sourceApp" "$out/Kazumi.app"
 cd "$out"
 python3 - "$archive" <<'PY'
@@ -75,7 +74,7 @@ diff -qr Kazumi.app "$check/Kazumi.app"
 shasum -a 256 "$archive" > SHA256SUMS.txt
 if [[ "${1:-}" = --dmg ]]; then
     volume="$(mktemp -d "$derived/disk.XXXXXXXX")"
-    image="Kazumi-macOS-$version.dmg"
+    image="Kazumi-macOS-arm64-$version.dmg"
     ditto --norsrc --noextattr Kazumi.app "$volume/Kazumi.app"
     ln -s /Applications "$volume/Applications"
     hdiutil create -quiet -volname "Kazumi" -srcfolder "$volume" -fs HFS+ -format UDZO "$image"

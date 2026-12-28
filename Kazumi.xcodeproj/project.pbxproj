@@ -88,6 +88,7 @@
                 SWIFT_STRICT_CONCURRENCY = complete;
                 IPHONEOS_DEPLOYMENT_TARGET = 27.0;
                 SDKROOT = iphoneos;
+                "ARCHS[sdk=macosx*]" = arm64;
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
                 SUPPORTS_MACCATALYST = NO;
                 SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
@@ -117,6 +118,7 @@
                 SWIFT_STRICT_CONCURRENCY = complete;
                 IPHONEOS_DEPLOYMENT_TARGET = 27.0;
                 SDKROOT = iphoneos;
+                "ARCHS[sdk=macosx*]" = arm64;
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
                 SUPPORTS_MACCATALYST = NO;
                 SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
