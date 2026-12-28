@@ -21,8 +21,10 @@
 
 两种 Mac 运行器均为 GitHub 托管的 Apple 芯片环境。无需登记或长期启动个人 Mac。整合版只维护 arm64 架构。
 
-- 核心包、可选的公开服务抽检和 Mac 宿主使用 [macos-26](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories)。[托管镜像](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)默认提供 Xcode 26 系列，用于编译 Swift 核心包和 Mac 目标。桌面图标只需主图标蒙版和自带的预览图，无需移动端启动页渲染器。
-- 手机、平板及发布核验使用 [xcode-27 托管镜像](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/)，需要 iOS 27 SDK 和运行时。平台任务分开列出，单台运行器无法分配时，可单独重跑对应作业。
+- 核心包和可选的公开服务抽检使用 [macos-26](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories)。[该托管镜像](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)提供 Xcode 26 系列。核心检查不编译应用图标。
+- 手机、平板、Mac 应用及发布核验使用 GitHub 的 [xcode-27 托管镜像](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/)。移动端需要 iOS 27 模拟器，两个应用还需要编译同一份 `Kazumi.icon`。Mac 最低部署目标仍是 macOS 26.0。平台任务独立列出，未分配机器时可单独重跑受影响作业。
+
+[托管 Mac 构建记录](https://github.com/styxyyc/Kazumi-Native/actions/runs/52355384775/job/161935004885)显示 Xcode 26.6 已生成主图标蒙版，随后 `actool` 无法打开 `Kazumi.icon`。这是实际的资源编译失败，不能按排队问题处理。排查时确认所选 Xcode 版本、图标资源和宿主测试结果，保留图标校验。
 
 日志列出实际 Xcode、SDK 和模拟器运行时。平台测试只使用测试资料。Mac 图形宿主只允许在 GitHub 托管的隔离作业中显式启用，参见 [runner 环境字段](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#runner-context)。
 
