@@ -1,0 +1,21 @@
+# Apple 持续集成
+
+[工作流](../.github/workflows/apple.yml)在 PR、合并队列、手动运行和版本标签上触发。检查项 Apple CI Gate 始终在 Linux 上汇总结果，供 main 的 GitHub Actions 必需检查使用。它没有基于路径的工作流级过滤，避免某类改动永远收不到结果。
+
+## 哪些任务会运行
+
+- 只改根目录的 Markdown 或 Documentation 下的 Markdown、PNG、JPG、WebP、GIF 时，Linux 仍执行文档检查、Python 回归和必需检查。Swift 和应用任务都显示跳过。许可声明、脚本、未知文件、空差异、源码移入文档目录以及无法确定范围的请求按代码处理。
+- 其他变更要求文档、Swift 离线测试、全部适用平台成功。任一必要作业失败、取消、漏跑或状态不符合范围都会阻止通过。平台列表由 [scope.py](../Scripts/CI/scope.py) 给出。合并队列、手动运行和发布标签始终做完整检查。
+- 网络任务仅在手动勾选后访问公开接口。发布标签还要求独立校验产物，未接入打包脚本时将失败。CI 无发布和合并权限。
+
+## 运行环境和故障处理
+
+[xcode-27 是 GitHub 提供的 Apple 芯片托管镜像](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/)。无需登记或长期启动个人 Mac。日志列出实际 Xcode、SDK 和模拟器运行时。平台测试只使用测试资料。Mac 图形宿主只允许在 GitHub 托管的隔离作业中显式启用，参见 [runner 环境字段](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#runner-context)。
+
+1. 仓库首次接入必需检查时，优先审阅含工作流的基础 PR。main 尚无工作流期间，直接从旧 main 分出的独立 PR 可能没有此检查。后续分支先基于含工作流的提交开发，基础 PR 合入后再同步 main 并重新检查。不要直接推送 main。
+2. 长时间排队先核对账户的 Actions 使用额度、并发占用、[GitHub 服务状态](https://www.githubstatus.com/)与[托管镜像](https://github.com/actions/runner-images)。等待容量恢复，再重跑缺失或失败的任务。队列时间与作业开始后的执行超时分开看。
+3. 镜像下线或 SDK 缺失时，在独立分支验证可提供同一 SDK 和运行时的替代托管镜像。需要改成自托管时应另行评审，只使用隔离、一次性、无个人数据和签名材料的机器，先在测试仓库验证。避免将个人桌面注册成公开 PR 的运行器。保留检查名和来源，禁止将未执行写成成功。
+
+## 验收记录
+
+首次移动端[基线检查](https://github.com/styxyyc/Kazumi-Native/actions/runs/52317632997)通过。随后[故障演练](https://github.com/styxyyc/Kazumi-Native/actions/runs/52324131989)中，[Swift 日志](https://github.com/styxyyc/Kazumi-Native/actions/runs/52324131989/job/161826092998)定位到第 6 行的故意失败断言。平台任务跳过，[Apple CI Gate](https://github.com/styxyyc/Kazumi-Native/actions/runs/52324131989/job/161829942407)失败。GitHub 返回该检查为必需且 PR 合并状态为 BLOCKED。演练未尝试合并。修复后应在 PR 最新提交上重新核对所有适用检查。

@@ -7,7 +7,7 @@ import subprocess
 
 def needs_apps(paths):
     def documentation(path):
-        return path.startswith("Documentation/") or (
+        return (path.startswith("Documentation/") and path.endswith((".md", ".png", ".jpg", ".webp", ".gif"))) or (
             "/" not in path and path.endswith(".md") and path not in {"NOTICE.md", "THIRD_PARTY_LICENSES.md"}
         )
 
@@ -26,4 +26,4 @@ if __name__ == "__main__":
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"apps={str(apps).lower()}", file=output)
         print(f"targets={json.dumps(targets)}", file=output)
-    print("构建及集成测试", ", ".join(targets) if apps else "仅修改文档，跳过平台检查")
+    print("构建及集成测试", ", ".join(targets) if apps else "仅修改文档，跳过 Swift 和平台检查")
