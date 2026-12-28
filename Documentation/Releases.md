@@ -46,3 +46,55 @@ python3 Scripts/CI/release.py verify --tag v0.2.5 --rehearse
 从发布记录重建时，先核对完整提交，独立检出该 SHA 并取回对应标签。重复构建到不同的空目录，核对来源、目标、最低系统、权限和资源。构建时间、签名及磁盘映像标识可能不同，不要求独立构建出的压缩包逐字节相同。各次构建分别依据对应清单校验。
 
 实际测试覆盖与缺项见[测试报告](../TEST_REPORT.md)。
+
+## 复现覆盖升级
+
+运行前在完整检出中核对旧标签的 SHA 与上方表格一致，并确认有空间存放两套编译结果。以下示例从工程根目录执行，要求 Xcode 27、兼容的模拟器运行时和两种设备类型。临时工作树不共用当前开发目录的生成资源。
+
+### iPhone 与 iPad
+
+```sh
+(
+set -e
+mkdir -p .builds
+scratch=$(mktemp -d "$PWD/.builds/upgrade-baseline.XXXXXXXX")
+git worktree add --detach "$scratch/mobile" v0.2.4
+(cd "$scratch/mobile" && python3 Scripts/PrepareAssets.py)
+python3 Scripts/PrepareAssets.py
+for source in "$scratch/mobile" "$PWD"; do
+    (cd "$source" && xcodebuild -project Kazumi.xcodeproj -scheme Kazumi -configuration Debug \
+        -destination 'generic/platform=iOS Simulator' -jobs 2 -disableAutomaticPackageResolution \
+        -derivedDataPath "$source/.builds/upgrade-dd" build-for-testing)
+done
+for family in phone pad; do
+    python3 Scripts/CI/upgrade.py "$family" --previous-version 0.2.4 --previous-build 8 \
+        "$scratch/mobile/.builds/upgrade-dd/Build/Products/Debug-iphonesimulator/Kazumi.app" \
+        .builds/upgrade-dd/Build/Products/Kazumi_iphonesimulator*.xctestrun
+done
+git worktree remove "$scratch/mobile"
+rmdir "$scratch"
+)
+```
+
+脚本核验两个包的标识、设备平台、版本与构建号，按设备创建一次性模拟器。先启动新版核对默认偏好和空库，卸载这次临时新装，再用旧版导入两集本机样片、记录追番、进度和一项非默认偏好。保留容器覆盖安装新版，核对资料库和视频摘要、追番、设置以及冷启动续播。三次启动分别要求选中的用例实际通过，结果保存在 .builds/upgrade。工作结束只删除本次临时设备。升级链使用旧版和新版的 Debug 模拟器应用，真机重签和系统安装仍需单独确认。
+
+### Mac
+
+```sh
+(
+set -e
+mkdir -p .builds
+scratch=$(mktemp -d "$PWD/.builds/mac-baseline.XXXXXXXX")
+git worktree add --detach "$scratch/mac" macos-v0.2.4
+(cd "$scratch/mac" && python3 Scripts/PrepareAssets.py && bash Scripts/CheckMac.sh)
+python3 Scripts/PrepareAssets.py
+bash Scripts/CheckMac.sh
+bash Scripts/CheckMacUpgrade.sh "$scratch/mac" 0.2.4 7
+git worktree remove "$scratch/mac"
+rmdir "$scratch"
+)
+```
+
+此检查各自链接两个版本的 Debug 应用动态库。用临时目录和独立偏好域核对空库默认值、两份视频字节、追番、喜爱、分组和续播。旧版导出可携备份，在空库预览并恢复。新版改写进度后，再由旧版读取副本。不会安装应用、启动图形宿主或覆盖个人资料库。此结论限于本次数据格式，实际拖放安装、系统权限迁移和公证仍需独立验证。
+
+更换升级基线时，在命令中同步更换标签、旧版本号和构建号。脚本拒绝更高的基线版本及大于等于当前构建号的旧包。若旧版测试接口或数据格式有变化，先在副本上核对兼容性。

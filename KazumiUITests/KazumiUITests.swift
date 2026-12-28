@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class KazumiUITests: XCTestCase {
-    private func launch(_ args: [String] = []) -> XCUIApplication {
+    func launch(_ args: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-UITesting", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + args
@@ -18,12 +18,12 @@ final class KazumiUITests: XCTestCase {
         add(attachment)
     }
 
-    private func tap(_ query: XCUIElement, _ title: String, timeout: TimeInterval = 8) {
+    func tap(_ query: XCUIElement, _ title: String, timeout: TimeInterval = 8) {
         XCTAssertTrue(query.waitForExistence(timeout: timeout), "找不到 \(title)")
         query.tap()
     }
 
-    private func tab(_ app: XCUIApplication, _ name: String) {
+    func tab(_ app: XCUIApplication, _ name: String) {
         let tab = app.tabBars.buttons[name].firstMatch
         if tab.exists {
             tab.tap()
@@ -323,7 +323,7 @@ final class KazumiUITests: XCTestCase {
         capture("RuleInfo")
     }
 
-    func testShortcutColdLaunchAndResume() {
+    func testShortcutColdLaunchAndResume() throws {
         let id = UUID().uuidString
         let app = launch(["-fixtureLibrary", "-TestRunId", id, "-TestIntent", "local"])
         let open = app.buttons["打开文件或网址"].firstMatch
@@ -346,8 +346,7 @@ final class KazumiUITests: XCTestCase {
         if !play.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         tap(play, "重新显示控制后暂停")
         XCTAssertTrue(app.staticTexts["playingChapter"].firstMatch.label.contains("第 1 集"))
-        let time = app.staticTexts["elapsedTime"].firstMatch.value as? String
-        XCTAssertGreaterThanOrEqual(Int(time?.split(separator: ":").last ?? "") ?? 0, 12)
+        XCTAssertGreaterThanOrEqual(try app.elapsedPlaybackSeconds(), 12)
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
     }
 
@@ -837,16 +836,14 @@ final class KazumiUITests: XCTestCase {
         tap(app.buttons["线路 2"].firstMatch, "第二条线路")
         XCTAssertTrue(slider.waitForExistence(timeout: 14))
         let elapsed = app.staticTexts["elapsedTime"].firstMatch
-        func playbackPosition() -> Int {
-            let value = elapsed.value as? String
-            return Int(value?.split(separator: ":").last ?? "") ?? 0
-        }
         let deadline = Date().addingTimeInterval(12)
-        while Date() < deadline, elapsed.exists, playbackPosition() < 12 {
+        while Date() < deadline, elapsed.exists,
+            ((elapsed.value as? String).flatMap(playbackSeconds) ?? 0) < 12
+        {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertEqual(play.label, "播放")
-        XCTAssertGreaterThanOrEqual(playbackPosition(), 12)
+        XCTAssertGreaterThanOrEqual(try app.elapsedPlaybackSeconds(), 12)
         XCTAssertTrue(app.staticTexts["playingChapter"].firstMatch.label.contains("第 1 集"))
         tap(options, "查看当前线路")
         let source = app.descendants(matching: .any)["currentSource"].firstMatch
@@ -863,7 +860,7 @@ final class KazumiUITests: XCTestCase {
         if play.exists { _ = play.waitForNonExistence(timeout: 6) }
         if !play.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         tap(play, "暂停自动续播")
-        XCTAssertGreaterThanOrEqual(playbackPosition(), 12)
+        XCTAssertGreaterThanOrEqual(try app.elapsedPlaybackSeconds(), 12)
         tap(options, "重启后核对线路")
         XCTAssertTrue(source.waitForExistence(timeout: 10))
         XCTAssertTrue((source.label + (source.value as? String ?? "")).contains("线路 2"))
@@ -1053,7 +1050,7 @@ final class KazumiUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["detailTitle"].firstMatch.wait(for: \.label, toEqual: "Dusk", timeout: 8))
     }
 
-    func testSetEpisodeTimingAndCancelOnce() {
+    func testSetEpisodeTimingAndCancelOnce() throws {
         let app = launch([
             "-fixtureLibrary", "-TestRunId", UUID().uuidString, "-autoNext", "YES", "-skipSeconds", "10",
         ])
@@ -1108,8 +1105,7 @@ final class KazumiUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.3)
         XCTAssertTrue(app.staticTexts["playingChapter"].firstMatch.label.contains("第 2 集"))
         play.tap()
-        let time = app.staticTexts["elapsedTime"].firstMatch.value as? String
-        XCTAssertGreaterThanOrEqual(Int(time?.split(separator: ":").last ?? "") ?? 0, 5)
+        XCTAssertGreaterThanOrEqual(try app.elapsedPlaybackSeconds(), 5)
         tap(button("closePlayer"), "关闭播放")
     }
 
@@ -1148,7 +1144,7 @@ final class KazumiUITests: XCTestCase {
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
     }
 
-    func testLocalSeries() {
+    func testLocalSeries() throws {
         let app = launch(["-fixtureLibrary", "-TestRunId", UUID().uuidString])
         tap(app.buttons["openMedia"].firstMatch, "打开视频", timeout: 20)
         tap(app.buttons["fixtureLibrary"].firstMatch, "导入两集")
@@ -1181,8 +1177,7 @@ final class KazumiUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.1)
         pause.tap()
         XCTAssertTrue(app.staticTexts["playingChapter"].firstMatch.label.contains("第 2 集"))
-        let time = app.staticTexts["elapsedTime"].firstMatch.value as? String
-        XCTAssertGreaterThanOrEqual(Int(time?.split(separator: ":").last ?? "") ?? 0, 12)
+        XCTAssertGreaterThanOrEqual(try app.elapsedPlaybackSeconds(), 12)
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
         tab(app, "媒体库")
         tap(app.buttons["history"].firstMatch, "历史")
