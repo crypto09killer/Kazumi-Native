@@ -4,7 +4,7 @@ import SwiftUI
 struct SearchView: View {
     @Environment(\.kazumiTint) private var theme
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var size
+    @Environment(\.wideLayout) private var wideLayout
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var catalogOptions = SearchOptions()
     @State private var libraryOptions = SearchOptions()
@@ -21,6 +21,10 @@ struct SearchView: View {
     @State private var waitingForLibrary = false
     @State private var displayed: SearchKey?
     @State private var request = UUID()
+    #if os(macOS)
+    @Environment(MacWorkspace.self) private var workspace
+    @FocusState private var searchFocused: Bool
+    #endif
 
     private enum Scope: Hashable { case catalog, library }
     private var criteria: Binding<SearchOptions> { scope == .catalog ? $catalogOptions : $libraryOptions }
@@ -44,7 +48,7 @@ struct SearchView: View {
     private var active: Bool {
         options.keyword.nonEmpty != nil || options.tag != nil || options.year != nil || options.sort != .match
     }
-    private var inset: CGFloat { size == .regular ? 28 : 20 }
+    private var inset: CGFloat { wideLayout ? 28 : 20 }
     private var years: [Int] { Array(stride(from: Season().year + 1, through: 1960, by: -1)) }
     private let genres = [
         "TV", "剧场版", "OVA", "WEB", "奇幻", "科幻", "日常", "恋爱", "搞笑", "治愈", "悬疑", "冒险", "运动", "音乐", "机战",
@@ -66,6 +70,9 @@ struct SearchView: View {
                             .accessibilityValue(scope == .catalog ? "在线番剧" : "我的媒体库")
                         } else {
                             scopePicker.pickerStyle(.segmented)
+                                #if os(macOS)
+                            .labelsHidden().frame(maxWidth: .infinity, alignment: .leading)
+                                #endif
                         }
                     }
                     .frame(maxWidth: 480)
@@ -79,7 +86,7 @@ struct SearchView: View {
         }
         .navigationTitle("搜索")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .appAction) {
                 Button("以图搜番", systemImage: "text.viewfinder") { searchingImage = true }
                     .accessibilityIdentifier("searchImage")
             }
@@ -93,9 +100,17 @@ struct SearchView: View {
             }
         }
         .searchable(
-            text: searchText, placement: .navigationBarDrawer(displayMode: .always),
+            text: searchText, placement: .appSearch,
             prompt: scope == .library ? "片名、文件名或片单" : "片名、原名或关键词"
         )
+        #if os(macOS)
+        .searchFocused($searchFocused)
+        .task(id: workspace.searchFocus) {
+            // The toolbar is reinstalled when returning from a detail page or changing scope.
+            await Task.yield()
+            if !Task.isCancelled { searchFocused = true }
+        }
+        #endif
         .id(scope)
         .onSubmit(of: .search) {
             guard scope == .catalog else { return }
@@ -329,6 +344,9 @@ struct SearchView: View {
                         .leading, 4)
                 }
             }
+            #if os(macOS)
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            #endif
         }
         .scrollIndicators(.hidden)
         .contentMargins(.horizontal, inset, for: .scrollContent)
@@ -341,7 +359,7 @@ struct SearchView: View {
         .font(.subheadline.weight(.medium))
         .foregroundStyle(selected ? theme : .primary)
         .padding(.horizontal, 15).padding(.vertical, 7).frame(minHeight: 36)
-        .background(selected ? theme.opacity(0.12) : Color(uiColor: .secondarySystemBackground), in: Capsule())
+        .background(selected ? theme.opacity(0.12) : Color.tileBackground, in: Capsule())
         .frame(minHeight: 44).contentShape(Rectangle())
     }
 

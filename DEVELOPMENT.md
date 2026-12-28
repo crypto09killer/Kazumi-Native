@@ -4,6 +4,24 @@
 
 以下内容供修改源码和运行测试的开发者使用。安装时可直接[下载 0.2.4 构建 8 的 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa)，重签后侧载。
 
+## Apple 三端检查
+
+从同一提交打开 [Kazumi.xcodeproj](Kazumi.xcodeproj)。移动端选择 Kazumi，桌面端选择 KazumiMac 和运行 macOS 26+ 的 Apple 芯片 Mac。桌面应用和测试目标仅构建 arm64。首次打开前执行下列资源生成命令。[整合记录](Documentation/AppleIntegration.md)说明了基线、分歧和自动检查条件。
+
+```sh
+python3 Scripts/PrepareAssets.py
+python3 Scripts/CheckDocumentation.py
+python3 -m unittest discover -s Scripts/CI -p 'test_*.py'
+bash Scripts/CI/check.sh core
+bash Scripts/CI/check.sh phone
+bash Scripts/CI/check.sh pad
+bash Scripts/CI/check.sh mac
+```
+
+手机和平板检查在本机创建临时设备并在结束时移除。Mac 命令编译应用和 XCTest，再在独立进程中用随包静音短片校验播放和回环 HLS。[CI](Documentation/CI.md) 只在 GitHub 托管隔离运行器并明确启用 KAZUMI_MAC_XCTEST 时，复用 .builds/mac-background 下唯一的测试计划运行宿主。自托管或缺少授权的 Actions 作业会报缺项并失败，个人桌面不启动宿主。KazumiMacUI-Foreground 会接管前台输入，只适合专用环境。额外的公开服务抽检可单独运行 bash Scripts/CI/check.sh network。
+
+两个应用均使用 Xcode 27 编译共享的 `Kazumi.icon`。Mac 的最低部署目标为 macOS 26.0。只编译 Mac 时可用 `python3 Scripts/PrepareAssets.py --mac` 生成主图标蒙版。桌面设置页使用随源码提供的四套深浅色预览。手机和平板的启动图与设置页预览在单独的 HomeIcons.xcassets 中，需要 Xcode 27 生成，Mac 目标不编译该资源目录。从旧分支切换时，若旧目录 Assets.xcassets/HomeIcons 仅剩本地生成的图片，可将这些图片移到工程外，避免 Xcode 报告未分配的资源。
+
 ## 从源码构建
 
 使用装有 iOS 27 SDK 的 Mac。验证环境为 Xcode 27.3。克隆后，**先从仓库根目录生成应用图标**。脚本使用本机 Xcode 的 Icon Composer 和项目中的矢量设计生成分层蒙版、设置页缩略图和启动页的深浅色图标。首次生成后即可正常开发。
@@ -66,7 +84,7 @@ python3 Scripts/CheckDocumentation.py
 | iPad Air 11 英寸 (M4) · 27.3 模拟器 | 常规字号 140 项通过，包括窗口变化、侧栏和键盘 |
 | 脱敏工程 | 70 项离线核心测试通过，4 项按条件跳过。通用 iOS arm64 Release 未签名构建通过 |
 
-双端数字来自 [0.1.0 回归记录](TEST_REPORT.md#交付版验证摘要)。真机上的画中画、锁屏、后台、发热耗电，以及外部服务和实际接收设备仍需[逐项验证](KNOWN_ISSUES.md)。当前快照含移动版源码和 [macOS 规划](Documentation/MacPlan.md)，原生 Mac 源码见 [macos 分支](https://github.com/styxyyc/Kazumi-Native/tree/macos)。
+双端数字来自 [0.1.0 回归记录](TEST_REPORT.md#交付版验证摘要)。真机上的画中画、锁屏、后台、发热耗电，以及外部服务和实际接收设备仍需[逐项验证](KNOWN_ISSUES.md)。当前的三端检查记录见[测试报告](TEST_REPORT.md)。
 
 ## 文档用图
 

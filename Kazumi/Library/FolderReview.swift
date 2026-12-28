@@ -110,7 +110,7 @@ struct FolderReview: View {
             }
         }
         .navigationTitle("导入文件夹")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .navigationBarBackButtonHidden(importing.running)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaBar(edge: .bottom) {
@@ -125,7 +125,7 @@ struct FolderReview: View {
             .frame(maxWidth: .infinity)
             .background {
                 if typeSize.isAccessibilitySize {
-                    Color(uiColor: .systemGroupedBackground)
+                    Color.groupedPageBackground
                         .overlay(alignment: .top) { Divider() }
                         .ignoresSafeArea(.container, edges: .bottom)
                 }
@@ -137,10 +137,18 @@ struct FolderReview: View {
 
     @ViewBuilder private var actions: some View {
         Button("仅入库", systemImage: "square.stack") { start(play: false) }
-            .buttonStyle(.glass)
+            #if os(macOS)
+        .buttonStyle(.bordered)
+            #else
+        .buttonStyle(.glass)
+            #endif
             .accessibilityIdentifier("folderSave")
         Button("导入并播放", systemImage: "play.fill") { start(play: true) }
-            .buttonStyle(.glassProminent)
+            #if os(macOS)
+        .buttonStyle(.borderedProminent)
+            #else
+        .buttonStyle(.glassProminent)
+            #endif
             .accessibilityIdentifier("folderPlay")
     }
 

@@ -7,12 +7,21 @@ actor ArtworkCache {
     typealias Fetch = @Sendable (URLRequest) async throws -> Data
     private let fetch: Fetch
     private let images = NSCache<NSString, WillDisplay>()
-    // Index already decoded images without retaining any extra pixel data.
-    private let recentlyDisplayed = NSCache<NSString, NSString>()
+    // System cache eviction must not hide a cover that the view still owns.
+    // The bounded lookup never retains pixel data or initiates a new fetch.
+    private struct DisplayedCover {
+        let identity: String
+        weak var image: CGImage?
+    }
+    private var recentlyDisplayed: [DisplayedCover] = []
     private var lastDirectSuccess = Date.distantPast
     private var lastDirectFailure = Date.distantPast
     private var inFlight: [String: Task<CGImage, Error>] = [:]
     private var generation = UUID()
+    #if DEBUG
+    // Tests can hold the fetch until the visible caller actually joins it.
+    private(set) var visibleJoinCount = 0
+    #endif
     private final class WillDisplay {
         let image: CGImage
         init(_ image: CGImage) { self.image = image }
@@ -21,7 +30,6 @@ actor ArtworkCache {
     init(fetch: @escaping Fetch = { try await HTTPClient.shared.data(for: $0, limit: 18 << 20, retry: false) }) {
         self.fetch = fetch
         images.totalCostLimit = 85 << 20
-        recentlyDisplayed.countLimit = 256
     }
 
     /// Control Center only reuses a cover the user has already seen. Do not
@@ -29,9 +37,9 @@ actor ArtworkCache {
     func displayedCover(for show: Show, mode: String) -> CGImage? {
         guard !show.isPersonal else { return nil }
         for url in [show.image, show.thumbnail].compactMap({ $0 }) {
-            let id = "\(mode)@\(url.absoluteString)" as NSString
-            if let key = recentlyDisplayed.object(forKey: id), let image = images.object(forKey: key) {
-                return image.image
+            let id = "\(mode)@\(url.absoluteString)"
+            if let image = recentlyDisplayed.last(where: { $0.identity == id })?.image {
+                return image
             }
         }
         return nil
@@ -44,7 +52,7 @@ actor ArtworkCache {
         for task in inFlight.values { task.cancel() }
         inFlight = [:]
         images.removeAllObjects()
-        recentlyDisplayed.removeAllObjects()
+        recentlyDisplayed.removeAll()
         lastDirectSuccess = .distantPast
         lastDirectFailure = .distantPast
     }
@@ -68,22 +76,26 @@ actor ArtworkCache {
     func load(_ url: URL, maxPixels: Int, mode: String, prefetch: Bool = false) async throws -> CGImage {
         try Task.checkCancellation()
         let key = "\(mode):\(maxPixels)@\(url.absoluteString)"
-        let identity = "\(mode)@\(url.absoluteString)" as NSString
         // A speculative download is not a displayed cover for Now Playing.
-        func displayed() {
-            if !prefetch && !Task.isCancelled {
-                recentlyDisplayed.setObject(key as NSString, forKey: identity)
-            }
+        func displayed(_ image: CGImage) {
+            guard !prefetch, !Task.isCancelled else { return }
+            let identity = "\(mode)@\(url.absoluteString)"
+            recentlyDisplayed.removeAll { $0.identity == identity }
+            if recentlyDisplayed.count >= 256 { recentlyDisplayed.removeFirst() }
+            recentlyDisplayed.append(DisplayedCover(identity: identity, image: image))
         }
         if let cached = images.object(forKey: key as NSString) {
-            displayed()
+            displayed(cached.image)
             return cached.image
         }
         let started = generation
         if let active = inFlight[key] {
+            #if DEBUG
+            if !prefetch { visibleJoinCount += 1 }
+            #endif
             let image = try await active.value
             guard started == generation else { throw CancellationError() }
-            displayed()
+            displayed(image)
             return image
         }
         let task = Task { () throws -> CGImage in
@@ -114,7 +126,12 @@ actor ArtworkCache {
                             kCGImageSourceShouldCacheImmediately: true,
                         ] as CFDictionary)
                 else { continue }
-                if automatic && generation == started { lastDirectSuccess = Date() }
+                guard generation == started else { throw CancellationError() }
+                if automatic { lastDirectSuccess = Date() }
+                // A visible waiter can resume before the prefetch caller. Publish
+                // the pixels before completing the shared task in either order.
+                images.setObject(
+                    WillDisplay(image), forKey: key as NSString, cost: image.height * image.bytesPerRow)
                 return image
             }
             throw MediaError.unexpectedData
@@ -123,8 +140,7 @@ actor ArtworkCache {
         defer { if started == generation { inFlight[key] = nil } }
         let image = try await task.value
         guard started == generation, !task.isCancelled else { throw CancellationError() }
-        images.setObject(WillDisplay(image), forKey: key as NSString, cost: image.height * image.bytesPerRow)
-        displayed()
+        displayed(image)
         return image
     }
 
@@ -135,16 +151,27 @@ actor ArtworkCache {
     private var warming = 0
 
     func prefetch(_ addresses: [URL], mode: String, owner: UUID) {
+        guard !Task.isCancelled else { return }
+        #if os(macOS)
+        let limit = 16, concurrency = 3
+        #else
+        let limit = 24, concurrency = 2
+        #endif
         prefetchOwner = owner
         var seen = Set<URL>()
-        pending = addresses.prefix(24).compactMap { url in
+        pending = addresses.prefix(limit).compactMap { url in
             let key = "\(mode):540@\(url.absoluteString)"
+            #if os(macOS)
+            guard url.scheme == "https", url.host == "lain.bgm.tv", url.path.hasPrefix("/pic/cover/"),
+                url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil
+            else { return nil }
+            #endif
             guard WebAddress.allowed(url), seen.insert(url).inserted,
                 inFlight[key] == nil, images.object(forKey: key as NSString) == nil
             else { return nil }
             return (url, mode)
         }
-        for _ in 0..<min(2 - warming, pending.count) {
+        for _ in 0..<min(concurrency - warming, pending.count) {
             warming += 1
             Task(priority: .utility) { await warm() }
         }
@@ -181,7 +208,7 @@ struct Artwork: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                Color(uiColor: .secondarySystemFill)
+                Color.artworkFill
                 if displayedKey == key, let bitmap {
                     Image(decorative: bitmap, scale: 1)
                         .resizable()
@@ -281,9 +308,22 @@ struct PosterTile: View {
     // identify the concrete tile, including when navigating back into a shelf.
     @Namespace private var origin
     var body: some View {
-        NavigationLink(value: inShelf ? Destination.artwork(show, origin) : .show(show)) {
+        #if os(macOS)
+        let destination = Destination.artwork(show, origin)
+        let transition = true
+        let titleFont = Font.system(size: 14, weight: .medium)
+        let captionFont = Font.system(size: 12)
+        let reserveTitle = inShelf || subtitle != nil
+        #else
+        let destination = inShelf ? Destination.artwork(show, origin) : .show(show)
+        let transition = inShelf
+        let titleFont = Font.subheadline.weight(.medium)
+        let captionFont = Font.caption
+        let reserveTitle = inShelf
+        #endif
+        NavigationLink(value: destination) {
             VStack(alignment: .leading, spacing: 8) {
-                if inShelf {
+                if transition {
                     Poster(show: show)
                         .matchedTransitionSource(id: show.id, in: origin) {
                             $0.clipShape(.rect(cornerRadius: 13, style: .continuous))
@@ -292,11 +332,11 @@ struct PosterTile: View {
                     Poster(show: show)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(show.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                        .lineLimit(2, reservesSpace: inShelf)
+                    Text(show.title).font(titleFont).foregroundStyle(.primary)
+                        .lineLimit(2, reservesSpace: reserveTitle)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(subtitle).font(captionFont).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
@@ -308,6 +348,9 @@ struct PosterTile: View {
         )
         .accessibilityIdentifier("poster-\(show.id)")
         .contextMenu { ShowMenu(show: show) }
+        #if os(macOS)
+        .modifier(MacPosterPlay(show: show))
+        #endif
     }
 }
 

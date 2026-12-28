@@ -2,7 +2,9 @@ import AVFoundation
 import Foundation
 import KazumiCore
 import Observation
+#if os(iOS)
 import UIKit
+#endif
 import UserNotifications
 
 struct DownloadJob: Identifiable, Codable {
@@ -40,11 +42,21 @@ final class DownloadCenter {
         let scope =
             (Bundle.main.bundleIdentifier ?? "app.kazuminative.viewer") + "." + LocalFiles.root.lastPathComponent
         func configuration(_ suffix: String) -> URLSessionConfiguration {
+            #if os(macOS)
+            // Direct files can start immediately while the Mac app is running.
+            // AVAssetDownloadURLSession requires a system-managed configuration.
+            let config: URLSessionConfiguration =
+                suffix == ".files"
+                ? .ephemeral : .background(withIdentifier: scope + suffix)
+            #else
             let config = URLSessionConfiguration.background(withIdentifier: scope + suffix)
+            #endif
             config.httpCookieStorage = nil
             config.urlCredentialStorage = nil
             config.httpMaximumConnectionsPerHost = 3
+            #if os(iOS)
             config.sessionSendsLaunchEvents = true
+            #endif
             config.isDiscretionary = false
             return config
         }
@@ -210,8 +222,8 @@ final class DownloadCenter {
     }
 
     nonisolated private static func permitted(_ url: URL) -> Bool {
-        #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-fixtureDownloads"),
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+        if LocalFiles.hostsUnitTests || ProcessInfo.processInfo.arguments.contains("-fixtureDownloads"),
             [
                 "http://127.0.0.1:18374/Dusk.mp4", "http://127.0.0.1:18374/Master.m3u8",
                 "http://127.0.0.1:18374/Slow.mp4", "http://127.0.0.1:18374/Error.mp4",
@@ -268,7 +280,13 @@ final class DownloadCenter {
 
     func willDownload(_ id: UUID, to location: URL) {
         guard job(id) != nil else { return }
-        guard let path = AssetPath.managed(location, home: URL(filePath: NSHomeDirectory())) else {
+        let home = URL(filePath: NSHomeDirectory())
+        #if os(macOS)
+        let relative = MacDownloadLocation.path(location, home: home)
+        #else
+        let relative = AssetPath.managed(location, home: home)
+        #endif
+        guard let path = relative else {
             tasks[id]?.cancel()
             fail(id, "系统未提供可保存的离线包位置。")
             return
@@ -417,6 +435,7 @@ private final class DownloadReceiver: NSObject, AVAssetDownloadDelegate, URLSess
     }
 }
 
+#if os(iOS)
 final class DownloadBridge: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
@@ -433,3 +452,4 @@ final class DownloadBridge: NSObject, UIApplicationDelegate {
         DownloadCenter.shared.handleBackground(identifier, completion: completionHandler)
     }
 }
+#endif

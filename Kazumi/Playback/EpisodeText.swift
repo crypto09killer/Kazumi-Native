@@ -169,7 +169,7 @@ final class EpisodeText {
 
     func waitForChanges() async { await updates?.value; await restoreJob?.value }
 
-    #if DEBUG && targetEnvironment(simulator)
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
     func diagnostic(_ captions: String, _ comments: String) {
         guard temporary else { return }
         subtitle = try? SubtitleTrack(data: Data(captions.utf8))

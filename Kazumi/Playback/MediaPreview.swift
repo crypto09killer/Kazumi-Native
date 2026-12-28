@@ -67,6 +67,9 @@ struct MediaPreview {
         }
         while item.status == .unknown { try await waitForMedia() }
         guard item.status == .readyToPlay else { throw MediaError.unexpectedData }
+        #if os(macOS)
+        onReady()
+        #endif
         // A VOD manifest may acquire its duration just after readyToPlay.
         // Never seek a live/indefinite timeline as if it were this episode.
         if target.recovering || target.position > 0 {
@@ -79,7 +82,9 @@ struct MediaPreview {
             guard SourcePerformance.canResume(at: point, duration: duration, previous: target.previousDuration)
             else { throw MediaError.unexpectedData }
         }
+        #if os(iOS)
         onReady()
+        #endif
         let displayed = try await cue(
             player: player, item: item, layer: layer, point: point, target: target,
             deadline: began + target.budget)
@@ -154,7 +159,11 @@ struct MediaPreview {
             // Wait for a completed seek, a running clock and a visible frame.
             let time = item.currentTime().seconds
             if seek.finished == true, time.isFinite, time > point + 0.01, layer.isReadyForDisplay {
+                #if os(macOS)
+                guard time - point < 1 else { throw MediaError.unexpectedData }
+                #else
                 guard time - point < (target.recovering ? 0.2 : 1) else { throw MediaError.unexpectedData }
+                #endif
                 break
             }
             try await waitForMedia()
@@ -198,11 +207,16 @@ struct MediaPreview {
     {
         guard !url.isFileURL else { return (nil, nil) }
         let log: AVPlayerItemAccessLog?
+        // Xcode 26's SDK only declares the synchronous accessor.
+        #if compiler(>=6.4)
         if #available(iOS 27, macOS 27, *) {
             log = await item.accessLog
         } else {
             log = item.accessLog()
         }
+        #else
+        log = item.accessLog()
+        #endif
         // After a seek/variant change the last entry may have no media bytes
         // yet. Prefer the newest entry with an actual transfer measurement.
         let event =

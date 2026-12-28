@@ -69,6 +69,11 @@ struct HomeContent {
             case .popular: titles = feed.trends
             case .favorites: titles = collected.filter(\.favorite).map(\.show)
             case .ranking: titles = feed.ranking
+            #if os(macOS)
+            case .latest:
+                guard visible.last != .latest else { continue }
+                titles = feed.latest ?? []
+            #endif
             }
             if !titles.isEmpty {
                 rows.append(row)
@@ -89,14 +94,16 @@ private struct HomeRowID: Hashable {
 
 struct HomeView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var horizontal
-    @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.wideLayout) private var wideLayout
+    @Environment(\.shortLayout) private var shortLayout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     @State private var highlights = HomeHighlights()
+    #if os(iOS)
     @State private var latest = CatalogPager(.latest)
-    @State private var day = Calendar.current.startOfDay(for: Date())
     @State private var loadedParts: Set<DiscoveryPart>?
+    #endif
+    @State private var day = Calendar.current.startOfDay(for: Date())
 
     var body: some View {
         let feed = app.discovery.items
@@ -115,13 +122,18 @@ struct HomeView: View {
         let batch = app.home.batch
         let content = HomeContent(
             visible: visible, feed: feed, library: app.library, highlights: highlights, batch: batch, day: day)
-        let wide = horizontal == .regular || vertical == .compact
-        let inset: CGFloat = horizontal == .regular ? 28 : 20
+        #if os(macOS)
+        let showGrid = visible.last == .latest && feed.hasContent(.latest)
+        #else
+        let showGrid = app.home.latest
+        #endif
+        let wide = wideLayout || shortLayout
+        let inset: CGFloat = wideLayout ? 28 : 20
         let width: CGFloat =
             typeSize >= .accessibility3
-            ? 248 : typeSize.isAccessibilitySize ? 190 : (horizontal == .regular ? 157 : 127)
+            ? 248 : typeSize.isAccessibilitySize ? 190 : (wideLayout ? 157 : 127)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: horizontal == .regular ? 32 : 26) {
+            LazyVStack(alignment: .leading, spacing: wideLayout ? 32 : 26) {
                 if content.rows.isEmpty && loading && visible.contains(.showcase) {
                     LoadingShowcase().padding(.horizontal, inset)
                 } else if loading && content.rows.isEmpty {
@@ -142,11 +154,25 @@ struct HomeView: View {
                         PosterShelf(
                             title: row.title, shows: content.catalog[row] ?? [], width: width, inset: inset,
                             captions: content.captions[row] ?? [:], preview: content.previews[row],
-                            feed: row == .popular ? .popular : row == .ranking ? .acclaimed : nil
+                            shelf: row
                         )
                         .id(HomeRowID(row: row, batch: content.previews[row] == nil ? 0 : batch))
                     }
                 }
+                #if os(macOS)
+                if content.rows.isEmpty && !loading && !(visible.contains(.latest) && feed.hasContent(.latest)) {
+                    MacLocalWelcome(issue: issue) { Task { await app.discovery.retry(parts) } }
+                        .padding(.horizontal, inset)
+                } else if issue != nil && !app.discovery.offline && !loading {
+                    Button("部分内容未更新，点按重试", systemImage: "arrow.clockwise") {
+                        Task { await app.discovery.retry(parts) }
+                    }.padding(.horizontal, inset)
+                }
+                if showGrid {
+                    SectionHeading(title: HomeShelf.latest.title, destination: .chart(.latest))
+                        .padding(.horizontal, inset)
+                }
+                #else
                 if let issue, !loading, content.rows.isEmpty {
                     LoadProblem(message: issue) { Task { await app.discovery.retry(parts) } }
                         .frame(minHeight: 280)
@@ -176,15 +202,29 @@ struct HomeView: View {
                     .accessibilityIdentifier("customizeHome")
                 }
                 .padding(.horizontal, inset)
+                #endif
             }
             .padding(.top, 6)
-            .padding(.bottom, app.home.latest ? 14 : 32)
-            if app.home.latest {
+            .padding(.bottom, showGrid ? 14 : 32)
+            if showGrid {
+                #if os(macOS)
+                MacCatalogGrid(chart: .latest, stream: app.discovery.stream(.latest))
+                #else
                 CatalogGrid(pager: latest)
+                #endif
             }
         }
         .navigationTitle("Kazumi")
         .toolbar {
+            #if os(macOS)
+            if content.canRotate {
+                ToolbarItem(placement: .appAction) {
+                    Button("换一批", systemImage: "shuffle") { app.home.rotateIfNeeded(force: true) }
+                        .accessibilityIdentifier("rotateHome")
+                        .help("更换精选和公开片单")
+                }
+            }
+            #else
             ToolbarItem(placement: .topBarLeading) {
                 NavigationLink(value: Destination.charts) {
                     HStack(spacing: 5) {
@@ -202,15 +242,44 @@ struct HomeView: View {
                         .help("更换精选和公开片单")
                 }
             }
+            #endif
+            #if os(macOS)
+            ToolbarItem(placement: .appAction) {
+                NavigationLink(value: Destination.homeLayout) {
+                    Label("自定义首页", systemImage: "slider.horizontal.3")
+                }
+                .help("自定义首页").accessibilityIdentifier("customizeHome")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("刷新", systemImage: "arrow.clockwise") {
+                    Task {
+                        if content.canRotate { app.home.rotateIfNeeded(force: true) }
+                        await app.discovery.load(parts, refresh: true)
+                        await updateHighlights(refresh)
+                    }
+                }
+                .help("刷新首页  ⌘R").keyboardShortcut("r").disabled(loading || parts.isEmpty)
+                .accessibilityIdentifier("macRefreshHome")
+            }
+            #else
             AppToolbar()
+            #endif
         }
         .refreshable {
             if content.canRotate { app.home.rotateIfNeeded(force: true) }
+            #if os(iOS)
             async let updated: Void = app.home.latest ? latest.refresh() : ()
+            #endif
             await app.discovery.load(parts, refresh: true)
             await updateHighlights(refresh)
+            #if os(iOS)
             await updated
+            #endif
         }
+        #if os(macOS)
+        .onAppear { updateDay() }
+        .task(id: parts) { await app.discovery.load(parts) }
+        #else
         .task(id: parts) {
             // Popping a detail must not shuffle the shelves or change the
             // scroll extent, even if the visit outlasted the network cache.
@@ -219,6 +288,7 @@ struct HomeView: View {
             await app.discovery.load(parts)
             if !Task.isCancelled { loadedParts = parts }
         }
+        #endif
         .task(id: refresh) { await updateHighlights(refresh) }
         .onChange(of: phase) { _, phase in
             if phase == .active {
@@ -257,14 +327,24 @@ struct PosterShelf: View {
     var inset: CGFloat = 20
     var captions: [Int: String] = [:]
     var preview: [Show]?
-    var feed: CatalogFeed?
+    var shelf: HomeShelf?
+
+    private var destination: Destination {
+        #if os(macOS)
+        if shelf == .popular { return .chart(.popular) }
+        if shelf == .ranking { return .chart(.ranking) }
+        if shelf == .latest { return .chart(.latest) }
+        #else
+        if shelf == .popular { return .gallery(.popular) }
+        if shelf == .ranking { return .gallery(.acclaimed) }
+        #endif
+        return .collection(title, shows, captions)
+    }
+
     var body: some View {
         if !shows.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                SectionHeading(
-                    title: title, destination: feed.map(Destination.gallery) ?? .collection(title, shows, captions)
-                ).padding(
-                    .horizontal, inset)
+                SectionHeading(title: title, destination: destination).padding(.horizontal, inset)
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 13) {
                         ForEach((preview ?? shows).prefix(20)) { show in
@@ -276,6 +356,9 @@ struct PosterShelf: View {
                 .scrollIndicators(.hidden)
                 .scrollTargetBehavior(.viewAligned)
                 .contentMargins(.horizontal, inset, for: .scrollContent)
+                #if os(macOS)
+                .macPaging(itemWidth: width, spacing: 13, inset: inset, label: title)
+                #endif
             }
         }
     }
@@ -341,6 +424,9 @@ struct ContinueShelf: View {
                 }
                 .contentMargins(.horizontal, inset, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
+                #if os(macOS)
+                .macPaging(itemWidth: wide ? 276 : 222, spacing: 14, inset: inset, label: "继续观看")
+                #endif
             }
         }
     }
@@ -408,7 +494,7 @@ struct ContinueShelf: View {
             }.buttonStyle(.plain).accessibilityLabel("查看\(entry.show.title)详情")
         }
         .padding(.leading, 9).padding(.vertical, 9)
-        .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 23))
+        .background(Color.tileBackground, in: .rect(cornerRadius: 23))
         .frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -424,6 +510,22 @@ struct ContinueShelf: View {
 struct PosterWall: View {
     let shows: [Show]
     var subtitle: ((Show) -> String?)?
+    #if os(macOS)
+    @Environment(\.wideLayout) private var wideLayout
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        let minWidth: CGFloat = typeSize.isAccessibilitySize ? 190 : wideLayout ? 142 : 111
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: minWidth), spacing: 13, alignment: .top)], alignment: .leading,
+            spacing: 20
+        ) {
+            ForEach(shows) { show in
+                PosterTile(show: show, subtitle: subtitle?(show))
+            }
+        }
+        .padding(.horizontal, wideLayout ? 28 : 20)
+    }
+    #else
     @Environment(\.horizontalSizeClass) private var size
     @Environment(\.dynamicTypeSize) private var typeSize
     static func columns(size: UserInterfaceSizeClass?, typeSize: DynamicTypeSize) -> [GridItem] {
@@ -439,6 +541,7 @@ struct PosterWall: View {
         }
         .padding(.horizontal, size == .regular ? 28 : 20)
     }
+    #endif
 }
 
 private struct LoadingShowcase: View {

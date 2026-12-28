@@ -51,17 +51,19 @@
 
 ### Mac · macOS 26+
 
+**整合版仅支持 Apple 芯片（arm64）。** 下方下载链接仍指向历史版本 0.2.4。
+
 **macOS 0.2.4 · 构建 7**　[下载 DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.dmg) · [应用 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-SHA256SUMS.txt) · [使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos-v0.2.4/使用说明.md)
 
-打开 DMG，将 Kazumi 拖入「应用程序」。升级时请先退出旧版。Apple 芯片与 Intel 共用安装包，Intel 尚未实机验证。本版使用 ad hoc 临时签名，未经 Apple 公证，系统可能阻止启动。
+打开 DMG，将 Kazumi 拖入「应用程序」。升级时请先退出旧版。历史 0.2.4 包含 Apple 芯片和 Intel 两种架构，Intel 未经实机验证。该版使用 ad hoc 临时签名，未经 Apple 公证，系统可能阻止启动。
 
-Mac 0.2.4 的安装包保留在 [v0.2.3 发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)。页尾自动生成的 Source code 对应移动版。Mac 开发请使用 [Mac 源码与文档 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-Source.zip) 或 [macos-v0.2.4 标签](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.4)。[开发分支](https://github.com/styxyyc/Kazumi-Native/tree/macos)
+Mac 0.2.4 的安装包保留在 [v0.2.3 发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)。页尾自动生成的 Source code 对应移动版。如需复现该版，请使用 [Mac 源码与文档 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-Source.zip) 或 [macos-v0.2.4 标签](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.4)。[当前三端工程](DEVELOPMENT.md)
 
 ## 参与维护
 
-欢迎一起改进分集匹配、播放续接和窗口布局。[贡献指南](CONTRIBUTING.md)列出了两个分支的构建方法和测试入口。反馈问题请使用[本仓库 Issues](https://github.com/styxyyc/Kazumi-Native/issues)。
+欢迎一起改进分集匹配、播放续接和窗口布局。[贡献指南](CONTRIBUTING.md)列出了统一工程的构建与测试入口。反馈问题请使用[本仓库 Issues](https://github.com/styxyyc/Kazumi-Native/issues)。
 
-维护者已在 iPhone 和 iPad 真机试用，未反馈明显问题，未记录具体构建号。各版本的测试环境和覆盖范围见[移动端验证记录](TEST_REPORT.md)和 [Mac 验证记录](https://github.com/styxyyc/Kazumi-Native/blob/macos/TEST_REPORT.md)。
+维护者已在 iPhone 和 iPad 真机试用，未反馈明显问题，未记录具体构建号。各版本的测试环境和覆盖范围见[三端验证记录](TEST_REPORT.md)和 [Mac 0.2.4 历史记录](https://github.com/styxyyc/Kazumi-Native/blob/macos-v0.2.4/TEST_REPORT.md)。
 
 ## 许可与声明
 
@@ -69,6 +71,6 @@ Kazumi Native 是参考 [Kazumi](https://github.com/Predidit/Kazumi) 独立开�
 
 程序采用 [GNU GPL 第 3 版](LICENSE)，独立的 KazumiRules 规则仓库采用 [MIT 许可](Licenses/KazumiRules-MIT.txt)。再分发前请阅读[项目声明](NOTICE.md)与[第三方归属](THIRD_PARTY_LICENSES.md)。反馈问题前请移除个人资料、媒体地址和凭据，详见[隐私与联网说明](Documentation/Privacy.md)。
 
-[移动端声明](NOTICE.md) · [移动端第三方归属](THIRD_PARTY_LICENSES.md) · [Mac 声明](https://github.com/styxyyc/Kazumi-Native/blob/macos/NOTICE.md) · [Mac 第三方归属](https://github.com/styxyyc/Kazumi-Native/blob/macos/THIRD_PARTY_LICENSES.md)
+[三端源码与测试](DEVELOPMENT.md) · [合并记录](Documentation/AppleIntegration.md)
 
 [其他平台的实验版本](Documentation/OtherPlatforms.md)

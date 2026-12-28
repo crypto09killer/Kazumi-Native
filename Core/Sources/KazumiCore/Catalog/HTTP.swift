@@ -88,7 +88,11 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
 }
 
 public final class HTTPClient: Sendable {
+    #if os(macOS)
+    public static let userAgent = "KazumiNative/Kazumi-Mac/0.1 (macOS)"
+    #else
     public static let userAgent = "KazumiNative/Kazumi-iOS/0.1 (iOS)"
+    #endif
     public static let shared = HTTPClient()
     /// Keep an earlier session alive for requests already in flight. New requests capture
     /// the currently selected route, never reusing a connection and cookies from another one.

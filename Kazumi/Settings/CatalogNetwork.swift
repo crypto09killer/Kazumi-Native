@@ -102,8 +102,8 @@ struct CatalogProxySettings: View {
                     HStack {
                         Text("主机").fixedSize().frame(minWidth: 52, alignment: .leading)
                         TextField("主机名或 IP 地址", text: $address)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .keyboardType(.asciiCapable)
+                            .preserveCase().autocorrectionDisabled()
+                            .inputKeyboard(.ascii)
                             .focused($focus, equals: .host).submitLabel(.next)
                             .onSubmit { focus = .port }
                             .accessibilityIdentifier("proxyHost")
@@ -111,7 +111,7 @@ struct CatalogProxySettings: View {
                     HStack {
                         Text("端口").fixedSize().frame(minWidth: 52, alignment: .leading)
                         TextField("1 至 65535", text: $port)
-                            .keyboardType(.numbersAndPunctuation).submitLabel(.done)
+                            .inputKeyboard(.port).submitLabel(.done)
                             .onSubmit { focus = nil }
                             .focused($focus, equals: .port)
                             .accessibilityIdentifier("proxyPort")
@@ -153,7 +153,7 @@ struct CatalogProxySettings: View {
             }.font(.subheadline)
         }
         .navigationTitle("公开内容代理")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

@@ -61,8 +61,8 @@ jobs:
       max-parallel: 2
       matrix:
         target: ${{ fromJSON(needs.plan.outputs.targets) }}
-    # The iOS 27 simulator SDK requires the Xcode 27 Apple Silicon image.
-    runs-on: ${{ matrix.target == 'mac' && 'macos-26' || 'xcode-27' }}
+    # Xcode 27 compiles Kazumi.icon for both apps and provides the iOS 27 simulator.
+    runs-on: xcode-27
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

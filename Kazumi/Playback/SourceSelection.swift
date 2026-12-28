@@ -207,6 +207,10 @@ final class SourceSelection {
         var reserve = available.dropFirst(rules.count)
         var spare = alternatives(seed).filter { Route($0.binding) != Route(proven?.binding) }
         guard proven != nil || !rules.isEmpty || !spare.isEmpty else { return nil }
+        #if os(macOS)
+        // Desktop tries another road before opening more providers.
+        if !spare.isEmpty { primary.insert(spare.removeFirst(), at: 0) }
+        #endif
 
         let start = ContinuousClock.now
         let end = start + (prefetch ? min(target.budget, .seconds(8)) : target.budget)
@@ -332,10 +336,16 @@ final class SourceSelection {
                     let ratio = performance.headroom(speed: target.speed) ?? 1
                     if !comparing, ratio >= 1 {
                         comparing = true
+                        #if os(macOS)
+                        let grace: Duration =
+                            ratio >= 1.25
+                            ? .milliseconds(target.recovering ? 450 : 750) : .milliseconds(1800)
+                        #else
                         let grace: Duration =
                             ratio >= 1.25
                             ? .milliseconds(target.recovering ? 120 : 550)
                             : .milliseconds(target.recovering ? 350 : 1400)
+                        #endif
                         group.addTask {
                             try await Task.sleep(for: grace)
                             return (0, .deadline)

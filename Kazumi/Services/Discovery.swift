@@ -5,6 +5,9 @@ import Observation
 
 enum DiscoveryPart: String, Sendable, CaseIterable {
     case trends, season, ranking, calendar
+    #if os(macOS)
+    case latest
+    #endif
 }
 
 struct DiscoveryItems: Codable, Sendable {
@@ -14,6 +17,11 @@ struct DiscoveryItems: Codable, Sendable {
     var days: [BroadcastDay] = []
     var fetched: Date?  // Older snapshots recorded one date for all four sections.
     var updates: [String: Date]?
+    #if os(macOS)
+    // Missing in older snapshots. Only the first page of each chart is persisted.
+    var latest: [Show]?
+    var cursors: [String: MacCatalogCursor]?
+    #endif
 
     func today(_ day: Int = BroadcastDay.today()) -> [Show] { days.first { $0.id == day }?.shows ?? [] }
 
@@ -23,12 +31,18 @@ struct DiscoveryItems: Codable, Sendable {
         case .season: !season.isEmpty
         case .ranking: !ranking.isEmpty
         case .calendar: !days.isEmpty
+        #if os(macOS)
+        case .latest: latest?.isEmpty == false
+        #endif
         }
     }
 
     func fresh(_ part: DiscoveryPart, at now: Date = Date()) -> Bool {
         guard let date = updates?[part.rawValue] ?? fetched, hasContent(part) else { return false }
         if part == .calendar, !Calendar.current.isDate(date, inSameDayAs: now) { return false }
+        #if os(macOS)
+        if part == .latest, !Calendar.current.isDate(date, inSameDayAs: now) { return false }
+        #endif
         if part == .season, Season(date: date) != Season(date: now) { return false }
         return (0..<1800).contains(now.timeIntervalSince(date))
     }
@@ -41,6 +55,10 @@ struct DiscoveryItems: Codable, Sendable {
             guard days.contains(where: { !$0.shows.isEmpty }) else { throw MediaError.unexpectedData }
         case (.trends, .shows(let shows)), (.season, .shows(let shows)), (.ranking, .shows(let shows)):
             guard !shows.isEmpty else { throw MediaError.unexpectedData }
+        #if os(macOS)
+        case (.latest, .chart(let page)), (.trends, .chart(let page)), (.ranking, .chart(let page)):
+            guard !page.shows.isEmpty else { throw MediaError.unexpectedData }
+        #endif
         default: throw MediaError.unexpectedData
         }
         if let fetched, updates == nil {
@@ -52,9 +70,20 @@ struct DiscoveryItems: Codable, Sendable {
         case (.trends, .shows(let values)): trends = values.unique()
         case (.season, .shows(let values)): season = values.unique()
         case (.ranking, .shows(let values)): ranking = values.unique()
+        #if os(macOS)
+        case (.trends, .chart(let page)): trends = page.shows.unique()
+        case (.ranking, .chart(let page)): ranking = page.shows.unique()
+        case (.latest, .chart(let page)): latest = page.shows.unique()
+        #endif
         case (.calendar, .days(let values)): days = values
         default: throw MediaError.unexpectedData
         }
+        #if os(macOS)
+        if case .chart(let page) = response {
+            if cursors == nil { cursors = [:] }
+            cursors?[part.rawValue] = page.next
+        }
+        #endif
         if updates == nil { updates = [:] }
         updates?[part.rawValue] = date
     }
@@ -80,6 +109,10 @@ private actor DiscoveryDisk {
         if snapshot.updates?[DiscoveryPart.season.rawValue] == nil { snapshot.season = [] }
         if snapshot.updates?[DiscoveryPart.ranking.rawValue] == nil { snapshot.ranking = [] }
         if snapshot.updates?[DiscoveryPart.calendar.rawValue] == nil { snapshot.days = [] }
+        #if os(macOS)
+        if snapshot.updates?[DiscoveryPart.latest.rawValue] == nil { snapshot.latest = nil }
+        snapshot.cursors = snapshot.cursors?.filter { snapshot.updates?[$0.key] != nil }
+        #endif
         try? FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
@@ -101,7 +134,12 @@ private actor DiscoveryDisk {
 /// Concurrent tabs that need the same section share a single request.
 @MainActor @Observable
 final class Discovery {
-    enum Response: Sendable { case shows([Show]), days([BroadcastDay]) }
+    enum Response: Sendable {
+        case shows([Show]), days([BroadcastDay])
+        #if os(macOS)
+        case chart(MacCatalogPage)
+        #endif
+    }
     typealias Fetch = @Sendable (DiscoveryPart) async throws -> Response
 
     private(set) var items = DiscoveryItems()
@@ -117,6 +155,17 @@ final class Discovery {
     @ObservationIgnored private let disk: DiscoveryDisk
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private var generation = UUID()
+    #if os(macOS)
+    @ObservationIgnored private var streams: [MacChart: MacCatalogStream] = [:]
+
+    func stream(_ chart: MacChart) -> MacCatalogStream {
+        if let stream = streams[chart] { return stream }
+        let stream = MacCatalogStream()
+        stream.reset(chart.seed(items))
+        streams[chart] = stream
+        return stream
+    }
+    #endif
 
     init(cache: URL? = LocalFiles.discovery, observePath: Bool = true, fetch: Fetch? = nil) {
         let disk = DiscoveryDisk(file: cache)
@@ -169,7 +218,13 @@ final class Discovery {
             let saved = await read.value
             guard key == generation, !Task.isCancelled else { return }
             if restoring != nil {
-                if let saved { items = saved; revision &+= 1 }
+                if let saved {
+                    items = saved
+                    #if os(macOS)
+                    for (chart, stream) in streams { stream.reset(chart.seed(saved)) }
+                    #endif
+                    revision &+= 1
+                }
                 restoring = nil
             }
         }
@@ -187,6 +242,11 @@ final class Discovery {
                     let result = try await fetch(part)
                     guard let self, self.generation == key, !Task.isCancelled else { return }
                     try self.items.merge(result, for: part)
+                    #if os(macOS)
+                    for (chart, stream) in self.streams where chart.part == part {
+                        stream.reset(chart.seed(self.items))
+                    }
+                    #endif
                     self.pending[part] = nil
                     self.revision &+= 1
                     await self.disk.write(self.items, revision: self.revision)
@@ -210,6 +270,9 @@ final class Discovery {
         restoring = nil
         for job in pending.values { job.cancel() }
         pending.removeAll()
+        #if os(macOS)
+        for stream in streams.values { stream.cancel() }
+        #endif
         failures.removeAll()
         cleared = Set(DiscoveryPart.allCases.filter { !items.hasContent($0) })
         items.fetched = nil
@@ -221,6 +284,13 @@ final class Discovery {
     private nonisolated static func fetchPart(_ part: DiscoveryPart) async throws -> Response {
         let api = Bangumi.shared
         switch part {
+        #if os(macOS)
+        case .trends, .ranking, .latest:
+            let cursor: MacCatalogCursor =
+                part == .latest ? .newest() : part == .ranking ? .ranking(0) : .popular(0)
+            let page = try await api.catalogPage(from: cursor)
+            return .chart(page)
+        #else
         case .trends, .ranking:
             // Fill the full gallery's first page with the same request as its
             // home shelf. Opening a shelf must not repeat a cold network fetch.
@@ -241,6 +311,7 @@ final class Discovery {
                 // this fallback as the starting cursor for the monthly chart.
                 return .shows(try await api.search(.init(sort: .heat)).items)
             }
+        #endif
         case .season: return .shows(try await api.search(.init(season: Season(), sort: .heat), limit: 48).items)
         case .calendar: return .days(try await api.calendar())
         }

@@ -5,6 +5,9 @@ struct DetailView: View {
     @Environment(\.kazumiTint) private var theme
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if os(macOS)
+    @Environment(\.macBrowserLayout) private var layout
+    #endif
     @State private var show: Show
     @State private var episodes: [Episode] = []
     @State private var numbersOnly = false
@@ -51,9 +54,15 @@ struct DetailView: View {
     private var entry: LibraryEntry? { app.library.entries[show.id] }
     private var current: Int { entry?.nextEpisode ?? 1 }
     private var playText: String {
-        if let mark = entry?.progress[current], mark.resume > 0 { return "续播第 \(current) 集" }
+        #if os(macOS)
+        // Sequels can start at e.g. episode 13 while the source and progress are indexed from 1.
+        let label = episodes.first { $0.number == current }?.label ?? "第 \(current) 集"
+        #else
+        let label = "第 \(current) 集"
+        #endif
+        if let mark = entry?.progress[current], mark.resume > 0 { return "续播" + label }
         if show.episodeCount == 1 || (episodes.count == 1 && !loading) { return "播放" }
-        return "播放第 \(current) 集"
+        return "播放" + label
     }
     private var sourceLabel: String {
         let fallback =
@@ -72,7 +81,12 @@ struct DetailView: View {
 
     var body: some View {
         GeometryReader { geo in
+            #if os(macOS)
+            let wide = MacBrowserLayout.wideDetail(
+                width: geo.size.width, accessibility: typeSize.isAccessibilitySize)
+            #else
             let wide = geo.size.width > 760 && !typeSize.isAccessibilitySize
+            #endif
             let inset: CGFloat = wide ? 32 : 20
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 25) {
@@ -110,11 +124,13 @@ struct DetailView: View {
             }
             .ignoresSafeArea(.container, edges: .top)
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .navigationTitle(hasScrolled ? show.title : "")
+        #if os(iOS)
         .toolbarBackground(hasScrolled ? .visible : .hidden, for: .navigationBar)
+        #endif
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .appAction) {
                 Button(
                     entry?.favorite == true ? "取消喜爱" : "标为喜爱",
                     systemImage: entry?.favorite == true ? "heart.fill" : "heart"
@@ -122,7 +138,7 @@ struct DetailView: View {
                     app.toggleFavorite(show)
                 }.tint(Color.primary).accessibilityIdentifier("detailFavorite")
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .appAction) {
                 Menu {
                     ShowMenu(show: show, includePlay: false)
                     if !show.isPersonal || entry?.binding != nil || entry?.links.isEmpty == false {
@@ -147,6 +163,7 @@ struct DetailView: View {
             }
         }
         .task(id: revision) { await load() }
+        .task(id: show.id) { app.tracking.refreshEpisodes(show.id) }
         .onChange(of: show.isPersonal ? entry?.show : nil) { _, value in
             if let value { show = value; revision += 1 }
         }
@@ -178,7 +195,7 @@ struct DetailView: View {
         } label: {
             Label(playText, systemImage: "play.fill")
                 .lineLimit(1).minimumScaleFactor(0.72)
-                .font(.headline).foregroundStyle(Color(uiColor: .systemBackground))
+                .font(.headline).foregroundStyle(Color.pageBackground)
                 .padding(.horizontal, typeSize.isAccessibilitySize ? 18 : 4)
                 .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 5)
                 .frame(maxWidth: .infinity, minHeight: 50)
@@ -194,6 +211,10 @@ struct DetailView: View {
                 .font(.headline).lineLimit(1).minimumScaleFactor(0.75)
                 .padding(.horizontal, 15).padding(.vertical, 8).frame(minHeight: 50)
         }
+        #if os(macOS)
+        .menuStyle(.button).buttonStyle(MacMenuTarget(width: 84, height: 50))
+        .menuIndicator(.hidden).fixedSize()
+        #endif
         .foregroundStyle(.primary)
         .glassEffect(.regular.interactive(), in: .capsule)
         .accessibilityIdentifier("detailShelf")
@@ -208,6 +229,9 @@ struct DetailView: View {
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .frame(width: diameter, height: diameter).contentShape(Circle())
         }
+        #if os(macOS)
+        .buttonStyle(.plain).help("选择或更换视频源")
+        #endif
         .foregroundStyle(.primary)
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("视频源")
@@ -242,7 +266,7 @@ struct DetailView: View {
             ArtworkBackdrop(show: show, wide: wide)
                 .overlay(.black.opacity(wide ? 0.20 : 0.05))
                 .overlay(alignment: .bottom) {
-                    let background = Color(uiColor: .systemBackground)
+                    let background = Color.pageBackground
                     LinearGradient(
                         stops: [
                             .init(color: background.opacity(0), location: 0),
@@ -283,9 +307,17 @@ struct DetailView: View {
                 .foregroundStyle(.primary)
             }
             .padding(.horizontal, wide ? 32 : 20).padding(.bottom, wide ? 12 : 5)
+            #if os(macOS)
+            .padding(.top, wide ? 52 : 76)
+            #else
             .padding(.top, wide ? 92 : 200)
+            #endif
         }
+        #if os(macOS)
+        .frame(minHeight: layout.detailHeight(wide: wide))
+        #else
         .frame(minHeight: wide ? 390 : 415)
+        #endif
     }
 
     @ViewBuilder private func synopsis(wide: Bool) -> some View {
@@ -345,7 +377,11 @@ struct DetailView: View {
                         Text(sourceLabel).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         Image(systemName: "chevron.up.chevron.down").imageScale(.small)
                     }.font(.subheadline.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
-                }.accessibilityIdentifier("sourceMenu")
+                }
+                #if os(macOS)
+                .buttonStyle(.plain).foregroundStyle(theme).help("选择或更换视频源")
+                #endif
+                .accessibilityIdentifier("sourceMenu")
             }
             if !episodes.isEmpty {
                 if numbersOnly {

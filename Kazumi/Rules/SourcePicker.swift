@@ -70,7 +70,7 @@ struct SourcePicker: View {
                     }
                     VStack(alignment: .leading, spacing: 5) {
                         Text(request.show.title).font(.headline).lineLimit(2)
-                        Text("第 \(request.number) 集  " + request.title(request.number))
+                        Text(request.episodeLabel(request.number) + "  " + request.title(request.number))
                             .foregroundStyle(.secondary).font(.subheadline).lineLimit(2)
                     }
                 }
@@ -82,7 +82,7 @@ struct SourcePicker: View {
                     app.sheet?.id == request.id.uuidString, request.show.id > 0,
                     request.action == .play, keyword == request.show.title
                 {
-                    Button("自动匹配并播放第 \(request.number) 集", systemImage: "play.fill") {
+                    Button("自动匹配并播放" + request.episodeLabel(request.number), systemImage: "play.fill") {
                         app.playAfterSetup(request)
                     }.accessibilityIdentifier("playAfterSourceSetup")
                 }
@@ -133,7 +133,7 @@ struct SourcePicker: View {
                     HStack(spacing: 8) {
                         TextField(request.show.title, text: $alias)
                             .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
+                            .preserveCase()
                             .accessibilityLabel("用于匹配的片名")
                         if keyword != request.show.title {
                             Button {
@@ -162,10 +162,24 @@ struct SourcePicker: View {
                     Text("搜索时会将上面的片名发送到你选择的网站。也可以单独选择一个来源。")
                 }
             }
+            #if os(macOS)
+            if available.isEmpty || app.ruleSetup.busy || (neededSetup && app.ruleSetup.message != nil) {
+                Section {
+                    MacInstallRulesButton(compact: !available.isEmpty)
+                } footer: {
+                    Text("从当前仓库添加缺少的规则。可用项将启用，匹配时会向对应站点发送番名。")
+                }
+            }
+            #endif
             if available.isEmpty {
                 Section {
+                    #if os(macOS)
+                    Button("逐条安装规则", systemImage: "checklist") { catalog = true }
+                        .accessibilityIdentifier("browseSourceCatalog")
+                    #else
                     Button("从规则仓库添加", systemImage: "shippingbox") { catalog = true }
                         .accessibilityIdentifier("browseSourceCatalog")
+                    #endif
                     NavigationLink {
                         RuleManager()
                     } label: {
@@ -190,6 +204,10 @@ struct SourcePicker: View {
             }
             if !available.isEmpty {
                 Section("已启用的视频源") {
+                    #if os(macOS)
+                    Button("逐条安装规则", systemImage: "checklist") { catalog = true }
+                        .accessibilityIdentifier("browseSourceCatalog")
+                    #endif
                     ForEach(available) { rule in
                         NavigationLink {
                             RuleSearchPage(rules: [rule], keyword: keyword, request: request, choose: choose)
@@ -216,10 +234,14 @@ struct SourcePicker: View {
                 initialized = true
             }
         }
+        #if os(macOS)
+        .navigationDestination(isPresented: $catalog) { MacRuleBrowser(returnToSource: true) }
+        #else
         .navigationDestination(isPresented: $catalog) { RuleCatalogPage(returnToSource: true) }
+        #endif
         .toolbar {
             if !available.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .appAction) {
                     NavigationLink {
                         RuleManager()
                     } label: {
@@ -229,7 +251,7 @@ struct SourcePicker: View {
             }
         }
         .navigationTitle(request.download ? "选择下载来源" : "选择视频源")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
     }
 }
 
@@ -299,7 +321,7 @@ struct RuleSearchPage: View {
             }
         }
         .navigationTitle(request == nil ? "测试规则" : "匹配作品")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .scrollDismissesKeyboard(.interactively)
         .onAppear { search.open(input, providers: rules, transport: app.ruleTransport) }
         .onDisappear { search.cancel() }
@@ -386,7 +408,8 @@ private struct RoadPicker: View {
                             if let index = suggested {
                                 Button(
                                     request.action == .chooseDownloads
-                                        ? "选择下载集数" : (request.download ? "下载" : "播放") + "第 \(request.number) 集",
+                                        ? "选择下载集数"
+                                        : (request.download ? "下载" : "播放") + request.episodeLabel(request.number),
                                     systemImage: request.download ? "arrow.down.circle" : "play.fill"
                                 ) { play(index, request) }
                                 .accessibilityIdentifier("playMatchedEpisode")
@@ -405,13 +428,16 @@ private struct RoadPicker: View {
                                     .accessibilityIdentifier("downloadFromSource")
                                 }
                             } else {
-                                Label("没有找到唯一的第 \(request.number) 集，请在下面手动选择。", systemImage: "info.circle")
-                                    .font(.subheadline)
+                                Label(
+                                    "没有找到唯一的\(request.episodeLabel(request.number))，请在下面手动选择。",
+                                    systemImage: "info.circle"
+                                )
+                                .font(.subheadline)
                             }
                             Text(
                                 request.download
                                     ? "请核对分集。仅下载你有权保存的视频，下载进度在媒体库中查看。"
-                                    : "选择的条目会关联到《\(request.show.title)》第 \(request.number) 集。可辨认的后续集数自动对应，重复集号和特别篇需单独确认。"
+                                    : "选择的条目会关联到《\(request.show.title)》\(request.episodeLabel(request.number))。可辨认的后续集数自动对应，重复集号和特别篇需单独确认。"
                             )
                             .font(.footnote).foregroundStyle(.secondary)
                         }
@@ -443,7 +469,7 @@ private struct RoadPicker: View {
             }
         }
         .navigationTitle(hit.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .task(id: revision) {
             if !roads.isEmpty { return }
             loading = true; failure = nil

@@ -30,7 +30,10 @@ struct ShelfControls: View {
             }
         }
         if entry?.shelf != nil {
-            Button("取消追番", systemImage: "minus.circle", role: .destructive) { app.setShelf(show, nil) }
+            Button(
+                app.tracking.enabled && show.id > 0 ? "仅在本机取消追番" : "取消追番",
+                systemImage: "minus.circle", role: .destructive
+            ) { app.setShelf(show, nil) }
         }
     }
 }
@@ -99,7 +102,8 @@ struct FollowButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(overArt ? .white : Color.primary)
         .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel(status == nil ? "加入想看" : "取消追番")
+        .help(status == nil ? "加入想看" : (app.tracking.enabled && show.id > 0 ? "仅在本机取消追番" : "取消追番"))
+        .accessibilityLabel(status == nil ? "加入想看" : (app.tracking.enabled && show.id > 0 ? "仅在本机取消追番" : "取消追番"))
         .accessibilityIdentifier("follow-\(show.id)")
         .contextMenu { ShelfControls(show: show) }
     }
@@ -109,6 +113,29 @@ struct SectionHeading: View {
     let title: String
     var destination: Destination?
     var body: some View {
+        #if os(macOS)
+        Group {
+            if let destination {
+                NavigationLink(value: destination) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                        Spacer()
+                        Text("查看全部").font(.body.weight(.medium)).foregroundStyle(.tint)
+                        Image(systemName: "chevron.right").font(.subheadline.bold()).foregroundStyle(.tint)
+                    }
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("查看全部" + title)
+                .accessibilityLabel(title + "，查看全部")
+            } else {
+                Text(title).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            }
+        }
+        .font(.system(size: 19, weight: .bold))
+        .accessibilityAddTraits(.isHeader)
+        #else
         HStack {
             if let destination {
                 NavigationLink(value: destination) {
@@ -126,17 +153,18 @@ struct SectionHeading: View {
         }
         .font(.title3.bold())
         .accessibilityAddTraits(.isHeader)
+        #endif
     }
 }
 
 struct AppToolbar: ToolbarContent {
     @Environment(AppModel.self) private var app
     var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .appAction) {
             Button("打开视频", systemImage: "plus") { app.sheet = .open }
                 .accessibilityIdentifier("openMedia")
         }
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .appAction) {
             Button("设置", systemImage: "gearshape") { app.sheet = .settings }
                 .accessibilityIdentifier("settings")
         }
@@ -145,9 +173,20 @@ struct AppToolbar: ToolbarContent {
 
 struct CloseButton: ToolbarContent {
     @Environment(\.dismiss) private var dismiss
+    #if os(macOS)
+    var close: (() -> Void)?
+    #endif
     var body: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
+            #if os(macOS)
+            Button("关闭", systemImage: "xmark", role: .cancel) {
+                if let close { close() } else { dismiss() }
+            }
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("closeSheet")
+            #else
             Button("关闭", systemImage: "xmark") { dismiss() }.accessibilityIdentifier("closeSheet")
+            #endif
         }
     }
 }

@@ -34,9 +34,9 @@ struct WebDAVSettings: View {
             } else {
                 Section {
                     TextField("https://服务器/已有文件夹/", text: $directory)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .inputKeyboard(.url).preserveCase().autocorrectionDisabled()
                         .accessibilityIdentifier("davDirectory")
-                    TextField("用户名", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("用户名", text: $username).preserveCase().autocorrectionDisabled()
                     SecureField("应用专用密码", text: $password)
                     Button("连接并预览", action: compare)
                         .disabled(directory.trimmed.isEmpty || username.trimmed.isEmpty || password.isEmpty)
@@ -142,7 +142,7 @@ struct LibraryReview: View {
             .overlay {
                 if saving { ProgressView("正在合并").padding(26).glassEffect(.regular, in: .rect(cornerRadius: 24)) }
             }
-            .navigationTitle("对照媒体库").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("对照媒体库").inlineTitle()
             .toolbar { if !saving { CloseButton() } }
             .interactiveDismissDisabled(saving)
             .confirmationDialog(

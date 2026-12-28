@@ -8,7 +8,7 @@ final class CommentTests: XCTestCase {
     func testCommentCredentialsAreIsolatedAndCanBeRemoved() async throws {
         let name = "app.kazuminative.tests." + UUID().uuidString
         let vault = CredentialVault(service: name)
-        let access = try DanmakuAccess(appID: "test-device", secret: "simulator-only")
+        let access = try DanmakuAccess(appID: "fixture", secret: UUID().uuidString)
         try await vault.save(access, for: .dandanPlay)
         let services = Integrations(vault: vault, mappingKey: name)
         await services.restore()
@@ -26,7 +26,7 @@ final class CommentTests: XCTestCase {
         XCTAssertNil(restored.comments)
     }
 
-    #if DEBUG && targetEnvironment(simulator)
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
     func testEmptyResponseKeepsOldTrackAndDoesNotCarryToAnotherEpisode() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(
             path: UUID().uuidString, directoryHint: .isDirectory)

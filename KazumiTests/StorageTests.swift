@@ -23,7 +23,7 @@ import XCTest
         XCTAssertFalse(defaults.playbackEnabled(key))
     }
 
-    #if DEBUG && targetEnvironment(simulator)
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
     func testPlaybackPreferencesUseAnIsolatedSuite() {
         let key = UUID().uuidString
         let settings = UserDefaults.kazumi

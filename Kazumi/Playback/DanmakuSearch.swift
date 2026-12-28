@@ -28,7 +28,7 @@ struct DanmakuSearch: View {
                     TextField("输入作品名", text: $text)
                         .focused($focused).submitLabel(.search)
                         .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
+                        .preserveCase()
                         .onSubmit(search)
                         .accessibilityIdentifier("commentQuery")
                     if !text.isEmpty {
@@ -92,7 +92,7 @@ struct DanmakuSearch: View {
             }
         }
         .navigationTitle("搜索弹幕")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .onDisappear { searching?.cancel() }
     }
 
@@ -138,7 +138,7 @@ private struct DanmakuEpisodes: View {
                 } else if entries.count > 8 {
                     list(entries)
                         .searchable(
-                            text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "筛选集数或标题")
+                            text: $query, placement: .appSearch, prompt: "筛选集数或标题")
                 } else {
                     list(entries)
                 }
@@ -149,7 +149,7 @@ private struct DanmakuEpisodes: View {
             }
         }
         .navigationTitle(series.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .task(id: revision) {
             guard entries == nil else { return }
             failure = nil

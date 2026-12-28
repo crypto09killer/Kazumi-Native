@@ -15,7 +15,7 @@ struct ReminderList: View {
             } else if store.items.isEmpty {
                 ContentUnavailableView(
                     "还没有放送提醒", systemImage: "bell",
-                    description: Text("在时间表中长按海报，或在详情页轻点右上角的“更多”，选择“放送提醒”。")
+                    description: Text("打开时间表中海报的快捷菜单，或在详情页点按“更多”，选择“放送提醒”。")
                 )
                 .listRowBackground(Color.clear)
             } else {
@@ -36,12 +36,12 @@ struct ReminderList: View {
                                 Image(systemName: "bell.fill").foregroundStyle(.tint).accessibilityHidden(true)
                             }
                         }.buttonStyle(.plain)
-                            .swipeActions {
+                            .rowActions {
                                 Button("移除", systemImage: "trash", role: .destructive) { removing = item }
                             }
                     }
                 } footer: {
-                    Text("提醒只在这台设备上生效。轻点作品调整时间。")
+                    Text("提醒只在这台设备上生效。点按作品调整时间。")
                 }
             }
         }
@@ -64,9 +64,13 @@ struct ReminderList: View {
 private struct NotificationHelp: View {
     var body: some View {
         Section {
+            #if os(iOS)
             if let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
                 Link("打开系统通知设置", destination: settings)
             }
+            #else
+            Text("请在“系统设置 → 通知 → Kazumi”中允许通知。")
+            #endif
         } footer: {
             Text("当前设备未允许 Kazumi 发送通知。请在通知设置中启用。")
         }
@@ -103,7 +107,7 @@ struct ReminderEditor: View {
                 Button("移除提醒", role: .destructive) { remove = true }
             }
         }
-        .navigationTitle("放送提醒").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("放送提醒").inlineTitle()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存", systemImage: "checkmark") { Task { await save() } }

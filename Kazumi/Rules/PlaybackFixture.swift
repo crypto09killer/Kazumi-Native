@@ -1,8 +1,8 @@
-#if DEBUG && targetEnvironment(simulator)
+#if DEBUG && (targetEnvironment(simulator) || os(macOS))
 import Foundation
 import KazumiCore
 
-/// Simulator-only request adapter. Never installs into a normal library and never contacts a
+/// Test-only request adapter. Never installs into a normal library and never contacts a
 /// provider. Only the owned clip and the controlled HLS test host can be selected by this driver.
 struct PlaybackFixture: RuleTransport {
     static let host = "player.example.org"

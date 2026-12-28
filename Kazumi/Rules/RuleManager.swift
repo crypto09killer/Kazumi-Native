@@ -12,9 +12,29 @@ struct RuleManager: View {
     var body: some View {
         @Bindable var store = app.ruleStore
         List {
+            #if os(macOS)
+            Section {
+                MacInstallRulesButton()
+                NavigationLink {
+                    MacRuleBrowser()
+                } label: {
+                    Label("逐条安装规则", systemImage: "checklist")
+                }.accessibilityIdentifier("macChooseRules")
+            } footer: {
+                Text("一键安装只补齐当前仓库中的规则。逐条安装可从离线直连备选或当前仓库选择。新规则可用时会启用，已有规则和开关保持不变。")
+            }
+            #endif
             Section {
                 Toggle("播放时自动匹配视频源", isOn: $store.automaticMatching)
                     .accessibilityIdentifier("automaticSourceMatching")
+                #if os(macOS)
+                if store.automaticMatching {
+                    Toggle("卡顿时自动换线或换源", isOn: $store.macAutoRecovery)
+                        .accessibilityIdentifier("macAutoRecovery")
+                    Toggle("开播前试播比较线路", isOn: $store.macCompareSources)
+                        .accessibilityIdentifier("macCompareSources")
+                }
+                #else
                 if store.automaticMatching {
                     Picker("提前准备备用源", selection: $store.standbyPolicy) {
                         Text("仅非计费网络").tag(StandbyPolicy.unmetered)
@@ -23,12 +43,18 @@ struct RuleManager: View {
                     }
                     .accessibilityIdentifier("sourceStandbyPolicy")
                 }
+                #endif
                 if store.automaticMatching,
                     let last = store.enabled.first(where: { $0.id == store.lastSuccessfulID })
                 {
                     LabeledContent("上次播放成功", value: last.name)
                 }
             } footer: {
+                #if os(macOS)
+                Text(
+                    "持续卡顿 4 秒或短时间内多次卡顿时，会从当前位置试播同一集的备用线路和已启用来源。原线路恢复后会停止查找。自动匹配最多同时向三个来源发送番名，试播会额外消耗流量。手动选源、本地文件和已存网址不参与。"
+                )
+                #else
                 VStack(alignment: .leading, spacing: 6) {
                     Text("自动匹配会向已启用的来源发送公开番名，按出画速度和下载带宽选源。手动选源、本地文件和已存网址不参与。")
                     if store.automaticMatching {
@@ -36,6 +62,7 @@ struct RuleManager: View {
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                #endif
             }
             Section {
                 NavigationLink {
@@ -78,7 +105,7 @@ struct RuleManager: View {
                             RuleLabel(rule: item.rule)
                         }.accessibilityIdentifier("rule-\(item.id)")
                     }
-                    .swipeActions {
+                    .rowActions {
                         Button("删除", systemImage: "trash", role: .destructive) { removal = item }
                         Button("编辑", systemImage: "pencil") {
                             draft = DraftRule(text: item.rule.json, original: item.id)
@@ -92,12 +119,16 @@ struct RuleManager: View {
                 HStack {
                     Text("已启用 \(store.enabled.count) / \(store.rules.count)")
                     Spacer()
+                    #if os(iOS)
                     if store.rules.count > 1 { EditButton() }
+                    #else
+                    if store.rules.count > 1 { Text("拖动排序").foregroundStyle(.secondary) }
+                    #endif
                 }
             }
         }
         .navigationTitle("视频源规则")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .text]) { result in
             do {
                 let data = try LocalFiles.read(result.get())
@@ -276,7 +307,7 @@ private struct RuleEditor: View {
                 }
             }
             .navigationTitle(draft.original != nil ? "编辑规则" : draft.text == DraftRule.template ? "新建规则" : "导入规则")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar {
                 CloseButton()
                 ToolbarItem(placement: .confirmationAction) {
@@ -299,8 +330,8 @@ private struct RuleEditor: View {
             }
             TextEditor(text: $text).font(.system(.footnote, design: .monospaced))
                 .scrollContentBackground(.hidden)
-                .autocorrectionDisabled().textInputAutocapitalization(.never)
-                .padding(10).background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 18))
+                .autocorrectionDisabled().preserveCase()
+                .padding(10).background(Color.tileBackground, in: .rect(cornerRadius: 18))
                 .accessibilityIdentifier("ruleJSON")
         }.padding(.horizontal).padding(.bottom)
     }
@@ -414,7 +445,7 @@ struct CatalogInstall: View {
                 ProgressView("正在核对规则")
             }
         }
-        .navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(item.name).inlineTitle()
         .task(id: revision) {
             failure = nil
             do { rule = try await repository.download(item) } catch {

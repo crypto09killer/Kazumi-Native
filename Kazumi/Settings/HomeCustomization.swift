@@ -2,6 +2,9 @@ import SwiftUI
 
 enum HomeShelf: String, CaseIterable, Identifiable, Sendable {
     case resume, showcase, recent, today, following, season, suggestions, local, popular, favorites, ranking
+    #if os(macOS)
+    case latest
+    #endif
 
     var id: String { rawValue }
     var title: String {
@@ -17,6 +20,9 @@ enum HomeShelf: String, CaseIterable, Identifiable, Sendable {
         case .popular: "热门动画"
         case .favorites: "我的喜爱"
         case .ranking: "高分佳作"
+        #if os(macOS)
+        case .latest: "最新动画"
+        #endif
         }
     }
     var usesCatalog: Bool { !catalogParts.isEmpty }
@@ -27,6 +33,9 @@ enum HomeShelf: String, CaseIterable, Identifiable, Sendable {
         case .season: [.season]
         case .popular: [.trends]
         case .ranking: [.ranking]
+        #if os(macOS)
+        case .latest: [.latest]
+        #endif
         default: []
         }
     }
@@ -66,7 +75,16 @@ final class HomePreferences {
         order = (saved.order.compactMap(HomeShelf.init(rawValue:)) + HomeShelf.allCases)
             .filter { inserted.insert($0).inserted }
         hidden = Set(saved.hidden.compactMap(HomeShelf.init(rawValue:)))
+        #if os(macOS)
+        // Preserve a local-only home when upgrading a layout saved before the feed existed.
+        if !saved.order.contains(HomeShelf.latest.rawValue),
+            !visible.contains(where: { $0 != .latest && $0.usesCatalog && $0 != .suggestions })
+        {
+            hidden.insert(.latest)
+        }
+        #else
         latest = saved.latest ?? visible.contains(where: \.usesCatalog)
+        #endif
     }
 
     /// A new process starts with the next batch. Short trips into a detail
@@ -97,6 +115,16 @@ final class HomePreferences {
         order.move(fromOffsets: indices, toOffset: target)
         save()
     }
+
+    /// AppKit reports an insertion gap in the original table, including the gap after its final row.
+    @discardableResult
+    func move(_ item: HomeShelf, toGap gap: Int) -> Bool {
+        guard let index = order.firstIndex(of: item), (0...order.count).contains(gap),
+            gap != index, gap != index + 1
+        else { return false }
+        move(from: IndexSet(integer: index), to: gap)
+        return true
+    }
     func reset() {
         latest = true
         hidden.removeAll()
@@ -115,6 +143,30 @@ struct HomeCustomization: View {
 
     var body: some View {
         let preferences = app.home
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 12) {
+            Label("拖动左侧手柄或栏目名称排序，勾选要显示的栏目。", systemImage: "arrow.up.arrow.down")
+                .foregroundStyle(.secondary)
+            MacHomeOrderTable(preferences: preferences, rows: preferences.order, hidden: preferences.hidden)
+                .frame(maxWidth: .infinity, minHeight: 180, maxHeight: .infinity)
+                .clipShape(.rect(cornerRadius: 10))
+            Text("空栏目会自动隐藏。“最新动画”放在最后时会自动向下加载，移到前面时可点标题继续浏览。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("显示 \(preferences.visible.count) 个栏目").foregroundStyle(.secondary)
+                Spacer()
+                Button("恢复默认布局") { confirm = true }
+                    .disabled(!preferences.customized)
+                    .accessibilityIdentifier("resetHome")
+                    .confirmationDialog("恢复全部栏目和默认顺序？", isPresented: $confirm, titleVisibility: .visible) {
+                        Button("恢复全部栏目") { preferences.reset() }
+                        Button("取消", role: .cancel) {}
+                    }
+            }
+        }
+        .padding(20)
+        .navigationTitle("自定义首页")
+        #else
         List {
             Section {
                 ForEach(preferences.order) { item in
@@ -163,8 +215,11 @@ struct HomeCustomization: View {
                     }
             }
         }
+        #if os(iOS)
         .environment(\.editMode, .constant(.active))
+        #endif
         .navigationTitle("自定义首页")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
+        #endif
     }
 }

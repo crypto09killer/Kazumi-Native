@@ -2,12 +2,16 @@
 
 欢迎从一个可以复现的问题开始。运行应用、提供复现步骤或补充测试都能帮助维护者定位问题。
 
-## 选择目标分支
+## 选择开发入口
 
-| 平台 | PR 目标 | 开发资料 |
+iPhone、iPad 和 Mac 在同一个 [Xcode 工程](Kazumi.xcodeproj)中开发，共用 [Core](Core/Package.swift)。日常从最新的 `main` 检出。旧 macos 分支和平台标签用于复现历史版本。
+
+| 设备 | Xcode 方案 | 本地验收 |
 | --- | --- | --- |
-| iOS / iPadOS | `main` | [构建与测试](DEVELOPMENT.md) · [架构](ARCHITECTURE.md) · [设计](DESIGN_SYSTEM.md) |
-| macOS | [macos](https://github.com/styxyyc/Kazumi-Native/tree/macos) | [构建与测试](https://github.com/styxyyc/Kazumi-Native/blob/macos/DEVELOPMENT.md) · [验证记录](https://github.com/styxyyc/Kazumi-Native/blob/macos/TEST_REPORT.md) |
+| iPhone / iPad | Kazumi | 分别运行 bash Scripts/CI/check.sh phone 和 bash Scripts/CI/check.sh pad |
+| Mac（Apple 芯片） | KazumiMac | bash Scripts/CI/check.sh mac |
+
+详见[构建与测试](DEVELOPMENT.md)、[共享核心决策](Documentation/AppleIntegration.md)、[必需检查](Documentation/CI.md)和[设计约定](DESIGN_SYSTEM.md)。
 
 ## 报告问题
 
@@ -15,7 +19,7 @@
 
 ## 提交修改
 
-1. 每个 PR 聚焦一个问题。涉及数据格式或跨平台行为时，建议先开 Issue 讨论兼容性。
-2. 移动端在 Mac 上可先运行 `xcrun swift test --package-path Core --scratch-path .builds/core --jobs 2`。首次构建应用前执行 `python3 Scripts/PrepareAssets.py`。Mac 端请按对应分支的指南验证。
+1. 一个完整小目标使用一个独立分支，向 `main` 开一个 PR。等 `Apple CI Gate` 通过并合入后再从最新的 `main` 开下一个分支，不堆叠相互依赖的 PR。涉及数据格式或跨平台行为时，建议先开 Issue 讨论兼容性。
+2. 所有平台在 Mac 上先运行 `xcrun swift test --package-path Core --scratch-path .builds/core --jobs 2`。首次构建应用前执行 `python3 Scripts/PrepareAssets.py`。修改共享代码时请同时验证移动端与 Mac。
 3. 说明改动原因、测试环境和未验证的场景。布局改动请附脱敏截图。文档修改可运行 `python3 Scripts/CheckDocumentation.py`。
 4. 提交前核对差异、[许可与归属](NOTICE.md)和[隐私说明](Documentation/Privacy.md)。使用 AI 辅助时请自行审阅并验证提交内容。

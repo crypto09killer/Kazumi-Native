@@ -117,7 +117,12 @@ final class AppleEngine: VideoEngine {
         // Apple's supported AVURLAsset options do not include arbitrary per-segment request headers.
         requiresReferrer = referer?.nonEmpty != nil
         hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
+        #if DEBUG && os(macOS)
+        player.allowsExternalPlayback = !LocalFiles.verifyingPlayback
+        if LocalFiles.verifyingPlayback { player.isMuted = true }
+        #else
         player.allowsExternalPlayback = true
+        #endif
         player.actionAtItemEnd = .pause
         buffering = true
         wasPlaying = true

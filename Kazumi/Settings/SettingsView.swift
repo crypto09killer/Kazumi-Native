@@ -56,7 +56,9 @@ struct SettingsView: View {
                     row("强调色", "paintpalette.fill", accent.color)
                 }
                 .accessibilityIdentifier("settingsAccent")
+                #if os(iOS)
                 HomeIconLink()
+                #endif
                 NavigationLink {
                     HomeCustomization()
                 } label: {
@@ -150,7 +152,7 @@ struct SettingsView: View {
     }
 }
 
-private struct PlayerPreferences: View {
+struct PlayerPreferences: View {
     @AppStorage("defaultSpeed") private var speed = 1.0
     @AppStorage("skipSeconds") private var step = 10
     @AppStorage("videoHeight") private var height = 0
@@ -181,6 +183,7 @@ private struct PlayerPreferences: View {
                 Picker("HLS 清晰度上限", selection: $height) { QualityOptions() }
             }
             TrackPreferenceSection()
+            #if os(iOS)
             Section {
                 Toggle("横滑调整播放位置", isOn: $swipe)
                 Toggle("长按临时加速", isOn: $hold)
@@ -189,11 +192,23 @@ private struct PlayerPreferences: View {
             } footer: {
                 Text("轻点显隐控制，双击两侧前进或后退，双击中央播放或暂停。双指缩放切换画幅，向下滑动退出。键盘支持空格、左右方向键和 Esc。")
             }
+            #else
             Section {
+                Text("空格播放或暂停，← 和 → 快退或快进，↑ 和 ↓ 调节音量，M 静音。按 F 或双击画面切换全屏，Esc 退出全屏或关闭播放器。")
+            } header: {
+                Text("键盘与鼠标")
+            }
+            #endif
+            Section {
+                #if os(iOS)
                 Toggle("后台音频", isOn: $background)
                 Toggle("自动进入画中画", isOn: $pip)
                 Toggle("锁屏显示片名和封面", isOn: $playbackInfo)
                     .accessibilityIdentifier("showPlaybackInfo")
+                #else
+                Toggle("在“播放中”显示片名和封面", isOn: $playbackInfo)
+                    .accessibilityIdentifier("showPlaybackInfo")
+                #endif
             } header: {
                 Text("系统播放")
             } footer: {
@@ -215,6 +230,7 @@ private struct PlayerPreferences: View {
             } footer: {
                 Text("仅在这台设备上保存，不参与同步和导出。关闭后将停止保存和加载，已有副本会保留。画中画和外接播放可能不显示画面叠加内容。")
             }
+            #if os(iOS)
             Section {
                 ShortcutsLink().shortcutsLinkStyle(.automaticOutline)
                     .frame(maxWidth: .infinity).listRowBackground(Color.clear)
@@ -223,8 +239,9 @@ private struct PlayerPreferences: View {
             } footer: {
                 Text("可用快捷指令继续观看、查看本地媒体或今日放送。")
             }
+            #endif
         }
-        .navigationTitle("播放").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("播放").inlineTitle()
         .task {
             do { textBytes = try await OverlayFiles.shared.usage() } catch { message = readableError(error) }
         }
@@ -243,7 +260,7 @@ private struct PlayerPreferences: View {
     }
 }
 
-private struct NetworkSettings: View {
+struct NetworkSettings: View {
     @Environment(AppModel.self) private var app
     @AppStorage("imageMode") private var mode = "automatic"
 
@@ -403,7 +420,7 @@ struct BackupView: View {
                 }
                 Button("导入并合并", systemImage: "square.and.arrow.down") { importing = true }
             } footer: {
-                Text("JSON 备份含追番、喜爱、片单、剧集进度和片头片尾设置。不包含账号、搜索记录、视频、播放网址和来源绑定。可通过“文件”在设备间传递。")
+                Text("JSON 备份含追番、喜爱、片单、剧集进度和片头片尾设置。不包含账号、搜索记录、视频、播放网址和来源绑定。可将备份文件传到另一台设备。")
             }
         }
         .navigationTitle("导入与导出")
@@ -439,7 +456,7 @@ struct BackupDocument: FileDocument {
     }
 }
 
-private struct AboutView: View {
+struct AboutView: View {
     var body: some View {
         List {
             Section {

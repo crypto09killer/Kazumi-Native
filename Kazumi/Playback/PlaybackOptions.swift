@@ -2,6 +2,11 @@ import KazumiCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum PlayerSheet: String, Identifiable {
+    case settings, episodes, sources, comments, together
+    var id: String { rawValue }
+}
+
 struct PlaybackOptions: View {
     @Bindable var session: PlaybackSession
     let expand: () -> Void
@@ -15,6 +20,13 @@ struct PlaybackOptions: View {
         Form {
             Section {
                 LabeledContent("当前来源", value: session.track.provider).accessibilityIdentifier("currentSource")
+                #if os(macOS)
+                if app.ruleStore.automaticMatching && session.canAutoSelect {
+                    @Bindable var rules = app.ruleStore
+                    Toggle("卡顿时自动换线或换源", isOn: $rules.macAutoRecovery)
+                        .accessibilityIdentifier("playerAutoRecovery")
+                }
+                #endif
                 if let sample = session.sourcePerformance {
                     let seconds = sample.startup.formatted(.number.precision(.fractionLength(2)))
                     let rate = sample.throughput.map {
@@ -24,10 +36,12 @@ struct PlaybackOptions: View {
                         .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         .accessibilityIdentifier("sourcePerformance")
                 }
+                #if os(iOS)
                 if let name = session.standby.provider {
                     LabeledContent("备用源已就绪", value: name)
                         .accessibilityIdentifier("standbySource")
                 }
+                #endif
                 if session.castURL != nil {
                     NavigationLink {
                         RendererSetup(session: session).onAppear { expand() }
@@ -201,7 +215,7 @@ struct PlaybackOptions: View {
                 }
             }
         }
-        .navigationTitle("播放选项").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("播放选项").inlineTitle()
     }
 
     private func external(withSubtitle: Bool) {
@@ -306,10 +320,10 @@ struct OverlayOptions: View {
             }
             BulletPreferences()
         }
-        .navigationTitle(Self.title(engine)).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(Self.title(engine)).inlineTitle()
         .toolbar {
             if app.services.comments != nil {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .appAction) {
                     Button("搜索弹幕") { searchComments = true }
                         .disabled(tracks.loading)
                         .accessibilityLabel("搜索弹弹play 弹幕")
@@ -379,14 +393,20 @@ struct OverlayOptions: View {
             Picker("选择语言", selection: choice) {
                 if allowsOff { Text("关闭").tag(-1) }
                 ForEach(names.indices, id: \.self) { i in Text(names[i]).tag(i) }
-            }.pickerStyle(.navigationLink).accessibilityIdentifier(identifier)
+            }
+            #if os(iOS)
+            .pickerStyle(.navigationLink)
+            #else
+            .pickerStyle(.menu)
+            #endif
+            .accessibilityIdentifier(identifier)
         }
     }
 
     private func actions(_ value: OverlayKind, exists: Bool) -> some View {
         HStack(spacing: 12) {
             Menu {
-                Button("从“文件”选取", systemImage: "folder") {
+                Button(PlatformText.chooseFile, systemImage: "folder") {
                     kind = value; importing = true
                 }
                 Button("从网址读取", systemImage: "link") { online = value }
@@ -452,7 +472,7 @@ private struct TrackLink: View {
                 Section {
                     HStack {
                         TextField("https://…", text: $value, axis: .vertical)
-                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .inputKeyboard(.url).preserveCase().autocorrectionDisabled()
                             .focused($editing)
                             .onChange(of: value) { error = nil }
                             .lineLimit(1...4).accessibilityIdentifier("trackURL")
@@ -476,7 +496,7 @@ private struct TrackLink: View {
                     Text(remember ? "读取成功后只保留本机副本，替换本集已导入的同类文件。" : "本次读取仅在当前播放时生效。")
                 }
             }
-            .navigationTitle("\(kind.label)网址").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("\(kind.label)网址").inlineTitle()
             .toolbar { CloseButton() }
         }.presentationDetents([.medium, .large])
     }

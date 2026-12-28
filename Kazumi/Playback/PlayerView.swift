@@ -3,11 +3,6 @@ import KazumiCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum PlayerSheet: String, Identifiable {
-    case settings, episodes, sources, comments, together
-    var id: String { rawValue }
-}
-
 struct PlayerView: View {
     @Environment(\.kazumiTint) private var theme
     @State private var session: PlaybackSession
