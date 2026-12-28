@@ -1,5 +1,15 @@
 # 开发变更
 
+## 0.2.3 · 连续浏览、排行榜与卡顿续播
+
+2026-12-28 · 构建号 5 · iOS / iPadOS 27+ · [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa.sha256)
+
+- 首页新增日榜、周榜、月榜、年榜和总榜。最新动画按首播日期向前翻月，热门和高分列表可持续下滑。
+- 提前加载下一屏封面，首页片架和完整列表复用第一页。下拉刷新失败时保留原内容。
+- 修复搜索第二页从详情返回时回到顶部的问题。返回首页时保留当前精选卡片。时间表只移动日期下方的指示线。
+- iPhone 和 iPad 使用 Kazumi 图标衔接系统启动页与首页，适配深浅外观和减弱动态效果。
+- 多路比较时保留已经开始加载的候选。卡顿换源给备用视频更多时间定位到原进度，接手前核对分集、时长、画面与缓冲。
+
 ## 0.2.2 · 实测选源与卡顿续播
 
 2026-12-27 · 构建号 4 · iOS / iPadOS 27+ · [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa.sha256)

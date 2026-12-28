@@ -390,6 +390,12 @@ struct DetailView: View {
     private func load() async {
         loading = true; trouble = nil
         let id = show.id
+        #if DEBUG && targetEnvironment(simulator)
+        if PlaybackFixture.usesCatalogPages && show.title.hasPrefix(PlaybackFixture.title + " ") {
+            loading = false
+            return
+        }
+        #endif
         if show.isPersonal {
             loading = false
             guard let entry else { episodes = []; return }

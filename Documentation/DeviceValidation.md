@@ -4,7 +4,7 @@
 
 ## 安装
 
-可从 [0.2.2 版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)下载 IPA，按[设备安装说明](../使用说明.md#安装到设备)重签并侧载。若从源码安装，先运行 `python3 Scripts/PrepareAssets.py`，然后按下列步骤操作。
+可从 [0.2.3 版本页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)下载 IPA，按[设备安装说明](../使用说明.md#安装到设备)重签并侧载。若从源码安装，先运行 `python3 Scripts/PrepareAssets.py`，然后按下列步骤操作。
 
 1. 在装有对应 iOS SDK 的 Mac 上打开 [Kazumi.xcodeproj](../Kazumi.xcodeproj)。选择 Kazumi scheme 和应用目标，确认本地包 Core 已加载。仓库开发环境使用 Xcode 27.3。
 2. 按 [Apple 真机运行流程](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)连接并配对自己的设备。依系统提示在“设置 → 隐私与安全性”启用[开发者模式](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)，重启后确认。如果暂时只想预览，选模拟器即可。
@@ -14,6 +14,9 @@
 ## 首页轮换与自动选源
 
 - [ ] 升级时沿用原签名团队与重签后的应用标识。核对媒体库、已启用规则、绑定和上次进度。
+- [ ] 在深浅外观下冷启动，确认 Kazumi 图标自然过渡到首页，回到前台不重播。打开减弱动态效果后再检查一次。
+- [ ] 向下滑过两个月的最新动画，打开热门和高分完整列表，确认接近页尾能自动续页。弱网下刷新失败时旧内容仍可浏览。开启低数据或低电量模式后检查封面预取是否暂停。
+- [ ] 依次打开五个榜单。分别在榜单、完整列表和搜索第二页进入详情，滚动详情或停留后返回，检查原作品位置。切换时间表日期时检查指示线和日期的位置。
 - [ ] 多张精选卡片保持可见 8 秒，确认自动翻页，下方列表保持不动。暂停后再次启动检查偏好。旁白或减弱动态效果开启时用手动翻页。
 - [ ] 点“换一批”观察公开栏目，点标题确认完整列表的顺序。下拉刷新后检查“继续观看”与收藏顺序。
 - [ ] 使用有权访问的来源，先播已有自动绑定，再播无绑定条目。让先返回分集的站点限速，核对“当前来源”下的试播首帧和下载带宽。更换 Wi-Fi 和蜂窝网络复测。

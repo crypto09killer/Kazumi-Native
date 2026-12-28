@@ -19,6 +19,8 @@ struct SearchView: View {
     @State private var scope: Scope = .catalog
     @State private var libraryHits: [LibraryEntry] = []
     @State private var waitingForLibrary = false
+    @State private var displayed: SearchKey?
+    @State private var request = UUID()
 
     private enum Scope: Hashable { case catalog, library }
     private var criteria: Binding<SearchOptions> { scope == .catalog ? $catalogOptions : $libraryOptions }
@@ -102,37 +104,49 @@ struct SearchView: View {
             if failure != nil { revision += 1 }
         }
         .scrollDismissesKeyboard(.interactively)
-        .task(
-            id: SearchKey(
-                options: options, revision: revision, scope: scope,
-                libraryRevision: scope == .library ? app.editVersion : 0)
-        ) {
+        .task(id: key) {
+            // A navigation pop starts a new task even when the query has not
+            // changed. Keep every loaded page and its original scroll extent.
+            let current = key
+            guard displayed != current else { return }
+            let token = UUID()
+            request = token
             let query = options
-            next = nil; matches = []; failure = nil
+            if displayed?.options != query || displayed?.scope != scope {
+                next = nil
+                matches = []
+                displayed = nil
+            }
+            failure = nil
             if scope == .library {
                 searching = false
-                waitingForLibrary = true
+                waitingForLibrary = libraryHits.isEmpty
                 let snapshot = app.library
                 let outcome = await Task.detached(priority: .userInitiated) { snapshot.matching(query) }.value
-                guard !Task.isCancelled, query == options, scope == .library else { return }
+                guard !Task.isCancelled, current == key, token == request else { return }
                 libraryHits = outcome
                 waitingForLibrary = false
+                displayed = current
                 return
             }
-            guard active else { searching = false; return }
+            guard active else { searching = false; displayed = current; return }
             searching = true
             if submitted != query.keyword.trimmed {
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             }
-            if let page = await CatalogCache.shared.search(query), !Task.isCancelled, options == query {
+            if matches.isEmpty, let page = await CatalogCache.shared.search(query),
+                !Task.isCancelled, current == key, token == request
+            {
                 matches = page.items
                 next = page.next
+                displayed = current
                 if revision == 0 && Date().timeIntervalSince(page.date) < 180 {
                     searching = false
                     return
                 }
             }
-            await load(query, offset: 0)
+            guard !Task.isCancelled, current == key, token == request else { return }
+            await load(current, offset: 0)
         }
         .task(id: scope == .catalog && !active) {
             if scope == .catalog && !active { await app.discovery.load([.trends]) }
@@ -150,6 +164,11 @@ struct SearchView: View {
         let revision: Int
         let scope: Scope
         let libraryRevision: Int
+    }
+    private var key: SearchKey {
+        SearchKey(
+            options: options, revision: revision, scope: scope,
+            libraryRevision: scope == .library ? app.editVersion : 0)
     }
 
     @ViewBuilder private var localResults: some View {
@@ -235,15 +254,25 @@ struct SearchView: View {
             }
             .simultaneousGesture(TapGesture().onEnded { app.addSearch(options.keyword) })
             if let next, failure == nil, !searching {
-                Button("加载更多") { Task { await load(options, offset: next) } }
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                Button("加载更多") {
+                    let current = key
+                    Task { await load(current, offset: next) }
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
             }
         }
         if !matches.isEmpty, let failure {
             HStack {
-                Text("当前显示上次的结果。" + failure).font(.footnote).foregroundStyle(.secondary)
+                Text((next == nil ? "当前显示上次的结果。" : "下一页未加载。") + failure).font(.footnote).foregroundStyle(.secondary)
                 Spacer()
-                Button("重试") { revision += 1 }
+                Button("重试") {
+                    if let next {
+                        let current = key
+                        Task { await load(current, offset: next) }
+                    } else {
+                        revision += 1
+                    }
+                }
             }.padding(.horizontal, inset)
         } else if searching {
             ProgressView("正在搜索").frame(maxWidth: .infinity).padding(.top, 50)
@@ -316,13 +345,31 @@ struct SearchView: View {
         .frame(minHeight: 44).contentShape(Rectangle())
     }
 
-    private func load(_ query: SearchOptions, offset: Int) async {
-        guard query == options, scope == .catalog else { return }
+    private func results(_ query: SearchOptions, offset: Int) async throws -> (items: [Show], next: Int?) {
+        #if DEBUG && targetEnvironment(simulator)
+        if PlaybackFixture.usesCatalogPages {
+            let items = (1...24).map { Show(id: 700000 + offset + $0, title: "搜索样本 \(offset + $0)") }
+            return (items, offset < 48 ? offset + items.count : nil)
+        }
+        #endif
+        let page = try await Bangumi.shared.search(query, offset: offset)
+        return (page.items, page.next)
+    }
+
+    private func load(_ current: SearchKey, offset: Int) async {
+        guard current == key, scope == .catalog, offset == 0 || (!searching && offset == next) else { return }
+        let token = UUID()
+        request = token
+        let query = current.options
         searching = true
+        failure = nil
+        defer {
+            if current == key, request == token { searching = false }
+        }
         do {
-            let response = try await Bangumi.shared.search(query, offset: offset)
+            let response = try await results(query, offset: offset)
             try Task.checkCancellation()
-            guard query == options, scope == .catalog else { return }
+            guard current == key, request == token else { return }
             matches = (offset == 0 ? response.items : matches + response.items).unique()
             next = response.next
             if offset == 0 {
@@ -330,9 +377,9 @@ struct SearchView: View {
                 Task { await CatalogCache.shared.store(page, for: query) }
             }
         } catch {
-            guard !Task.isCancelled, query == options, scope == .catalog else { return }
+            guard !Task.isCancelled, current == key, request == token else { return }
             failure = readableError(error)
         }
-        searching = false
+        displayed = current
     }
 }

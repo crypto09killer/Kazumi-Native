@@ -94,7 +94,9 @@ struct HomeView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     @State private var highlights = HomeHighlights()
+    @State private var latest = CatalogPager(.latest)
     @State private var day = Calendar.current.startOfDay(for: Date())
+    @State private var loadedParts: Set<DiscoveryPart>?
 
     var body: some View {
         let feed = app.discovery.items
@@ -139,7 +141,8 @@ struct HomeView: View {
                     default:
                         PosterShelf(
                             title: row.title, shows: content.catalog[row] ?? [], width: width, inset: inset,
-                            captions: content.captions[row] ?? [:], preview: content.previews[row]
+                            captions: content.captions[row] ?? [:], preview: content.previews[row],
+                            feed: row == .popular ? .popular : row == .ranking ? .acclaimed : nil
                         )
                         .id(HomeRowID(row: row, batch: content.previews[row] == nil ? 0 : batch))
                     }
@@ -147,7 +150,7 @@ struct HomeView: View {
                 if let issue, !loading, content.rows.isEmpty {
                     LoadProblem(message: issue) { Task { await app.discovery.retry(parts) } }
                         .frame(minHeight: 280)
-                } else if content.rows.isEmpty && !loading {
+                } else if content.rows.isEmpty && !loading && !app.home.latest {
                     ContentUnavailableView {
                         Label(visible.isEmpty ? "首页栏目已隐藏" : "这里还没有内容", systemImage: "rectangle.stack")
                     } description: {
@@ -161,19 +164,37 @@ struct HomeView: View {
                         Task { await app.discovery.retry(parts) }
                     }.font(.subheadline).padding(.horizontal, inset)
                 }
-                NavigationLink(value: Destination.homeLayout) {
-                    Label("自定义首页", systemImage: "slider.horizontal.3")
-                        .font(.subheadline.weight(.medium))
+                HStack {
+                    if app.home.latest {
+                        SectionHeading(title: "最新动画", destination: .gallery(.latest))
+                    }
+                    NavigationLink(value: Destination.homeLayout) {
+                        Label("自定义首页", systemImage: "slider.horizontal.3")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityIdentifier("customizeHome")
                 }
-                .buttonStyle(.glass)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("customizeHome")
+                .padding(.horizontal, inset)
             }
             .padding(.top, 6)
-            .padding(.bottom, 32)
+            .padding(.bottom, app.home.latest ? 14 : 32)
+            if app.home.latest {
+                CatalogGrid(pager: latest)
+            }
         }
         .navigationTitle("Kazumi")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink(value: Destination.charts) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "trophy")
+                        if !typeSize.isAccessibilitySize { Text("排行榜").font(.subheadline.weight(.medium)) }
+                    }
+                }
+                .accessibilityLabel("排行榜")
+                .accessibilityIdentifier("homeCharts")
+            }
             if content.canRotate {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("换一批", systemImage: "shuffle") { app.home.rotateIfNeeded(force: true) }
@@ -185,11 +206,19 @@ struct HomeView: View {
         }
         .refreshable {
             if content.canRotate { app.home.rotateIfNeeded(force: true) }
+            async let updated: Void = app.home.latest ? latest.refresh() : ()
             await app.discovery.load(parts, refresh: true)
             await updateHighlights(refresh)
+            await updated
         }
-        .onAppear { updateDay() }
-        .task(id: parts) { await app.discovery.load(parts) }
+        .task(id: parts) {
+            // Popping a detail must not shuffle the shelves or change the
+            // scroll extent, even if the visit outlasted the network cache.
+            if loadedParts == nil { updateDay() }
+            guard loadedParts != parts || parts.contains(where: { !feed.hasContent($0) }) else { return }
+            await app.discovery.load(parts)
+            if !Task.isCancelled { loadedParts = parts }
+        }
         .task(id: refresh) { await updateHighlights(refresh) }
         .onChange(of: phase) { _, phase in
             if phase == .active {
@@ -228,10 +257,13 @@ struct PosterShelf: View {
     var inset: CGFloat = 20
     var captions: [Int: String] = [:]
     var preview: [Show]?
+    var feed: CatalogFeed?
     var body: some View {
         if !shows.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                SectionHeading(title: title, destination: .collection(title, shows, captions)).padding(
+                SectionHeading(
+                    title: title, destination: feed.map(Destination.gallery) ?? .collection(title, shows, captions)
+                ).padding(
                     .horizontal, inset)
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 13) {
@@ -394,12 +426,13 @@ struct PosterWall: View {
     var subtitle: ((Show) -> String?)?
     @Environment(\.horizontalSizeClass) private var size
     @Environment(\.dynamicTypeSize) private var typeSize
+    static func columns(size: UserInterfaceSizeClass?, typeSize: DynamicTypeSize) -> [GridItem] {
+        let minWidth: CGFloat = typeSize.isAccessibilitySize ? 190 : size == .regular ? 142 : 103
+        return [GridItem(.adaptive(minimum: minWidth), spacing: 13, alignment: .top)]
+    }
+
     var body: some View {
-        let minWidth: CGFloat = typeSize.isAccessibilitySize ? 190 : size == .regular ? 142 : 111
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: minWidth), spacing: 13, alignment: .top)], alignment: .leading,
-            spacing: 20
-        ) {
+        LazyVGrid(columns: Self.columns(size: size, typeSize: typeSize), alignment: .leading, spacing: 20) {
             ForEach(shows) { show in
                 PosterTile(show: show, subtitle: subtitle?(show))
             }

@@ -6,6 +6,8 @@ enum Destination: Hashable {
     case show(Show)
     case artwork(Show, Namespace.ID)
     case collection(String, [Show], [Int: String])
+    case gallery(CatalogFeed)
+    case charts
     case homeLayout
     case history
     case storage
@@ -137,6 +139,14 @@ enum MainTab: String { case home, library, schedule, search }
 @MainActor @Observable
 final class AppModel {
     var tab: MainTab = .home
+    // A zoom transition can keep the home view mounted underneath a detail.
+    // Invalidate a pending slide even if the visit ends before its timer fires.
+    private(set) var homeVisit = 0
+    var homePath: [Destination] = [] {
+        didSet {
+            if homePath.isEmpty && !oldValue.isEmpty { homeVisit &+= 1 }
+        }
+    }
     var schedulePath: [Destination] = []
     var libraryPath: [Destination] = []
     var scheduleGeneration = UUID()

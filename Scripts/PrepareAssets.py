@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-from IconPreviews import icons, catalog, render
+from IconPreviews import icons, catalog, render, render_launch
 
 
 def install_missing(source, destination):
@@ -45,6 +45,7 @@ def prepare(output, include_concepts):
             install_missing(day / name, icon / "Assets" / name)
         install_missing(night / "Light.png", icon / "Assets/Glow.png")
     for color, icon in icons.items():
+        render_launch(color, icon, output, missing_only=True)
         for mode in ("Default", "Dark"):
             key = f"Preview{color}{mode}"
             folder = catalog / (key + ".imageset")

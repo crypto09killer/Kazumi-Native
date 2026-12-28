@@ -43,13 +43,15 @@ final class HomePreferences {
     private struct Saved: Codable {
         let order: [String]
         let hidden: [String]
+        var latest: Bool?
     }
+    private(set) var latest = true
     private(set) var order = HomeShelf.allCases
     private(set) var hidden = Set<HomeShelf>()
     private(set) var batch: Int
     @ObservationIgnored private var lastRotation: Date?
     var visible: [HomeShelf] { order.filter { !hidden.contains($0) } }
-    var customized: Bool { !hidden.isEmpty || order != HomeShelf.allCases }
+    var customized: Bool { !latest || !hidden.isEmpty || order != HomeShelf.allCases }
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let key: String
 
@@ -64,6 +66,7 @@ final class HomePreferences {
         order = (saved.order.compactMap(HomeShelf.init(rawValue:)) + HomeShelf.allCases)
             .filter { inserted.insert($0).inserted }
         hidden = Set(saved.hidden.compactMap(HomeShelf.init(rawValue:)))
+        latest = saved.latest ?? visible.contains(where: \.usesCatalog)
     }
 
     /// A new process starts with the next batch. Short trips into a detail
@@ -83,6 +86,10 @@ final class HomePreferences {
         if visible { hidden.remove(row) } else { hidden.insert(row) }
         save()
     }
+    func setLatest(_ value: Bool) {
+        latest = value
+        save()
+    }
     func move(from indices: IndexSet, to target: Int) {
         guard !indices.isEmpty, indices.allSatisfy(order.indices.contains),
             (0...order.count).contains(target)
@@ -91,12 +98,13 @@ final class HomePreferences {
         save()
     }
     func reset() {
+        latest = true
         hidden.removeAll()
         order = HomeShelf.allCases
         defaults.removeObject(forKey: key)
     }
     private func save() {
-        let settings = Saved(order: order.map(\.rawValue), hidden: hidden.map(\.rawValue).sorted())
+        let settings = Saved(order: order.map(\.rawValue), hidden: hidden.map(\.rawValue).sorted(), latest: latest)
         if let data = try? JSONEncoder().encode(settings) { defaults.set(data, forKey: key) }
     }
 }
@@ -138,6 +146,12 @@ struct HomeCustomization: View {
                 Text("轻点显示或隐藏，拖动右侧调整顺序")
             } footer: {
                 Text("点首页的“换一批”可更换精选和公开片单，点栏目标题可查看完整排序。空栏目会自动隐藏。追番新集只显示已缓存的近 14 天放送信息。喜爱推荐在本机计算。")
+            }
+            Section {
+                Toggle("最新动画", isOn: Binding(get: { preferences.latest }, set: preferences.setLatest))
+                    .accessibilityIdentifier("homeLatest")
+            } footer: {
+                Text("在首页片架下方按首播时间从新到旧排列，下滑时自动加载。")
             }
             Section {
                 Button("恢复默认布局") { confirm = true }

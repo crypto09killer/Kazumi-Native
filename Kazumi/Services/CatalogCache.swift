@@ -8,6 +8,12 @@ struct CachedSearch: Codable, Sendable {
     let date: Date
 }
 
+struct CachedCatalog: Codable, Sendable {
+    let cursor: CatalogCursor
+    let page: CatalogPage
+    let date: Date
+}
+
 struct CachedDetail: Codable, Sendable {
     let show: Show
     let episodes: [Episode]
@@ -49,6 +55,28 @@ actor CatalogCache {
         } catch { return }
     }
     func search(_ options: SearchOptions) -> CachedSearch? { read(searchURL(options)) }
+    private func catalogURL(_ feed: CatalogFeed) -> URL {
+        root.appendingPathComponent("browse-" + feed.rawValue + ".json")
+    }
+
+    func catalog(_ cursor: CatalogCursor) -> (page: CachedCatalog?, generation: Int) {
+        let cached: CachedCatalog? = read(catalogURL(cursor.feed))
+        // An old daily or annual chart must never be labelled as today's.
+        guard let cached, cached.cursor.feed == cursor.feed, !cached.page.entries.isEmpty,
+            cached.page.next == nil || cached.page.next?.feed == cursor.feed,
+            cursor.feed != .daily || cursor.cutoff == cached.cursor.cutoff,
+            cursor.feed != .weekly || cursor.cutoff == cached.cursor.cutoff,
+            cursor.feed != .annual || cursor.year == cached.cursor.year
+        else { return (nil, generation) }
+        return (cached, generation)
+    }
+
+    func store(_ result: CachedCatalog, generation: Int) {
+        guard self.generation == generation, !result.page.entries.isEmpty else { return }
+        let url = catalogURL(result.cursor.feed)
+        if let old: CachedCatalog = read(url), old.date > result.date { return }
+        save(result, to: url)
+    }
     func store(_ page: CachedSearch, for options: SearchOptions) {
         if !page.items.isEmpty { save(page, to: searchURL(options)) } else { clearSearch(options) }
     }

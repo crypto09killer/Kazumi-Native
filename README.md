@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 0.2.2 未签名 IPA"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 0.2.3 未签名 IPA"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 0.2.2 DMG"></a>
   <br>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.msi"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows 1.0.2 x64 安装包 MSI"></a>
@@ -21,7 +21,7 @@
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.4/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap"><img src="Documentation/Brand/DownloadHarmonyOS.svg" width="210" alt="下载 HarmonyOS 0.1.4 未签名预览版 HAP"></a>
   <br>
   <sub>
-    <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2">iOS / iPadOS 0.2.2</a> · 需重签　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2">macOS 0.2.2</a> · 临时签名，未公证<br>
+    <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3">iOS / iPadOS 0.2.3</a> · 需重签　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2">macOS 0.2.2</a> · 临时签名，未公证<br>
     <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.2">Windows 1.0.2</a> · x64 未签名预发行版　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.1">Android 0.5.1</a> · 正式版，需 Android 14+<br>
     <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.4">HarmonyOS 0.1.4</a> · 未签名预览版，手机和平板共用
   </sub>
@@ -75,6 +75,8 @@ Mac 独立播放窗口可切换全屏。拖动进度条定位，直接调节音�
 
 **继续观看**　手机和平板双击画面两侧可跳转 10 秒，长按临时加速。下滑退出后，从首页「继续观看」回到上次的位置。
 
+**iPhone 与 iPad 浏览**　点首页的「排行榜」切换日、周、月、年和总榜。在首页向下滑可按首播日期浏览最新动画。点「热门动画」或「高分佳作」的标题可连续翻页，返回时保留阅读位置。[榜单口径和刷新方式](使用说明.md#首页与排行榜)
+
 **iPhone 与 iPad 自动选源**　播放器会比较首帧耗时和实测带宽，持续卡顿时尝试从当前进度换线。试播会增加流量，可在 **设置 → 视频源规则** 关闭自动匹配。Bangumi 提供目录和海报，播放需自备视频或[有权访问的来源](使用说明.md#获取视频源规则)。
 
 [播放手势与键盘](使用说明.md#播放操作) · [跳过片头片尾](使用说明.md#续播和片头片尾) · [离线观看](使用说明.md#离线观看) · [清理缓存](使用说明.md#清理海报和缩略图)
@@ -83,13 +85,13 @@ Mac 独立播放窗口可切换全屏。拖动进度条定位，直接调节音�
 
 ### iPhone 与 iPad · iOS / iPadOS 27+
 
-1. [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa)。iPhone 和 iPad 共用一个文件，图标已经包含在内。
+1. [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa)。iPhone 和 iPad 共用一个文件，图标已经包含在内。
 2. 将 IPA 导入你信任的侧载工具，用自己的有效签名重签并安装。详细步骤见[安装说明](使用说明.md#安装到设备)。
 3. 打开 Kazumi，点 **＋ → 从“文件”选取** 播放自己的视频。手边没有视频时，选 **播放测试片** 即可试播。
 
-若直链打不开，到 [Apple 平台发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)展开 **Assets**，选 `Kazumi-0.2.2-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
+若直链打不开，到 [移动版发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)，展开 **Assets**，选 `Kazumi-0.2.3-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
 
-[iPhone 与 iPad 版 0.2.2](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2) · 29.02 MiB · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa.sha256)
+[iPhone 与 iPad 版 0.2.3](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3) · 30.27 MiB · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa.sha256)
 
 ### Mac · macOS 26+
 

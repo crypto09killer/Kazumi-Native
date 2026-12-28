@@ -4,6 +4,11 @@
 <dict>
     <key>CFBundleDisplayName</key>
     <string>Kazumi</string>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIImageName</key><string>LaunchAmber</string>
+        <key>UIImageRespectsSafeAreaInsets</key><false/>
+    </dict>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

@@ -24,6 +24,7 @@ enum HomeIcon: String, CaseIterable, Identifiable {
     var assetName: String { alternateName ?? "Kazumi" }
     var daylight: String { "Preview" + rawValue + "Default" }
     var night: String { "Preview" + rawValue + "Dark" }
+    var launch: String { "Launch" + rawValue }
 }
 
 @MainActor protocol HomeIconService: AnyObject {

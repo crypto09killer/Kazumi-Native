@@ -28,6 +28,8 @@ import XCTest
         XCTAssertEqual(Set(names), ["KazumiOcean", "KazumiTeal", "KazumiIndigo"])
         XCTAssertEqual(Set(choices.keys), Set(names))
         XCTAssertEqual(HomeIcon.allCases.count, 4)
+        let launch = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "UILaunchScreen") as? [String: Any])
+        XCTAssertEqual(launch["UIImageName"] as? String, HomeIcon.amber.launch)
         XCTAssertNil(HomeIcon.amber.alternateName)
         for icon in HomeIcon.allCases {
             if let name = icon.alternateName {
@@ -38,6 +40,9 @@ import XCTest
             XCTAssertEqual(light.size, CGSize(width: 60, height: 60))
             XCTAssertEqual(light.size, dark.size)
             XCTAssertNotEqual(light.pngData(), dark.pngData())
+            let mark = try XCTUnwrap(UIImage(named: icon.launch))
+            let width: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 116 : 92
+            XCTAssertEqual(mark.size, CGSize(width: width, height: width))
         }
     }
 

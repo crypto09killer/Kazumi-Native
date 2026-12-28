@@ -22,6 +22,41 @@ def contents(root, **data):
     (root / "Contents.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
 
+def export_image(icon, rendition, png, pixels):
+    size = str(pixels)
+    subprocess.run([
+        tool, icon, "--export-image", "--output-file", png,
+        "--platform", "iOS", "--rendition", rendition,
+        "--width", size, "--height", size, "--scale", "1", "--design-generation", "27",
+    ], check=True, stdout=subprocess.DEVNULL)
+    with png.open("rb") as source:
+        dimensions = struct.unpack(">II", source.read(64).split(b"IHDR", 1)[1][:8])
+        if dimensions != (pixels, pixels):
+            raise ValueError(png.name)
+
+
+def render_launch(name, icon, temporary, missing_only=False):
+    """Use native point sizes so the system and the first SwiftUI frame line up."""
+    asset = "Launch" + name
+    folder = catalog / (asset + ".imageset")
+    images = []
+    for idiom, scale, points in (("iphone", 2, 92), ("iphone", 3, 92), ("ipad", 2, 116)):
+        for rendition in ("Default", "Dark"):
+            filename = f"{asset}{rendition}@{scale}x~{idiom}.png"
+            spec = {"idiom": idiom, "scale": f"{scale}x", "filename": filename}
+            if rendition == "Dark":
+                spec["appearances"] = [{"appearance": "luminosity", "value": "dark"}]
+            images.append(spec)
+            if missing_only and (folder / filename).exists():
+                continue
+            png = Path(temporary) / filename
+            export_image(icon, rendition, png, points * scale)
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / filename).write_bytes(png.read_bytes())
+    if not missing_only or not (folder / "Contents.json").exists():
+        contents(folder, images=images)
+
+
 def render(name, icon, rendition, temporary, missing_only=False):
     asset = "Preview" + name + rendition
     folder = catalog / (asset + ".imageset")
@@ -29,16 +64,7 @@ def render(name, icon, rendition, temporary, missing_only=False):
     for scale in (2, 3):
         filename = f"{asset}@{scale}x.png"
         png = Path(temporary) / filename
-        size = str(scale * 60)
-        subprocess.run([
-            tool, icon, "--export-image", "--output-file", png,
-            "--platform", "iOS", "--rendition", rendition,
-            "--width", size, "--height", size, "--scale", "1", "--design-generation", "27",
-        ], check=True, stdout=subprocess.DEVNULL)
-        with png.open("rb") as source:
-            dimensions = struct.unpack(">II", source.read(64).split(b"IHDR", 1)[1][:8])
-            if dimensions != (int(size), int(size)):
-                raise ValueError(filename)
+        export_image(icon, rendition, png, scale * 60)
         images.append({"idiom": "universal", "filename": filename, "scale": f"{scale}x"})
     if not missing_only or not (folder / 'Contents.json').exists():
         contents(folder, images=images)
@@ -53,5 +79,6 @@ if __name__ == "__main__":
     with TemporaryDirectory() as temporary:
         contents(catalog)
         for color, file in icons.items():
+            render_launch(color, file, temporary)
             for mode in ("Default", "Dark"):
                 render(color, file, mode, temporary)

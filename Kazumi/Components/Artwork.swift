@@ -9,8 +9,8 @@ actor ArtworkCache {
     private let images = NSCache<NSString, WillDisplay>()
     // Index already decoded images without retaining any extra pixel data.
     private let recentlyDisplayed = NSCache<NSString, NSString>()
-    private var originProbe: Task<Bool, Never>?
-    private var probeDate = Date.distantPast
+    private var lastDirectSuccess = Date.distantPast
+    private var lastDirectFailure = Date.distantPast
     private var inFlight: [String: Task<CGImage, Error>] = [:]
     private var generation = UUID()
     private final class WillDisplay {
@@ -39,56 +39,70 @@ actor ArtworkCache {
 
     func clear() {
         generation = UUID()
+        pending.removeAll()
+        prefetchOwner = nil
         for task in inFlight.values { task.cancel() }
         inFlight = [:]
         images.removeAllObjects()
         recentlyDisplayed.removeAllObjects()
-        originProbe?.cancel()
-        originProbe = nil
+        lastDirectSuccess = .distantPast
+        lastDirectFailure = .distantPast
     }
 
-    private func imageAddresses(_ url: URL, mode: String) async -> [URL] {
+    private func imageAddresses(_ url: URL, mode: String) -> [URL] {
         // Only known public artwork paths can be offered to the optional image CDN.
         guard mode != "direct", url.host == "lain.bgm.tv", url.query == nil, url.fragment == nil,
             url.path.contains("/pic/"), !url.path.contains(".."),
             let relay = URL(string: "https://wsrv.nl/?url=" + ("lain.bgm.tv" + url.path).queryEncoded)
         else { return [url] }
-        if mode == "relay" { return [relay, url] }
-        if originProbe == nil || Date().timeIntervalSince(probeDate) > 900 {
-            probeDate = Date()
-            originProbe = Task {
-                var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 2.0)
-                req.setValue("image/*", forHTTPHeaderField: "Accept")
-                do {
-                    let data = try await fetch(req)
-                    return CGImageSourceCreateWithData(data as CFData, nil) != nil
-                } catch { return false }
-            }
+        // Use completed requests as the route signal. A slow first poster must
+        // not block cached images or make every other row wait for a probe.
+        if mode == "relay"
+            || (lastDirectFailure > lastDirectSuccess && Date().timeIntervalSince(lastDirectFailure) < 60)
+        {
+            return [relay, url]
         }
-        if await originProbe?.value == true { return [url, relay] }
-        return [relay]
+        return [url, relay]
     }
 
-    func load(_ url: URL, maxPixels: Int, mode: String) async throws -> CGImage {
+    func load(_ url: URL, maxPixels: Int, mode: String, prefetch: Bool = false) async throws -> CGImage {
+        try Task.checkCancellation()
         let key = "\(mode):\(maxPixels)@\(url.absoluteString)"
         let identity = "\(mode)@\(url.absoluteString)" as NSString
+        // A speculative download is not a displayed cover for Now Playing.
+        func displayed() {
+            if !prefetch && !Task.isCancelled {
+                recentlyDisplayed.setObject(key as NSString, forKey: identity)
+            }
+        }
         if let cached = images.object(forKey: key as NSString) {
-            recentlyDisplayed.setObject(key as NSString, forKey: identity)
+            displayed()
             return cached.image
         }
         let started = generation
         if let active = inFlight[key] {
             let image = try await active.value
             guard started == generation else { throw CancellationError() }
+            displayed()
             return image
         }
         let task = Task { () throws -> CGImage in
-            let candidates = await imageAddresses(url, mode: mode)
+            let candidates = imageAddresses(url, mode: mode)
             for address in candidates {
                 try Task.checkCancellation()
-                var request = URLRequest(url: address, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 9)
+                let automatic = mode == "automatic" && address == url && candidates.count > 1
+                let cold = automatic && Date().timeIntervalSince(lastDirectSuccess) > 900
+                var request = URLRequest(
+                    url: address, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: cold ? 2 : 9)
                 request.setValue("image/*", forHTTPHeaderField: "Accept")
-                guard let data = try? await fetch(request) else { continue }
+                let data: Data
+                do {
+                    data = try await fetch(request)
+                } catch {
+                    try Task.checkCancellation()
+                    if cold && generation == started { lastDirectFailure = Date() }
+                    continue
+                }
                 try Task.checkCancellation()
                 guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                     let image = CGImageSourceCreateThumbnailAtIndex(
@@ -100,6 +114,7 @@ actor ArtworkCache {
                             kCGImageSourceShouldCacheImmediately: true,
                         ] as CFDictionary)
                 else { continue }
+                if automatic && generation == started { lastDirectSuccess = Date() }
                 return image
             }
             throw MediaError.unexpectedData
@@ -109,8 +124,44 @@ actor ArtworkCache {
         let image = try await task.value
         guard started == generation, !task.isCancelled else { throw CancellationError() }
         images.setObject(WillDisplay(image), forKey: key as NSString, cost: image.height * image.bytesPerRow)
-        recentlyDisplayed.setObject(key as NSString, forKey: identity)
+        displayed()
         return image
+    }
+
+    /// A visible request joins the same in-flight decode. Drop stale queued
+    /// items when the reader moves more quickly than the network.
+    private var pending: [(URL, String)] = []
+    private var prefetchOwner: UUID?
+    private var warming = 0
+
+    func prefetch(_ addresses: [URL], mode: String, owner: UUID) {
+        prefetchOwner = owner
+        var seen = Set<URL>()
+        pending = addresses.prefix(24).compactMap { url in
+            let key = "\(mode):540@\(url.absoluteString)"
+            guard WebAddress.allowed(url), seen.insert(url).inserted,
+                inFlight[key] == nil, images.object(forKey: key as NSString) == nil
+            else { return nil }
+            return (url, mode)
+        }
+        for _ in 0..<min(2 - warming, pending.count) {
+            warming += 1
+            Task(priority: .utility) { await warm() }
+        }
+    }
+
+    func stopPrefetch(owner: UUID) {
+        guard owner == prefetchOwner else { return }
+        pending.removeAll()
+        prefetchOwner = nil
+    }
+
+    private func warm() async {
+        defer { warming -= 1 }
+        while !pending.isEmpty {
+            let (url, mode) = pending.removeFirst()
+            _ = try? await load(url, maxPixels: 540, mode: mode, prefetch: true)
+        }
     }
 }
 
@@ -121,14 +172,17 @@ struct Artwork: View {
     var symbol = "film.stack"
     @AppStorage("imageMode") private var mode = "automatic"
     @State private var bitmap: CGImage?
+    @State private var displayedKey: String?
     @State private var failed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var key: String { "\(mode):\(pixels)@" + (url?.absoluteString ?? "") }
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
                 Color(uiColor: .secondarySystemFill)
-                if let bitmap {
+                if displayedKey == key, let bitmap {
                     Image(decorative: bitmap, scale: 1)
                         .resizable()
                         .scaledToFill()
@@ -145,14 +199,19 @@ struct Artwork: View {
             .clipped()
         }
         .accessibilityHidden(true)
-        .task(id: "\(mode):\(pixels)@" + (url?.absoluteString ?? "")) {
+        .task(id: key) {
+            guard displayedKey != key || bitmap == nil else { return }
+            let requested = key
             failed = false
             bitmap = nil
             guard let url else { return }
             do {
                 let result = try await ArtworkCache.shared.load(url, maxPixels: pixels, mode: mode)
                 try Task.checkCancellation()
-                withAnimation(reduceMotion ? nil : .easeIn(duration: 0.18)) { bitmap = result }
+                withAnimation(reduceMotion ? nil : .easeIn(duration: 0.15)) {
+                    displayedKey = requested
+                    bitmap = result
+                }
             } catch { if !Task.isCancelled { failed = true } }
         }
     }
@@ -222,12 +281,16 @@ struct PosterTile: View {
     // identify the concrete tile, including when navigating back into a shelf.
     @Namespace private var origin
     var body: some View {
-        NavigationLink(value: Destination.artwork(show, origin)) {
+        NavigationLink(value: inShelf ? Destination.artwork(show, origin) : .show(show)) {
             VStack(alignment: .leading, spacing: 8) {
-                Poster(show: show)
-                    .matchedTransitionSource(id: show.id, in: origin) {
-                        $0.clipShape(.rect(cornerRadius: 13, style: .continuous))
-                    }
+                if inShelf {
+                    Poster(show: show)
+                        .matchedTransitionSource(id: show.id, in: origin) {
+                            $0.clipShape(.rect(cornerRadius: 13, style: .continuous))
+                        }
+                } else {
+                    Poster(show: show)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(show.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                         .lineLimit(2, reservesSpace: inShelf)

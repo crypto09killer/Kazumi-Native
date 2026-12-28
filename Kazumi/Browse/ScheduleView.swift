@@ -66,6 +66,7 @@ struct ScheduleView: View {
                         description: Text(trackingOnly ? "可在详情页将作品加入媒体库。" : "尝试其他日期或季度。"))
                 } else {
                     PosterWall(shows: shows) { $0.date.nonEmpty }
+                        .transaction(value: day) { $0.animation = nil }
                 }
             }.padding(.vertical, 12)
         }
@@ -102,7 +103,9 @@ struct ScheduleView: View {
                     .scrollIndicators(.hidden)
                     .onAppear { proxy.scrollTo(day, anchor: .center) }
                     .onChange(of: day) { _, selection in
-                        withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(selection, anchor: .center) }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                            proxy.scrollTo(selection, anchor: .center)
+                        }
                     }
             }
         }
@@ -126,21 +129,30 @@ struct ScheduleView: View {
                         )
                         .lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .padding(.vertical, 8)
+                    .padding(.top, 6).padding(.bottom, 12)
                     .frame(minWidth: typeSize.isAccessibilitySize ? 92 : 44, maxWidth: .infinity, minHeight: 68)
-                    .foregroundStyle(selected ? Color(uiColor: .systemBackground) : .primary)
-                    .background(
-                        selected ? Color.primary : .clear,
-                        in: RoundedRectangle(cornerRadius: 19, style: .continuous)
-                    )
+                    .foregroundStyle(selected ? theme : Color.primary)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: selected)
                 .id(index)
+                .accessibilityIdentifier("broadcastDay-\(index)")
                 .accessibilityLabel(date.formatted(.dateTime.month().day().weekday(.wide)))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
+        }
+        .overlay(alignment: .bottom) {
+            // Only the marker moves. It never participates in grid layout
+            // or changes the material behind the old and new labels.
+            GeometryReader { geometry in
+                let stride = geometry.size.width / 7
+                Capsule().fill(theme)
+                    .frame(width: min(28, stride * 0.52), height: 3)
+                    .frame(width: stride)
+                    .offset(x: CGFloat(day - 1) * stride)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.21), value: day)
+            }.frame(height: 3).padding(.bottom, 4)
+                .allowsHitTesting(false).accessibilityHidden(true)
         }
         .padding(5)
         .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 23))
@@ -154,6 +166,7 @@ struct ScheduleView: View {
             await app.discovery.load([.calendar], refresh: refresh || retry)
             return
         }
+        if !refresh && loaded == target && failure == nil && !quarterly.isEmpty { return }
         if loaded != target {
             quarterly = []
             limited = false

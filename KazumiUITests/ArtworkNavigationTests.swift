@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class ArtworkNavigationTests: XCTestCase {
-    func testOpenAndReturnFromArtworkInPlace() {
+    func testOpenAndReturnFromArtworkInPlace() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = [
@@ -11,9 +11,9 @@ final class ArtworkNavigationTests: XCTestCase {
         ]
         app.launchInPortrait()
         let hero = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "hero-")).firstMatch
-        let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "poster-")).firstMatch
+        let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "poster-"))
         XCTAssertTrue(hero.waitForExistence(timeout: 32))
-        XCTAssertTrue(tile.waitForExistence(timeout: 14))
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 14))
         let detail = app.buttons["playPrimary"].firstMatch
         let mark = app.staticTexts["detailTitle"].firstMatch
 
@@ -37,6 +37,14 @@ final class ArtworkNavigationTests: XCTestCase {
             XCTAssertEqual(origin.frame.midY, point, accuracy: 8)
         }
         visit(hero)
+        // Prefetched cells can already exist outside the scroll viewport.
+        // Pick a fully visible card, then check that exact card after the pop.
+        let screen = app.frame
+        let tile = try XCTUnwrap(
+            tiles.allElementsBoundByIndex.first { element in
+                let rect = element.frame
+                return !rect.isEmpty && screen.contains(rect)
+            })
         visit(tile)
     }
 }

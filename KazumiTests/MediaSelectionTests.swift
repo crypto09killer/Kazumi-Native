@@ -216,6 +216,68 @@ final class MediaSelectionTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(8))
     }
 
+    func testRotationKeepsAnAlmostReadyCandidateAndTriesTheFourth() async throws {
+        let app = try makeApp(["即将就绪", "超时甲", "超时乙", "无效"])
+        defer { clean() }
+        let local = try XCTUnwrap(Bundle.main.url(forResource: "Dusk", withExtension: "mp4"))
+        var started: [String] = []
+        var active = 0
+        var peak = 0
+        app.resolveTrack = { track in
+            let name = try XCTUnwrap(track.rule?.id)
+            started.append(name)
+            active += 1
+            peak = max(peak, active)
+            defer { active -= 1 }
+            switch name {
+            case "即将就绪":
+                try await Task.sleep(for: .milliseconds(4290))
+                return local
+            case "无效": throw MediaError.status(503)
+            default:
+                try await Task.sleep(for: .seconds(20))
+                throw URLError(.timedOut)
+            }
+        }
+        let session = try await begin(app)
+        defer { session.stop() }
+        try await wait("保留四秒后才出画的候选") { session.engine.playing }
+        XCTAssertEqual(peak, 3)
+        XCTAssertEqual(active, 0)
+        XCTAssertTrue(started.contains("无效"))
+        XCTAssertEqual(started.filter { $0 == "即将就绪" }.count, 1)
+        XCTAssertEqual(session.track.rule?.id, "即将就绪")
+        XCTAssertGreaterThan(try XCTUnwrap(session.sourcePerformance).startup, 4)
+    }
+
+    func testColdBackupHasTimeForASeekWithoutExtendingNormalStartup() async throws {
+        try await requireFixture()
+        let app = try makeApp(["当前", "冷启动"])
+        defer { clean() }
+        app.play(show, episode: 2)
+        try await wait("分集匹配") { !app.resolving }
+        let seed = try XCTUnwrap(app.playback)
+        let search = try XCTUnwrap(seed.lookup)
+        let target = MediaPreview.Target(position: 12, previousDuration: 40, intro: 0, heightLimit: 720, speed: 1)
+        let opening = MediaPreview.Target(position: 12, previousDuration: 0, intro: 0, heightLimit: 720, speed: 1)
+        XCTAssertEqual(opening.budget, .seconds(8))
+        let backup = try fixture("Dusk.mp4")
+        let race = SourceSelection(
+            search: search,
+            resolve: { track in
+                XCTAssertEqual(track.number, 2)
+                try await Task.sleep(for: opening.budget + .milliseconds(120))
+                return backup
+            },
+            target: target, excluding: [], blocked: [])
+        let result = try await race.best(seed: seed)
+        let winner = try XCTUnwrap(result)
+        XCTAssertEqual(winner.queue.binding?.ruleID, "冷启动")
+        XCTAssertTrue(winner.preview.canTakeOver(target))
+        XCTAssertEqual(winner.preview.player.currentTime().seconds, 12, accuracy: 0.3)
+        XCTAssertGreaterThan(winner.preview.performance.startup, 8)
+    }
+
     func testClosingDuringPreviewDiscardsLateResults() async throws {
         let app = try makeApp(["首选", "候选"])
         defer { clean() }

@@ -78,6 +78,47 @@ private actor CoverFixture {
         XCTAssertEqual(calls, 1)
     }
 
+    func testSlowOriginCoverDoesNotHoldUpAnotherVisibleCover() async throws {
+        let fixture = CoverFixture(poster(), holdFirst: true)
+        let cache = ArtworkCache { await fixture.load($0) }
+        let first = try WebAddress.checked("https://lain.bgm.tv/pic/cover/l/fixture-one.png")
+        let second = try WebAddress.checked("https://lain.bgm.tv/pic/cover/l/fixture-two.png")
+        let stalled = Task { try await cache.load(first, maxPixels: 540, mode: "automatic") }
+        try await wait { await fixture.calls == 1 }
+        let visible = Task { try await cache.load(second, maxPixels: 540, mode: "automatic") }
+        try await wait { await fixture.calls >= 2 }
+        _ = try await visible.value
+        await fixture.release()
+        _ = try await stalled.value
+        let calls = await fixture.calls
+        XCTAssertEqual(calls, 2)
+    }
+
+    func testPrefetchJoinsDisplayAndCannotPublishAnUnseenCover() async throws {
+        let fixture = CoverFixture(poster(), holdFirst: true)
+        let cache = ArtworkCache { await fixture.load($0) }
+        let url = try WebAddress.checked("https://catalog.example.org/next.png")
+        let show = Show(id: 101, title: "下一屏", image: url)
+        let owner = UUID()
+        await cache.prefetch([url, url], mode: "direct", owner: owner)
+        try await wait { await fixture.calls == 1 }
+        let before = await cache.displayedCover(for: show, mode: "direct")
+        XCTAssertNil(before)
+        let visible = Task { try await cache.load(url, maxPixels: 540, mode: "direct") }
+        await cache.stopPrefetch(owner: owner)
+        await fixture.release()
+        _ = try await visible.value
+        let after = await cache.displayedCover(for: show, mode: "direct")
+        XCTAssertNotNil(after)
+        await cache.prefetch([url], mode: "direct", owner: owner)
+        _ = try await cache.load(url, maxPixels: 540, mode: "direct")
+        let requests = await fixture.calls
+        XCTAssertEqual(requests, 1)
+        await cache.clear()
+        let cleared = await cache.displayedCover(for: show, mode: "direct")
+        XCTAssertNil(cleared)
+    }
+
     func testCancelledPosterCannotOverwriteNewRequestAfterClearing() async throws {
         let fixture = CoverFixture(poster(), holdFirst: true)
         let cache = ArtworkCache { await fixture.load($0) }

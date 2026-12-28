@@ -2,11 +2,11 @@
 
 [项目首页](README.md) · [用户安装说明](使用说明.md#安装到设备) · [开发交接](HANDOFF.md) · [测试报告](TEST_REPORT.md)
 
-以下内容供修改源码和运行测试的开发者使用。安装已构建的版本可直接[下载 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-0.2.2-Unsigned.ipa)，重签后侧载。
+以下内容供修改源码和运行测试的开发者使用。安装已构建的版本可直接[下载 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa)，重签后侧载。
 
 ## 从源码构建
 
-使用装有 iOS 27 SDK 的 Mac。验证环境为 Xcode 27.3。克隆后，**先从仓库根目录生成应用图标**。脚本使用本机 Xcode 的 Icon Composer 和项目中的矢量设计生成分层蒙版及设置页缩略图。首次生成后即可正常开发。
+使用装有 iOS 27 SDK 的 Mac。验证环境为 Xcode 27.3。克隆后，**先从仓库根目录生成应用图标**。脚本使用本机 Xcode 的 Icon Composer 和项目中的矢量设计生成分层蒙版、设置页缩略图和启动页的深浅色图标。首次生成后即可正常开发。
 
 ```sh
 python3 Scripts/PrepareAssets.py
@@ -55,6 +55,8 @@ python3 Scripts/CheckDocumentation.py
 </details>
 
 ## 已验证的范围
+
+0.2.3 的测试范围见[验证记录](TEST_REPORT.md)。`CatalogPagerTests` 验证缓存、翻页与刷新竞态，`BrowseContinuityTests` 覆盖首页、搜索、榜单、日期切换和详情返回。启动页资源由 Icon Composer 从项目现有图标渲染。给不同设备安装同一个模拟器包时请使用 `generic/platform=iOS Simulator` 构建，以保留两个设备系列的图像资源。
 
 0.2.0 的专项结果见[验证记录](TEST_REPORT.md#首页轮换与自动选源)。以下表格保留上一版的完整回归基线。
 

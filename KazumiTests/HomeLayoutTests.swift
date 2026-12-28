@@ -5,6 +5,21 @@ import XCTest
 
 @MainActor
 final class HomeLayoutTests: XCTestCase {
+    func testLateShelfResponsesKeepTheCurrentSlideAndUpdateItsMetadata() {
+        func show(_ id: Int) -> Show { Show(id: id, title: "条目 \(id)") }
+        let original = (1...6).map(show)
+        let later = (7...12).map(show)
+        let first = Showcase.updatedPages(later, keeping: original, selected: nil)
+        XCTAssertEqual(first.map(\.id), [1, 7, 8, 9, 10, 11])
+        let middle = Showcase.updatedPages(later, keeping: original, selected: 3)
+        XCTAssertEqual(middle.map(\.id), [7, 8, 3, 9, 10, 11])
+        let enriched = Show(id: 3, title: "条目 3", summary: "补齐的简介")
+        let refreshed = Showcase.updatedPages([enriched] + Array(later.prefix(5)), keeping: original, selected: 3)
+        XCTAssertEqual(refreshed.map(\.id), middle.map(\.id))
+        XCTAssertEqual(refreshed[2].summary, enriched.summary)
+        XCTAssertEqual(Showcase.updatedPages([show(8)], keeping: original, selected: 6).first?.id, 6)
+    }
+
     func testRotationOnRelaunchRefreshAndDayChangeButNotShortVisits() throws {
         let suite = "Home-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -79,6 +94,8 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertEqual(original.order.prefix(2), [.season, .resume])
         XCTAssertEqual(original.order.count, HomeShelf.allCases.count)
         XCTAssertEqual(original.hidden, [.today])
+        XCTAssertTrue(original.latest)
+        original.setLatest(false)
         original.setVisible(false, for: .showcase)
         original.move(from: IndexSet(integer: 0), to: 3)
         let restored = HomePreferences(defaults: defaults, key: key)
@@ -86,9 +103,11 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertEqual(restored.order[2], .season)
         XCTAssertFalse(restored.visible.contains(.showcase))
         XCTAssertEqual(restored.hidden, [.showcase, .today])
+        XCTAssertFalse(restored.latest)
         for shelf in HomeShelf.allCases { restored.setVisible(false, for: shelf) }
         XCTAssertTrue(restored.visible.isEmpty)
         restored.reset()
+        XCTAssertTrue(restored.latest)
         XCTAssertFalse(restored.customized)
         XCTAssertEqual(HomePreferences(defaults: defaults, key: key).visible, HomeShelf.allCases)
         defaults.set(Data("malformed".utf8), forKey: key)

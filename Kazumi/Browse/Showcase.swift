@@ -2,8 +2,9 @@ import KazumiCore
 import SwiftUI
 
 struct Showcase: View {
-    let shows: [Show]
+    private let incoming: [Show]
     let wide: Bool
+    @State private var shows: [Show]
     @State private var selected: Int?
     @State private var visible = false
     @State private var scrolling = false
@@ -14,13 +15,37 @@ struct Showcase: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var nextPage: Int? {
+    init(shows: [Show], wide: Bool) {
+        self.incoming = shows
+        self.wide = wide
+        _shows = State(initialValue: shows)
+    }
+
+    // The seasonal shelf and the charts finish independently. Leave the
+    // current poster at the same index when a later response changes the mix.
+    // An explicit batch change creates a new Showcase in HomeView.
+    static func updatedPages(_ incoming: [Show], keeping current: [Show], selected: Int?) -> [Show] {
+        guard !incoming.isEmpty, !current.isEmpty else { return incoming }
+        let index = current.firstIndex { $0.id == selected } ?? 0
+        let visible = current[index]
+        let refreshed = incoming.first { $0.id == visible.id } ?? visible
+        var result = incoming.filter { $0.id != visible.id }
+        result.insert(refreshed, at: min(index, incoming.count - 1, result.count))
+        return Array(result.prefix(incoming.count))
+    }
+
+    private struct Turn: Equatable {
+        let showID: Int
+        let visit: Int
+    }
+
+    private var nextPage: Turn? {
         guard shows.count > 1, visible, !scrolling, !paused, !reduceMotion, !voiceOver,
-            phase == .active, app.tab == .home, app.sheet == nil, app.playback == nil,
+            phase == .active, app.tab == .home, app.homePath.isEmpty, app.sheet == nil, app.playback == nil,
             app.notice == nil, !app.resolving
         else { return nil }
         let index = shows.firstIndex { $0.id == selected } ?? 0
-        return shows[(index + 1) % shows.count].id
+        return Turn(showID: shows[(index + 1) % shows.count].id, visit: app.homeVisit)
     }
 
     var body: some View {
@@ -81,10 +106,13 @@ struct Showcase: View {
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
             guard !Task.isCancelled, nextPage == next else { return }
             // Don't scroll backwards through the entire deck on wraparound.
-            withAnimation(next == shows.first?.id ? nil : .easeInOut(duration: 0.46)) { selected = next }
+            withAnimation(next.showID == shows.first?.id ? nil : .easeInOut(duration: 0.46)) {
+                selected = next.showID
+            }
         }
-        .onChange(of: shows.map(\.id)) { _, ids in
-            if !ids.contains(selected ?? 0) { selected = ids.first }
+        .onChange(of: incoming) { _, pages in
+            shows = Self.updatedPages(pages, keeping: shows, selected: selected)
+            if !shows.contains(where: { $0.id == selected }) { selected = shows.first?.id }
         }
     }
 }

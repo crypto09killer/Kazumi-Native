@@ -64,7 +64,7 @@ struct AppShell: View {
                 BrowseStack(tab: .schedule) { ScheduleView().id(app.scheduleGeneration) }
             }
             Tab("搜索", systemImage: "magnifyingglass", value: MainTab.search, role: .search) {
-                BrowseStack { SearchView() }
+                BrowseStack(tab: .search) { SearchView() }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -77,6 +77,7 @@ struct AppShell: View {
         .overlay {
             if let lookup = app.sourceLookup { SourceLookupProgress(lookup: lookup) }
         }
+        .overlay { LaunchTransition() }
         .sheet(item: $app.sheet, onDismiss: app.sheetClosed) { route in
             NavigationStack {
                 Group {
@@ -188,13 +189,19 @@ private struct ImportSheetSizing: PresentationSizing {
 
 struct BrowseStack<Content: View>: View {
     var tab: MainTab = .home
-    @State private var localPath: [Destination] = []
+    @State private var searchPath: [Destination] = []
     @ViewBuilder let content: () -> Content
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         @Bindable var app = app
-        let path = tab == .schedule ? $app.schedulePath : tab == .library ? $app.libraryPath : $localPath
+        let path: Binding<[Destination]> =
+            switch tab {
+            case .home: $app.homePath
+            case .library: $app.libraryPath
+            case .schedule: $app.schedulePath
+            case .search: $searchPath
+            }
         NavigationStack(path: path) {
             content()
                 .navigationDestination(for: Destination.self) { place in
@@ -208,6 +215,8 @@ struct BrowseStack<Content: View>: View {
                                 .navigationTransition(.zoom(sourceID: show.id, in: origin))
                         }
                     case .homeLayout: HomeCustomization()
+                    case .gallery(let feed): CatalogGallery(feed: feed)
+                    case .charts: ChartsView()
                     case .collection(let title, let shows, let captions):
                         ScrollView {
                             PosterWall(shows: shows, subtitle: { captions[$0.id] }).padding(.vertical, 12)

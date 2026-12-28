@@ -107,6 +107,7 @@ final class Discovery {
     private(set) var items = DiscoveryItems()
     private(set) var revision = 0
     private(set) var offline = false
+    private(set) var canPrefetchCovers = true
     private var failures: [DiscoveryPart: String] = [:]
     private var cleared = Set<DiscoveryPart>()
     private var pending: [DiscoveryPart: Task<Void, Never>] = [:]
@@ -124,10 +125,12 @@ final class Discovery {
         if cache != nil { restoring = Task { await disk.read() } }
         monitor?.pathUpdateHandler = { [weak self] path in
             let disconnected = path.status == .unsatisfied
+            let prefetch = path.status == .satisfied && !path.isConstrained
             Task { @MainActor in
                 guard let self else { return }
                 let reconnect = self.offline && !disconnected
                 self.offline = disconnected
+                self.canPrefetchCovers = prefetch
                 if reconnect { await self.retry(Set(self.failures.keys)) }
             }
         }
@@ -214,9 +217,27 @@ final class Discovery {
     private nonisolated static func fetchPart(_ part: DiscoveryPart) async throws -> Response {
         let api = Bangumi.shared
         switch part {
-        case .trends: return .shows(try await api.trending())
+        case .trends, .ranking:
+            // Fill the full gallery's first page with the same request as its
+            // home shelf. Opening a shelf must not repeat a cold network fetch.
+            let cursor = CatalogCursor(part == .trends ? .popular : .acclaimed)
+            let cache = CatalogCache.shared
+            let saved = await cache.catalog(cursor)
+            let began = Date()
+            do {
+                let page = try await api.catalog(cursor, refresh: true)
+                try Task.checkCancellation()
+                guard !page.entries.isEmpty else { throw MediaError.unexpectedData }
+                await cache.store(.init(cursor: cursor, page: page, date: began), generation: saved.generation)
+                return .shows(page.entries.prefix(24).map(\.show))
+            } catch {
+                try Task.checkCancellation()
+                guard part == .trends else { throw error }
+                // General search heat has a different order, so never use
+                // this fallback as the starting cursor for the monthly chart.
+                return .shows(try await api.search(.init(sort: .heat)).items)
+            }
         case .season: return .shows(try await api.search(.init(season: Season(), sort: .heat), limit: 48).items)
-        case .ranking: return .shows(try await api.topRanked())
         case .calendar: return .days(try await api.calendar())
         }
     }

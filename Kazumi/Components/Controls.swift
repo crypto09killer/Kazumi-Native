@@ -118,6 +118,7 @@ struct SectionHeading: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("section-" + title)
             } else {
                 Text(title)
             }

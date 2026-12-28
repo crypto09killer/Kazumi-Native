@@ -20,6 +20,34 @@ struct PlaybackFixture: RuleTransport {
         active && ProcessInfo.processInfo.arguments.contains("-fixtureHomeRotation")
     }
 
+    static var usesCatalogPages: Bool { home }
+
+    static func page(_ cursor: CatalogCursor, refresh: Bool) async throws -> CatalogPage {
+        let base = cursor.offset + ((CatalogFeed.allCases.firstIndex(of: cursor.feed) ?? 0) + 1) * 100_000
+        let rows: [JSONValue] = (1...30).map { number in
+            let show: JSONValue = .object([
+                "id": .int(base + number), "name": .string("\(title) \(base + number)"),
+                "date": .string(cursor.cutoff), "eps": .int(18),
+                "rating": .object(["rank": .int(cursor.offset + number), "score": .double(8.9)]),
+                "collection": .object(["doing": .int(500 - number)]),
+            ])
+            if cursor.feed == .popular { return .object(["subject": show, "count": .int(500 - number)]) }
+            return show
+        }
+        if cursor.feed == .daily || cursor.feed == .weekly {
+            return try cursor.page(
+                .array([
+                    .object([
+                        "weekday": .object(["id": .int(cursor.weekday)]), "items": .array(rows),
+                    ])
+                ]))
+        }
+        guard String(format: "%04d-%02d", cursor.year, cursor.month) == String(cursor.cutoff.prefix(7)) else {
+            return CatalogPage(entries: [], next: nil)
+        }
+        return try cursor.page(.object(["data": .array(rows), "total": .int(120)]))
+    }
+
     @MainActor static func makeApp() -> AppModel {
         let discovery = home ? Discovery(cache: nil, observePath: false, fetch: homeFeed) : Discovery()
         return AppModel(transport: PlaybackFixture(), discovery: discovery)
@@ -32,7 +60,14 @@ struct PlaybackFixture: RuleTransport {
         let shows = (1...24).map { number in
             Show(id: base + number, title: "\(title) \(base + number)", image: image, episodeCount: 2)
         }
-        if part == .calendar { return .days([BroadcastDay(id: BroadcastDay.today(), shows: shows)]) }
+        if part == .calendar {
+            return .days(
+                (1...7).map { weekday in
+                    BroadcastDay(
+                        id: weekday,
+                        shows: weekday == BroadcastDay.today() ? shows : Array(shows.prefix(weekday + 6)))
+                })
+        }
         return .shows(shows)
     }
 
