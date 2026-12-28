@@ -688,6 +688,7 @@ final class KazumiUITests: XCTestCase {
             "-fixtureSources", "-fixtureAdaptivePlayback", "-fixtureHomeRotation", "-TestRunId", UUID().uuidString,
         ])
         defer { app.terminate() }
+        tap(app.buttons["startAdaptivePlayback"].firstMatch, "开始换线测试", timeout: 20)
         let play = app.buttons["playPause"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 20))
         XCTAssertTrue(play.waitForNonExistence(timeout: 12))
