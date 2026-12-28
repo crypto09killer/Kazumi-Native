@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 developer = Path(subprocess.check_output(["xcode-select", "--print-path"], text=True).strip())
 tool = developer.parent / "Applications/Icon Composer.app/Contents/Executables/ictool"
-catalog = Path("Kazumi/Assets.xcassets/HomeIcons")
+catalog = Path("Kazumi/HomeIcons.xcassets")
 icons = {
     "Amber": Path("Kazumi/Kazumi.icon"),
     "Ocean": Path("Kazumi/AlternateIcons/KazumiOcean.icon"),

@@ -207,11 +207,16 @@ struct MediaPreview {
     {
         guard !url.isFileURL else { return (nil, nil) }
         let log: AVPlayerItemAccessLog?
+        // Xcode 26's SDK only declares the synchronous accessor.
+        #if compiler(>=6.4)
         if #available(iOS 27, macOS 27, *) {
             log = await item.accessLog
         } else {
             log = item.accessLog()
         }
+        #else
+        log = item.accessLog()
+        #endif
         // After a seek/variant change the last entry may have no media bytes
         // yet. Prefer the newest entry with an actual transfer measurement.
         let event =
