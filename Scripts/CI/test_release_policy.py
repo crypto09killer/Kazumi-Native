@@ -54,6 +54,18 @@ class ArtifactTests(unittest.TestCase):
                 check_build_paths(binary)
             self.assertNotIn("ExampleAccount", str(error.exception))
 
+    def test_mac_binary_requires_only_apple_silicon(self):
+        from bundles import check_architectures
+        from unittest.mock import patch
+        executable = self.folder / "Kazumi"
+        with patch("bundles.output", side_effect=["arm64", "platform MACOS\nminos 26.0"]):
+            check_architectures(executable, "macos")
+        for archs in ("x86_64", "x86_64 arm64", "arm64e", ""):
+            with self.subTest(archs=archs), patch("bundles.output", return_value=archs), self.assertRaisesRegex(
+                ValueError, "架构不匹配"
+            ):
+                check_architectures(executable, "macos")
+
     def test_xcconfig_is_unambiguous(self):
         path = self.folder / "Versions.xcconfig"
         good = "MARKETING_VERSION = 0.2.5\nCURRENT_PROJECT_VERSION = 9\n"
@@ -67,7 +79,7 @@ class ArtifactTests(unittest.TestCase):
 
     def test_filename_is_bound_to_commit_platform_and_signing(self):
         self.assertEqual(self.plan.filename("ios", "ipa"), "Kazumi-iOS-iPadOS-0.2.5-build9-aaaaaaaaaaaa-Unsigned.ipa")
-        self.assertEqual(self.plan.filename("macos", "dmg"), "Kazumi-macOS-0.2.5-build9-aaaaaaaaaaaa-AdHoc.dmg")
+        self.assertEqual(self.plan.filename("macos", "dmg"), "Kazumi-macOS-arm64-0.2.5-build9-aaaaaaaaaaaa-AdHoc.dmg")
         with self.assertRaises(ValueError):
             self.plan.filename("macos", "ipa")
         ios = Plan("ios-v0.2.5", "0.2.5", "9", self.plan.commit, True)
@@ -114,6 +126,14 @@ class InventoryTests(unittest.TestCase):
             (self.folder / name).write_text(content, encoding="utf-8")
         self.names = [file.name for file in self.folder.iterdir()]
         (self.folder / "SHA256SUMS.txt").write_text(checksums(self.names, self.folder))
+
+    def test_mac_package_name_notes_and_manifest_agree(self):
+        mac = [row for row in self.plan.metadata(self.folder)["packages"] if row["platform"] == "macOS"]
+        self.assertEqual(len(mac), 2)
+        for row in mac:
+            self.assertEqual(row["architectures"], ["arm64"])
+            self.assertIn("-macOS-arm64-", row["file"])
+        self.assertIn("仅支持 Apple 芯片（arm64）", (self.folder / "ReleaseNotes.md").read_text())
 
     def test_tampering_even_with_recomputed_sums(self):
         from release import check_inventory, checksums

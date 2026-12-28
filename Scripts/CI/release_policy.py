@@ -10,7 +10,7 @@ NUMBER = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
 PLATFORMS = {
     "ios": ("iOS-iPadOS", "app.kazuminative.viewer", "iphoneos", "27.0", ("arm64",), "Unsigned"),
-    "macos": ("macOS", "app.kazuminative.viewer.mac", "macosx", "26.0", ("arm64", "x86_64"), "AdHoc"),
+    "macos": ("macOS", "app.kazuminative.viewer.mac", "macosx", "26.0", ("arm64",), "AdHoc"),
 }
 
 
@@ -72,7 +72,9 @@ class Plan:
     def filename(self, platform, extension):
         if platform not in self.platforms or extension not in {"ios": ("ipa",), "macos": ("zip", "dmg")}[platform]:
             raise ValueError(f"标签 {self.tag} 不包含 {platform} {extension}")
-        name, _, _, _, _, signing = PLATFORMS[platform]
+        name, _, _, _, architectures, signing = PLATFORMS[platform]
+        if platform == "macos":
+            name += "-" + "-".join(architectures)
         return f"Kazumi-{name}-{self.version}-build{self.build}-{self.commit[:12]}-{signing}.{extension}"
 
     def packages(self):

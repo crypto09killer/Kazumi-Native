@@ -1,5 +1,7 @@
 # Apple 版本、安装与回退
 
+**整合版 Mac 仅支持 Apple 芯片（arm64），最低 macOS 26。** 旧版通用包和原始标签继续保留。
+
 当前仓库中的整合版本是开发候选。仅在发布页列出对应标签、提交和校验清单后，才按新版本下载安装。开发分支不改变已经发布的附件。
 
 ## 0.2.4 历史包
@@ -16,10 +18,10 @@
 
 ## 选择和核验新包
 
-1. iPhone 和 iPad 共用 iOS-iPadOS 的 Unsigned.ipa。用自己的有效签名安装，先校验原包，重签后文件摘要会改变。Mac 任选 AdHoc.dmg 或 AdHoc.zip，退出旧版后将 Kazumi 拖入「应用程序」。
+1. iPhone 和 iPad 共用 iOS-iPadOS 的 Unsigned.ipa。用自己的有效签名安装，先校验原包，重签后文件摘要会改变。Apple 芯片 Mac 选择名称含 macOS-arm64 的 AdHoc.dmg 或 AdHoc.zip，退出旧版后将 Kazumi 拖入「应用程序」。
 2. 用终端运行 shasum -a 256 文件名，与发布说明相同文件名的摘要逐字比对。如已下载全部附件，将它们放入同一个目录后运行 shasum -a 256 -c SHA256SUMS.txt。如果摘要不符请停止安装。
 3. 「设置 → 关于」显示实际版本和构建号，由发布脚本构建时还显示提交前 12 位。完整 SHA 在 Release.json、发布说明及应用 Info.plist 的 KazumiSourceCommit 字段中。源码 ZIP 来自同一提交。
-4. **Mac 使用临时签名，未经 Apple 公证，Intel 尚无实机验证。** 系统可能阻止启动。保持系统防护开启，可从可信源码构建。若要正式分发，维护者须单独准备 Developer ID 身份、评估沙盒权限和强化运行时、签名所有切片及内嵌组件、完成 Apple 公证与票据附加，再在干净系统验证 Gatekeeper。当前脚本只接受临时签名和未签名 IPA，不接触发布证书。
+4. **Mac 仅支持 Apple 芯片，使用临时签名，未经 Apple 公证。** 系统可能阻止启动。保持系统防护开启，可从可信源码构建。若要正式分发，维护者须单独准备 Developer ID 身份、评估沙盒权限和强化运行时、签名应用及内嵌组件、完成 Apple 公证与票据附加，再在干净系统验证 Gatekeeper。当前脚本只接受临时签名和未签名 IPA，不接触发布证书。
 
 ## 升级前后
 
@@ -80,14 +82,20 @@ rmdir "$scratch"
 
 ### Mac
 
+旧版 macos-v0.2.4 已包含图标，直接使用其自带的 CheckMac.sh。整合版及提供资源生成脚本的其他基线要先生成图标。
+
 ```sh
 (
 set -e
 mkdir -p .builds
 scratch=$(mktemp -d "$PWD/.builds/mac-baseline.XXXXXXXX")
 git worktree add --detach "$scratch/mac" macos-v0.2.4
-(cd "$scratch/mac" && python3 Scripts/PrepareAssets.py && bash Scripts/CheckMac.sh)
-python3 Scripts/PrepareAssets.py
+(
+    cd "$scratch/mac"
+    if [ -f Scripts/PrepareAssets.py ]; then python3 Scripts/PrepareAssets.py; fi
+    bash Scripts/CheckMac.sh
+)
+python3 Scripts/PrepareAssets.py --mac
 bash Scripts/CheckMac.sh
 bash Scripts/CheckMacUpgrade.sh "$scratch/mac" 0.2.4 7
 git worktree remove "$scratch/mac"

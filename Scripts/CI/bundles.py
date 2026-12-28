@@ -109,7 +109,7 @@ def build(plan, platform, source, work):
     mac = platform == "macos"
     scheme = "KazumiMac" if mac else "Kazumi"
     destination = "generic/platform=macOS" if mac else "generic/platform=iOS"
-    settings = (["ONLY_ACTIVE_ARCH=NO", "ARCHS=arm64 x86_64", "CODE_SIGN_IDENTITY=-"] if mac else
+    settings = (["ARCHS=" + " ".join(PLATFORMS["macos"][4]), "CODE_SIGN_IDENTITY=-"] if mac else
                 ["CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY=",
                  "AD_HOC_CODE_SIGNING_ALLOWED=NO"])
     derived = work / platform

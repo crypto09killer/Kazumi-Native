@@ -75,7 +75,7 @@ def release_notes(plan, data):
     if "ios" in plan.platforms:
         lines.extend(["**iPhone 与 iPad 共用未签名 IPA。** 请先校验原包，再用自己的有效签名安装。", ""])
     if "macos" in plan.platforms:
-        lines.extend(["**Mac 使用 ad hoc 临时签名，未经 Apple 公证。Intel 仅检查架构，未做实机验证。**",
+        lines.extend(["**Mac 仅支持 Apple 芯片（arm64），使用 ad hoc 临时签名，未经 Apple 公证。**",
                       "DMG 和 ZIP 任选其一。系统可能阻止启动，可从对应源码构建，请保持系统安全设置。", ""])
     lines.extend(["| 附件 | 最低系统 | 架构 | 签名 | SHA-256 |", "| --- | --- | --- | --- | --- |"])
     for item in data["packages"]:
@@ -123,7 +123,8 @@ def produce(plan, folder, work):
     with ZipFile(archive) as package:
         package.extractall(work)
     source = work / prefix
-    run("python3", "Scripts/PrepareAssets.py", cwd=source)
+    asset_args = ["--mac"] if plan.platforms == ("macos",) else []
+    run("python3", "Scripts/PrepareAssets.py", *asset_args, cwd=source)
     for platform in plan.platforms:
         app = build(plan, platform, source, work)
         files = check_app(plan, platform, app, source)

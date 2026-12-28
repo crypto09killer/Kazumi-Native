@@ -4,12 +4,12 @@
 
 ## 选择开发入口
 
-iPhone、iPad 和 Mac 在同一个 [Xcode 工程](Kazumi.xcodeproj)中开发，共用 [Core](Core/Package.swift)。整合期间从[整合分支](https://github.com/styxyyc/Kazumi-Native/tree/integration/apple-shared-core)检出并向该分支提交相关改动。合并后统一向 main 提交。旧 macos 分支和平台标签用于复现历史版本。
+iPhone、iPad 和 Mac 在同一个 [Xcode 工程](Kazumi.xcodeproj)中开发，共用 [Core](Core/Package.swift)。整合期间按[基础检查](https://github.com/styxyyc/Kazumi-Native/pull/1)、[共享核心](https://github.com/styxyyc/Kazumi-Native/pull/2)、[版本管理](https://github.com/styxyyc/Kazumi-Native/pull/3)的顺序审阅。需要完整工程可从[含三项改动的分支](https://github.com/styxyyc/Kazumi-Native/tree/integration/apple-release-validation)检出。合并后统一以 main 为基础开 PR。旧 macos 分支和平台标签用于复现历史版本。
 
 | 设备 | Xcode 方案 | 本地验收 |
 | --- | --- | --- |
 | iPhone / iPad | Kazumi | 分别运行 bash Scripts/CI/check.sh phone 和 bash Scripts/CI/check.sh pad |
-| Mac | KazumiMac | bash Scripts/CI/check.sh mac |
+| Mac（Apple 芯片） | KazumiMac | bash Scripts/CI/check.sh mac |
 
 详见[构建与测试](DEVELOPMENT.md)、[共享核心决策](Documentation/AppleIntegration.md)、[必需检查](Documentation/CI.md)和[设计约定](DESIGN_SYSTEM.md)。
 
