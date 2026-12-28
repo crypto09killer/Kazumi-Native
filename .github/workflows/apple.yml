@@ -43,8 +43,8 @@ jobs:
     name: Swift offline
     needs: plan
     if: needs.plan.outputs.apps == 'true'
-    # Use a separate GitHub-hosted pool for the macOS Swift package.
-    runs-on: macos-26-intel
+    # GitHub-hosted Apple silicon. iOS-specific SDKs are only required by mobile tests and packaging.
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,10 +58,11 @@ jobs:
     if: needs.plan.outputs.apps == 'true'
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         target: ${{ fromJSON(needs.plan.outputs.targets) }}
     # The iOS 27 simulator SDK requires the Xcode 27 Apple Silicon image.
-    runs-on: ${{ matrix.target == 'mac' && 'macos-26-intel' || 'xcode-27' }}
+    runs-on: ${{ matrix.target == 'mac' && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,7 +98,7 @@ jobs:
   network:
     name: Optional public services
     if: github.event_name == 'workflow_dispatch' && inputs.network
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
