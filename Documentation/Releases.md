@@ -65,7 +65,7 @@ git worktree add --detach "$scratch/mobile" v0.2.4
 python3 Scripts/PrepareAssets.py
 for source in "$scratch/mobile" "$PWD"; do
     (cd "$source" && xcodebuild -project Kazumi.xcodeproj -scheme Kazumi -configuration Debug \
-        -destination 'generic/platform=iOS Simulator' -jobs 2 -disableAutomaticPackageResolution \
+        -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -jobs 2 -disableAutomaticPackageResolution \
         -derivedDataPath "$source/.builds/upgrade-dd" build-for-testing)
 done
 for family in phone pad; do
