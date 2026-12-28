@@ -16,13 +16,13 @@
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 0.2.3 未签名 IPA"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 0.2.4 DMG"></a>
   <br>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows 1.0.3 x64 安装包 MSI"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows 1.0.4 x64 安装包 MSI"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.5/Kazumi-Android-0.5.5.apk"><img src="Documentation/Brand/DownloadAndroid.svg" width="210" alt="下载 Android 0.5.5 正式版 APK"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.4/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap"><img src="Documentation/Brand/DownloadHarmonyOS.svg" width="210" alt="下载 HarmonyOS 0.1.4 未签名预览版 HAP"></a>
   <br>
   <sub>
     <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3">iOS / iPadOS 0.2.3</a> · 需重签　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3">macOS 0.2.4</a> · 临时签名，未公证<br>
-    <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.3">Windows 1.0.3</a> · x64 未签名预发行版　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.5">Android 0.5.5</a> · 正式版，需 Android 14+<br>
+    <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.4">Windows 1.0.4</a> · x64 未签名预发行版　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.5">Android 0.5.5</a> · 正式版，需 Android 14+<br>
     <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.4">HarmonyOS 0.1.4</a> · 未签名预览版，手机和平板共用
   </sub>
 </p>
@@ -106,11 +106,13 @@ Mac 0.2.4 和 iOS / iPadOS 0.2.3 共用[发布页](https://github.com/styxyyc/Ka
 
 ### Windows · Windows 10 1809 及以上 / Windows 11 x64
 
-[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.3) · [使用指南](Documentation/Windows.md)
+[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.4) · [使用指南](Documentation/Windows.md)
 
 双击 MSI 为当前账户安装，首次安装可输入路径或点「浏览」选择空文件夹。升级和修复沿用原目录。换盘时请先卸载再安装，媒体库和设置会保留。使用便携版时，将 ZIP 完整解压到独立的可写文件夹，再运行 `Kazumi.exe`。
 
 两个包均已包含 .NET 和 LibVLC。当前预发行版未签名，请先核对下载来源与校验值。暂无 ARM64 原生包。打开主窗口的 **设置 → 软件更新** 可检查 Windows 预发行版。
+
+本版修复了切换画质后无声的问题，任务栏改用原图中的播放键和 K 形阴影。若播放器提示 Windows 已将 Kazumi 静音，点击扬声器或按 **M** 恢复。[播放与声音](Documentation/Windows.md#播放与声音)
 
 首次使用 Windows 版，可从 **设置 → 视频源规则 → 直连规则** 选择 guangsu、mdzy 或 lzizy。三条规则可离线安装，启用后会把公开片名或搜索词发给对应站点。只使用可信且有权访问的来源。详见[选源与网络设置](Documentation/Windows.md#直连规则与网络)。
 

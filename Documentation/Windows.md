@@ -1,14 +1,14 @@
-# Windows 1.0.3 预发行版
+# Windows 1.0.4 预发行版
 
-[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.3)
+[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.4)
 
 ## 安装与更新
 
 适用于 Windows 10 1809 及以上和 Windows 11 x64。两个发行包内都包含 .NET 和 LibVLC，任选一个即可。当前预发行版未签名，尚无 ARM64 原生包。下载后在 PowerShell 中运行相应命令，与上方对应的 SHA-256 文件比对。
 
 ```powershell
-Get-FileHash .\Kazumi-1.0.3-win-x64.msi -Algorithm SHA256
-Get-FileHash .\Kazumi-1.0.3-win-x64.zip -Algorithm SHA256
+Get-FileHash .\Kazumi-1.0.4-win-x64.msi -Algorithm SHA256
+Get-FileHash .\Kazumi-1.0.4-win-x64.zip -Algorithm SHA256
 ```
 
 - **安装版**　双击 MSI，输入安装路径，或点「浏览…」选择本地空文件夹。可恢复默认目录 `%LOCALAPPDATA%\Programs\Kazumi Native`，安装完成后可直接打开 Kazumi。
@@ -26,10 +26,16 @@ Get-FileHash .\Kazumi-1.0.3-win-x64.zip -Algorithm SHA256
 - 鼠标停在海报上时可以直接上下滚动整页。Shift + 滚轮或横向滚轮可左右浏览片架。
 - 点击左下角「设置」或按 Ctrl + 逗号，在主窗口调整偏好。按 Esc、Alt + ← 或点返回箭头会先关闭弹窗，再逐层返回原来的页面。折叠侧栏和后台检查更新不会清空当前的代理或 WebDAV 表单。
 - 角色与配音头像从顶部取景。首页优先加载大图和视野附近的海报。拖动窗口边缘时保留当前播放画面。
-- 主窗口标志按 32 个逻辑像素显示，任务栏和开始菜单使用适配系统缩放的多尺寸图标。
+- 主窗口标志按 32 个逻辑像素显示。任务栏、开始菜单、播放器和安装向导保留原图的播放键、渐变与 K 形阴影，去掉白色底板。[查看原图与透明版对照](https://github.com/styxyyc/Kazumi-Native/blob/windows-v1.0.4/docs/screenshots/windows-taskbar.png)
 - 主窗口、播放器和安装向导使用系统阴影。Windows 10 在普通窗口边缘加了一条细线，最大化和全屏时隐藏。
 
 [查看设置与返回操作](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/LIBRARY.md#设置与返回)
+
+## 播放与声音
+
+在「更多 → 画面与画质」选择画质上限。播放可跳转的多档视频时，播放器会从原进度继续，保留暂停与手动静音状态。网络与来源会影响实际档位。
+
+旧版可能在退出播放器后留下 Windows 应用静音。看到提示后，点击播放器底部的扬声器或按 M，只恢复 Kazumi 的声音。若仍然无声，检查 Windows 音量合成器中的输出设备、应用音量和播放器的「字幕与音轨」。
 
 ## 直连规则与网络
 
