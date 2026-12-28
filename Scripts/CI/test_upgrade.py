@@ -29,6 +29,22 @@ class UpgradeTests(unittest.TestCase):
                 path.write_bytes(plistlib.dumps({**info, key: value}))
                 validate_app(self.root, "1.4.3", "24")
 
+    def test_saved_reports_the_specific_fixture_mismatch(self):
+        entry = {"shelf": 3, "files": {"1": {}, "2": {}}, "progress": {"1": {"elapsed": 12}}}
+        for change, reason in (
+            ({"shelf": 2}, "追番状态"),
+            ({"files": {"1": {}}}, "2 条视频记录，实际为 1"),
+            ({"progress": {}}, "第 1 集进度缺失"),
+            ({"progress": {"1": {"elapsed": float("nan")}}}, "第 1 集进度缺失或无效"),
+            ({"progress": {"1": {"elapsed": 11.99}}}, "第 1 集进度应至少为 12 秒，实际为 11.99 秒"),
+            ({}, "视频副本"),  # Exactly 12 seconds passes the history check.
+        ):
+            library = (self.root, {"show": {**entry, **change}})
+            with self.subTest(change=change), patch("upgrade.library", return_value=library):
+                with self.assertRaises(ValueError) as error:
+                    saved("device", "example")
+                self.assertIn(reason, str(error.exception))
+
     def test_identical_names_do_not_hide_data_loss_or_changes(self):
         entry = {"shelf": 3, "files": {"1": {}, "2": {}}, "progress": {"1": {"elapsed": 17}}}
         for episode in ("one", "two"):
