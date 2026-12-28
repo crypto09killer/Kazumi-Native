@@ -41,6 +41,8 @@ KazumiTests/SeasonExample.plist
 *.der
 *.keychain*
 *.xcconfig
+!/Config/Versions.xcconfig
+*.dmg
 .netrc
 .netrc.*
 id_rsa*

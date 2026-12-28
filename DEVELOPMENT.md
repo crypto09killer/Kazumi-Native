@@ -6,6 +6,8 @@
 
 ## Apple 三端检查
 
+版本与构建号集中在 [Versions.xcconfig](Config/Versions.xcconfig)。参见[发布演练和校验步骤](Documentation/Releases.md#开发者验证)。
+
 从同一提交打开 [Kazumi.xcodeproj](Kazumi.xcodeproj)。移动端选择 Kazumi，桌面端选择 KazumiMac 和运行 macOS 26+ 的 Mac。首次打开前执行下列资源生成命令。[整合记录](Documentation/AppleIntegration.md)说明了基线、分歧和自动检查条件。
 
 ```sh

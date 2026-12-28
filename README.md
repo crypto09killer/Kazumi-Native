@@ -59,6 +59,8 @@ Mac 0.2.4 的安装包保留在 [v0.2.3 发布页](https://github.com/styxyyc/Ka
 
 ## 参与维护
 
+[历史安装包、完整提交与 SHA-256](Documentation/Releases.md) · [版本和升级说明](Documentation/Releases.md#升级前后)
+
 欢迎一起改进分集匹配、播放续接和窗口布局。[贡献指南](CONTRIBUTING.md)列出了统一工程的构建与测试入口。反馈问题请使用[本仓库 Issues](https://github.com/styxyyc/Kazumi-Native/issues)。
 
 维护者已在 iPhone 和 iPad 真机试用，未反馈明显问题，未记录具体构建号。各版本的测试环境和覆盖范围见[三端验证记录](TEST_REPORT.md)和 [Mac 0.2.4 历史记录](https://github.com/styxyyc/Kazumi-Native/blob/macos-v0.2.4/TEST_REPORT.md)。
