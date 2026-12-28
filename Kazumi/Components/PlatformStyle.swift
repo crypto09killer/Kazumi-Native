@@ -5,7 +5,8 @@ extension PlayRequest {
     func episodeLabel(_ index: Int) -> String {
         #if os(macOS)
         if index > 0, !episodes.isEmpty {
-            let episode = index <= episodes.count && episodes[index - 1].number == index
+            let episode =
+                index <= episodes.count && episodes[index - 1].number == index
                 ? episodes[index - 1] : episodes.first { $0.number == index }
             if let episode, !episode.ordinal.isEmpty, episode.ordinal != String(index) {
                 return "\(episode.label)（本季第 \(index) 集）"
@@ -119,13 +120,14 @@ extension View {
         #if os(macOS)
         self
         #else
-        let type: UIKeyboardType = switch kind {
-        case .standard: .default
-        case .url: .URL
-        case .ascii: .asciiCapable
-        case .digits: .numberPad
-        case .port: .numbersAndPunctuation
-        }
+        let type: UIKeyboardType =
+            switch kind {
+            case .standard: .default
+            case .url: .URL
+            case .ascii: .asciiCapable
+            case .digits: .numberPad
+            case .port: .numbersAndPunctuation
+            }
         return keyboardType(type)
         #endif
     }

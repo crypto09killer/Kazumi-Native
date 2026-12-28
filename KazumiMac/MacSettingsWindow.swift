@@ -131,8 +131,10 @@ private struct MacGeneralPreferences: View {
                 } label: {
                     LabeledContent("自定义首页", value: "显示 \(app.home.visible.count) 个栏目")
                 }
-                Toggle("自动轮播精选推荐", isOn: Binding(
-                    get: { !pauseShowcase }, set: { pauseShowcase = !$0 }))
+                Toggle(
+                    "自动轮播精选推荐",
+                    isOn: Binding(
+                        get: { !pauseShowcase }, set: { pauseShowcase = !$0 }))
             }
             if let issue = app.services.issue {
                 Section("账号与服务") {
@@ -151,7 +153,11 @@ private struct MacGeneralPreferences: View {
                 ZStack {
                     preview(dark: value == "dark")
                     if value == "system" {
-                        preview(dark: true).mask { HStack(spacing: 0) { Color.clear; Color.black } }
+                        preview(dark: true).mask {
+                            HStack(spacing: 0) {
+                                Color.clear; Color.black
+                            }
+                        }
                     }
                 }
                 .frame(width: 82, height: 52)

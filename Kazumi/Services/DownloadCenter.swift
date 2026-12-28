@@ -45,7 +45,8 @@ final class DownloadCenter {
             #if os(macOS)
             // Direct files can start immediately while the Mac app is running.
             // AVAssetDownloadURLSession requires a system-managed configuration.
-            let config: URLSessionConfiguration = suffix == ".files"
+            let config: URLSessionConfiguration =
+                suffix == ".files"
                 ? .ephemeral : .background(withIdentifier: scope + suffix)
             #else
             let config = URLSessionConfiguration.background(withIdentifier: scope + suffix)

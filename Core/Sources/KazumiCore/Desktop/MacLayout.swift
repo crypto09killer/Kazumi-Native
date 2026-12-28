@@ -63,8 +63,9 @@ public struct MacPosterGrid: Equatable, Sendable {
         let cappedColumns = min(16, columns)
         let ahead = min(16, max(cappedColumns * 2, visible.count))
         let remaining = count - start
-        return Lookahead(covers: start..<(start + min(remaining, ahead)),
-                         needsPage: remaining <= max(ahead, cappedColumns * 3))
+        return Lookahead(
+            covers: start..<(start + min(remaining, ahead)),
+            needsPage: remaining <= max(ahead, cappedColumns * 3))
     }
 }
 

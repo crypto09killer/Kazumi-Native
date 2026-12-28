@@ -138,16 +138,16 @@ struct FolderReview: View {
     @ViewBuilder private var actions: some View {
         Button("仅入库", systemImage: "square.stack") { start(play: false) }
             #if os(macOS)
-            .buttonStyle(.bordered)
+        .buttonStyle(.bordered)
             #else
-            .buttonStyle(.glass)
+        .buttonStyle(.glass)
             #endif
             .accessibilityIdentifier("folderSave")
         Button("导入并播放", systemImage: "play.fill") { start(play: true) }
             #if os(macOS)
-            .buttonStyle(.borderedProminent)
+        .buttonStyle(.borderedProminent)
             #else
-            .buttonStyle(.glassProminent)
+        .buttonStyle(.glassProminent)
             #endif
             .accessibilityIdentifier("folderPlay")
     }

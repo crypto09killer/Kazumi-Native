@@ -24,7 +24,8 @@ final class MacWorkspace {
     init(app: AppModel = AppModel()) { self.app = app }
 
     var canOpen: Bool {
-        app.sheet == nil && app.notice == nil && !app.resolving && !choosingFiles && !choosingFolder && scanning == nil
+        app.sheet == nil && app.notice == nil && !app.resolving && !choosingFiles && !choosingFolder
+            && scanning == nil
     }
 
     // History, favorites, local media and individual lists are sidebar roots.

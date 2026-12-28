@@ -27,13 +27,17 @@ struct MacLibraryWindow: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .focusedSceneValue(\.kazumiBrowserPath, removingGroup == nil && workspace.canOpen ? workspace.browserPath : nil)
+        .focusedSceneValue(
+            \.kazumiBrowserPath, removingGroup == nil && workspace.canOpen ? workspace.browserPath : nil
+        )
         .overlay { loading }
         .dropDestination(for: IncomingMovie.self, isEnabled: workspace.canOpen) { movies, _ in
             app.receiveMovies(movies)
         }
-        .fileImporter(isPresented: $workspace.choosingFiles, allowedContentTypes: IncomingMovie.types,
-                      allowsMultipleSelection: true) { result in
+        .fileImporter(
+            isPresented: $workspace.choosingFiles, allowedContentTypes: IncomingMovie.types,
+            allowsMultipleSelection: true
+        ) { result in
             do { workspace.receive(try result.get()) } catch { app.notice = readableError(error) }
         }
         .fileImporter(isPresented: $workspace.choosingFolder, allowedContentTypes: [.folder]) { result in
@@ -122,12 +126,16 @@ struct MacLibraryWindow: View {
         List(selection: selection) {
             Section {
                 Label("首页", systemImage: "house").tag(LibrarySection.home).accessibilityIdentifier("macHome")
-                Label("媒体库", systemImage: "square.stack").tag(LibrarySection.library).accessibilityIdentifier("macLibrary")
-                Label("时间表", systemImage: "calendar").tag(LibrarySection.schedule).accessibilityIdentifier("macSchedule")
-                Label("搜索", systemImage: "magnifyingglass").tag(LibrarySection.search).accessibilityIdentifier("macSearch")
+                Label("媒体库", systemImage: "square.stack").tag(LibrarySection.library).accessibilityIdentifier(
+                    "macLibrary")
+                Label("时间表", systemImage: "calendar").tag(LibrarySection.schedule).accessibilityIdentifier(
+                    "macSchedule")
+                Label("搜索", systemImage: "magnifyingglass").tag(LibrarySection.search).accessibilityIdentifier(
+                    "macSearch")
             }
             Section("快速访问") {
-                Label("喜爱", systemImage: "heart").tag(LibrarySection.favorites).accessibilityIdentifier("macFavorites")
+                Label("喜爱", systemImage: "heart").tag(LibrarySection.favorites).accessibilityIdentifier(
+                    "macFavorites")
                 Label("观看历史", systemImage: "clock.arrow.circlepath").tag(LibrarySection.history)
                     .accessibilityIdentifier("macHistory")
                 Label("本地媒体", systemImage: "internaldrive").tag(LibrarySection.local)
@@ -150,7 +158,8 @@ struct MacLibraryWindow: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 if app.ruleStore.loadError == nil,
-                    app.ruleStore.rules.isEmpty || app.ruleSetup.busy || app.ruleSetup.message != nil {
+                    app.ruleStore.rules.isEmpty || app.ruleSetup.busy || app.ruleSetup.message != nil
+                {
                     MacInstallRulesButton(compact: true)
                 }
                 Button {
@@ -165,7 +174,9 @@ struct MacLibraryWindow: View {
                 .help("从直连备选或当前仓库选择要安装的规则")
                 .accessibilityIdentifier("macBrowseRules")
                 if let session = workspace.player {
-                    Button { openWindow(id: "player") } label: {
+                    Button {
+                        openWindow(id: "player")
+                    } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(session.show.title).lineLimit(1).fontWeight(.medium)
@@ -186,13 +197,15 @@ struct MacLibraryWindow: View {
                             .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                             .contentShape(Rectangle())
                     }
-                        .accessibilityIdentifier("macSettings")
-                    Button { workspace.choosingFolder = true } label: {
+                    .accessibilityIdentifier("macSettings")
+                    Button {
+                        workspace.choosingFolder = true
+                    } label: {
                         Label("导入文件夹", systemImage: "folder.badge.plus")
                             .frame(width: 32, height: 32).contentShape(Rectangle())
                     }
-                        .labelStyle(.iconOnly).accessibilityIdentifier("macImportFolder")
-                        .help("导入文件夹  ⇧⌘O").disabled(!workspace.canOpen)
+                    .labelStyle(.iconOnly).accessibilityIdentifier("macImportFolder")
+                    .help("导入文件夹  ⇧⌘O").disabled(!workspace.canOpen)
                 }
                 .buttonStyle(.borderless)
                 .font(.system(size: 14, weight: .medium))
@@ -207,8 +220,11 @@ struct MacLibraryWindow: View {
                 switch app.tab {
                 case .home: HomeView()
                 case .library:
-                    if let root = workspace.libraryRoot { destination(root) }
-                    else { MacCollectionView(collection: .library) }
+                    if let root = workspace.libraryRoot {
+                        destination(root)
+                    } else {
+                        MacCollectionView(collection: .library)
+                    }
                 case .schedule: ScheduleView().id(app.scheduleGeneration)
                 case .search: SearchView()
                 }

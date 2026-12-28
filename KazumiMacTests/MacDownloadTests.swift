@@ -70,7 +70,9 @@ import XCTest
             let ready = ContinuousClock.now + .seconds(18)
             while !screen.isReadyForDisplay || !player.engine.playing || player.engine.position < 0.25 {
                 if let issue = player.issue { throw MediaError.message(issue) }
-                guard ContinuousClock.now < ready else { throw MediaError.message(local.pathExtension + " 离线视频播放超时") }
+                guard ContinuousClock.now < ready else {
+                    throw MediaError.message(local.pathExtension + " 离线视频播放超时")
+                }
                 try await Task.sleep(for: .milliseconds(100))
             }
             XCTAssertEqual(player.track.url, local)

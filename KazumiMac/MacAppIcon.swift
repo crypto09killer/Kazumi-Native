@@ -141,7 +141,9 @@ struct MacLaunchTransition: ViewModifier {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                         .onAppear {
-                            withAnimation(.linear(duration: KazumiLaunchMark.duration), completionCriteria: .removed) {
+                            withAnimation(
+                                .linear(duration: KazumiLaunchMark.duration), completionCriteria: .removed
+                            ) {
                                 progress = 1
                             } completion: {
                                 workspace.didLaunch = true

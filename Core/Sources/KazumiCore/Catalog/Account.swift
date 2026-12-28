@@ -124,8 +124,9 @@ public struct BangumiAccount: Sendable {
     }
 
     public func collections(_ profile: BangumiProfile) async throws -> [CollectedShow] {
-        let rows: [CollectedShow] = try await pages(try path(profile), filters: ["subject_type": "2"],
-                                                   limit: 50, strict: false, decode: CollectedShow.init)
+        let rows: [CollectedShow] = try await pages(
+            try path(profile), filters: ["subject_type": "2"],
+            limit: 50, strict: false, decode: CollectedShow.init)
         return rows.unique()
     }
 
@@ -154,11 +155,14 @@ public struct BangumiAccount: Sendable {
             let response = try JSONValue(data: await fetch(request))
             try Task.checkCancellation()
             guard case .array(let list) = response["data"], let count = response["total"].int,
-                  (0...50_000).contains(count) else {
+                (0...50_000).contains(count)
+            else {
                 throw MediaError.unexpectedData
             }
-            if strict, (total != nil && total != count) || offset + list.count > count
-                || (response["offset"].int ?? offset) != offset || list.count > limit {
+            if strict,
+                (total != nil && total != count) || offset + list.count > count
+                    || (response["offset"].int ?? offset) != offset || list.count > limit
+            {
                 throw MediaError.message("读取期间线上收藏发生变化，请重新同步。")
             }
             total = count
@@ -195,7 +199,7 @@ public struct BangumiAccount: Sendable {
         _ id: Int, profile expected: BangumiProfile, from previous: [TrackedEpisode], watched: Bool
     ) async throws {
         guard id > 0, !previous.isEmpty, previous.count <= 50, Set(previous.map(\.id)).count == previous.count,
-              previous.allSatisfy({ $0.id > 0 && $0.state == (watched ? 0 : 2) })
+            previous.allSatisfy({ $0.id > 0 && $0.state == (watched ? 0 : 2) })
         else { throw MediaError.unexpectedData }
         let current = try await profile()
         guard current.id == expected.id, try await rating(id, profile: current) != nil else {
@@ -206,9 +210,12 @@ public struct BangumiAccount: Sendable {
             throw MediaError.message("其他设备刚刚修改了分集，请重新同步。")
         }
         try Task.checkCancellation()
-        var request = try api.request("/v0/users/-/collections/\(id)/episodes",
-                                      body: .object(["episode_id": .array(previous.map { .int($0.id) }),
-                                                     "type": .int(watched ? 2 : 0)]), token: token)
+        var request = try api.request(
+            "/v0/users/-/collections/\(id)/episodes",
+            body: .object([
+                "episode_id": .array(previous.map { .int($0.id) }),
+                "type": .int(watched ? 2 : 0),
+            ]), token: token)
         request.httpMethod = "PATCH"
         _ = try await fetch(request)
     }

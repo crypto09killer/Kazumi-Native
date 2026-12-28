@@ -170,7 +170,7 @@ struct EpisodeRows: View {
         return HStack(spacing: 5) {
             play(episode) { row(episode, mark: mark) }
                 #if os(macOS)
-                .contextMenu { actions(episode, mark: mark) }
+            .contextMenu { actions(episode, mark: mark) }
                 #endif
             Menu {
                 actions(episode, mark: mark)
@@ -178,14 +178,14 @@ struct EpisodeRows: View {
                 Image(systemName: "ellipsis").foregroundStyle(.secondary)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     #if !os(macOS)
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     #endif
             }
             #if os(macOS)
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             #endif
             .accessibilityLabel("第 \(episode.ordinal) 集操作")
-                .accessibilityIdentifier("episodeActions-\(episode.number)")
+            .accessibilityIdentifier("episodeActions-\(episode.number)")
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 

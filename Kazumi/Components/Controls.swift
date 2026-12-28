@@ -30,8 +30,10 @@ struct ShelfControls: View {
             }
         }
         if entry?.shelf != nil {
-            Button(app.tracking.enabled && show.id > 0 ? "仅在本机取消追番" : "取消追番",
-                   systemImage: "minus.circle", role: .destructive) { app.setShelf(show, nil) }
+            Button(
+                app.tracking.enabled && show.id > 0 ? "仅在本机取消追番" : "取消追番",
+                systemImage: "minus.circle", role: .destructive
+            ) { app.setShelf(show, nil) }
         }
     }
 }

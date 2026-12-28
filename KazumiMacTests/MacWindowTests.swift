@@ -18,8 +18,10 @@ import XCTest
         return window
     }
 
-    private func capture(_ name: String, _ window: NSWindow, width: Int, height: Int,
-                         dark: Bool = false) async throws {
+    private func capture(
+        _ name: String, _ window: NSWindow, width: Int, height: Int,
+        dark: Bool = false
+    ) async throws {
         let expected = NSSize(width: width, height: height)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.setContentSize(expected)

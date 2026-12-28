@@ -171,14 +171,19 @@ struct MacCommands: Commands {
                 Group {
                     Button(session.engine.intendsPlayback ? "暂停" : "播放") { session.toggle() }
                     Button("上一集") { changeEpisode(-1, in: session) }
-                        .keyboardShortcut(playerShortcuts == true ? KeyboardShortcut(.leftArrow, modifiers: .command) : nil)
+                        .keyboardShortcut(
+                            playerShortcuts == true ? KeyboardShortcut(.leftArrow, modifiers: .command) : nil
+                        )
                         .disabled(!session.hasPrevious || session.together.active)
                     Button("下一集") { changeEpisode(1, in: session) }
-                        .keyboardShortcut(playerShortcuts == true ? KeyboardShortcut(.rightArrow, modifiers: .command) : nil)
+                        .keyboardShortcut(
+                            playerShortcuts == true ? KeyboardShortcut(.rightArrow, modifiers: .command) : nil
+                        )
                         .disabled(!session.hasNext || session.together.active)
                 }
-                .disabled(session.showingSheet || session.notice != nil || session.locked
-                    || session.renderer.active || session.renderer.preparing || session.issue != nil)
+                .disabled(
+                    session.showingSheet || session.notice != nil || session.locked
+                        || session.renderer.active || session.renderer.preparing || session.issue != nil)
                 Divider()
                 Button("显示播放器") { openWindow(id: "player") }
             } else {
@@ -197,7 +202,8 @@ struct MacCommands: Commands {
         // equivalents are scoped to the active video window.
         if NSApp.currentEvent?.type == .keyDown {
             guard playerShortcuts == true, workspace.videoWindow?.macPlayerInput.allowsShortcuts == true,
-                NSApp.currentEvent?.isARepeat != true else { return }
+                NSApp.currentEvent?.isARepeat != true
+            else { return }
         }
         session.select(session.index + offset)
     }

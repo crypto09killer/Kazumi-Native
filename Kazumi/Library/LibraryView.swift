@@ -47,7 +47,7 @@ struct LibraryView: View {
                 #else
                 .frame(maxWidth: wideLayout ? 650 : .infinity, alignment: .leading)
                 #endif
-                    .padding(.horizontal, inset)
+                .padding(.horizontal, inset)
                 if !app.downloads.jobs.isEmpty {
                     NavigationLink(value: Destination.storage) {
                         Label("下载任务 · \(app.downloads.jobs.count)", systemImage: "arrow.down.circle")
@@ -92,9 +92,9 @@ struct LibraryView: View {
                                 }
                             }
                         }.scrollIndicators(.hidden).contentMargins(.horizontal, inset, for: .scrollContent)
-                        #if os(macOS)
+                            #if os(macOS)
                         .macPaging(itemWidth: 206, spacing: 12, inset: inset, label: "片单")
-                        #endif
+                            #endif
                     }
                 }
                 VStack(alignment: .leading, spacing: 10) {

@@ -102,7 +102,8 @@ final class Integrations {
         do {
             let revision = identityRevision
             if let saved = try await vault.read(SignedInAccount.self, for: .bangumi),
-               revision == identityRevision, account == nil {
+                revision == identityRevision, account == nil
+            {
                 account = BangumiAccount(token: saved.token)
                 profile = saved.profile
                 accountChanged?(account, profile)

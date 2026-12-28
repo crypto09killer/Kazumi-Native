@@ -8,8 +8,10 @@ private actor TrackingTape {
 }
 
 private let viewer = Data(#"{"id":61,"username":"viewer"}"#.utf8)
-private let title = #"{"subject_id":41,"subject_type":2,"type":3,"rate":7,"private":false,"updated_at":"2026-11-01T12:00:00Z","ep_status":1,"subject":{"id":41,"name":"测试"}} "#
-private let episodes = Data("""
+private let title =
+    #"{"subject_id":41,"subject_type":2,"type":3,"rate":7,"private":false,"updated_at":"2026-11-01T12:00:00Z","ep_status":1,"subject":{"id":41,"name":"测试"}} "#
+private let episodes = Data(
+    """
     {"total":3,"data":[
     {"type":0,"updated_at":0,"episode":{"subject_id":41,"type":0,"id":72,"sort":14}},
     {"type":2,"updated_at":1,"episode":{"subject_id":41,"type":1,"id":70,"sort":1}},
@@ -44,16 +46,23 @@ private let episodes = Data("""
     try await api.updateEpisodes(41, profile: profile, from: [list[1]], watched: true)
     try await api.updateEpisodes(41, profile: profile, from: [list[0]], watched: false)
     let requests = await tape.calls
-    #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "Cache-Control") == "no-store"
-        && $0.url?.host == "api.bgm.tv" && $0.value(forHTTPHeaderField: "Authorization") == "Bearer fixture" })
+    #expect(
+        requests.allSatisfy {
+            $0.value(forHTTPHeaderField: "Cache-Control") == "no-store"
+                && $0.url?.host == "api.bgm.tv" && $0.value(forHTTPHeaderField: "Authorization") == "Bearer fixture"
+        })
     let mutations = requests.filter { $0.httpMethod == "PATCH" }
-    #expect(mutations.compactMap { $0.url?.path } == ["/v0/users/-/collections/41",
-        "/v0/users/-/collections/41/episodes", "/v0/users/-/collections/41/episodes"])
-    #expect(try mutations.map { try JSONValue(data: #require($0.httpBody)) } == [
-        .object(["type": .int(4)]),
-        .object(["type": .int(2), "episode_id": .array([.int(72)])]),
-        .object(["type": .int(0), "episode_id": .array([.int(71)])]),
-    ])
+    #expect(
+        mutations.compactMap { $0.url?.path } == [
+            "/v0/users/-/collections/41",
+            "/v0/users/-/collections/41/episodes", "/v0/users/-/collections/41/episodes",
+        ])
+    #expect(
+        try mutations.map { try JSONValue(data: #require($0.httpBody)) } == [
+            .object(["type": .int(4)]),
+            .object(["type": .int(2), "episode_id": .array([.int(72)])]),
+            .object(["type": .int(0), "episode_id": .array([.int(71)])]),
+        ])
 }
 
 @Test func invalidSnapshotsOrStaleEpisodesStopBeforeSubmitting() async throws {
@@ -71,10 +80,14 @@ private let episodes = Data("""
     }
     let profile = try await api.profile()
     await #expect(throws: MediaError.self) { try await api.trackedSubjects(profile) }
-    for old in [TrackedEpisode(id: 74, sort: 15, state: 0, updatedAt: 0),
-                TrackedEpisode(id: 71, sort: 13, state: 0, updatedAt: 0),
-                TrackedEpisode(id: 72, sort: 14, state: 1, updatedAt: 0)] {
-        await #expect(throws: MediaError.self) { try await api.updateEpisodes(41, profile: profile, from: [old], watched: true) }
+    for old in [
+        TrackedEpisode(id: 74, sort: 15, state: 0, updatedAt: 0),
+        TrackedEpisode(id: 71, sort: 13, state: 0, updatedAt: 0),
+        TrackedEpisode(id: 72, sort: 14, state: 1, updatedAt: 0),
+    ] {
+        await #expect(throws: MediaError.self) {
+            try await api.updateEpisodes(41, profile: profile, from: [old], watched: true)
+        }
     }
     await #expect(throws: MediaError.self) { try await api.trackedEpisodes(-8) }
     #expect(await tape.calls.allSatisfy { $0.httpMethod == "GET" })
@@ -83,7 +96,8 @@ private let episodes = Data("""
 @Test func episodePaginationDoesNotReassignAmbiguousNumbers() async throws {
     let api = BangumiAccount(token: "fixture") { req in
         let id = req.url?.query?.contains("offset=0") == true ? 78 : 79
-        return Data("""
+        return Data(
+            """
             {"total":2,"data":[{"type":0,"updated_at":0,"episode":{"subject_id":41,"type":0,"id":\(id),"sort":15}}]}
             """.utf8)
     }

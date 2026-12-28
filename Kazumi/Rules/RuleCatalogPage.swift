@@ -290,7 +290,11 @@ private struct CatalogRow: View {
                         Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                     }
                     Text(version + (item.antiCrawlerEnabled == true ? " · 可能要求网站验证" : ""))
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        #if os(macOS)
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                        #else
+                    .font(.caption).foregroundStyle(.secondary)
+                        #endif
                     if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -313,12 +317,22 @@ private struct CatalogRow: View {
                 Button {
                     apply(kind)
                 } label: {
-                    Text(failure == nil ? kind.rawValue : "重试").font(.system(size: 13, weight: .semibold))
-                        .frame(minWidth: 50, minHeight: 24).contentShape(Rectangle())
+                    Text(failure == nil ? kind.rawValue : "重试")
+                        #if os(macOS)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(minWidth: 50, minHeight: 24).contentShape(Rectangle())
+                        #else
+                    .font(.subheadline.weight(.semibold)).frame(minWidth: 41, minHeight: 24)
+                        #endif
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                .disabled(installer.busy)
+                #if os(macOS)
+                .buttonStyle(.borderedProminent)
                 .help("只" + kind.rawValue + " " + item.name)
+                #else
+                .buttonStyle(.bordered)
+                #endif
+                .buttonBorderShape(.capsule)
+                .disabled(installer.busy)
                 .accessibilityLabel((failure == nil ? kind.rawValue : "重试") + " " + item.name)
                 .accessibilityIdentifier("catalogApply-\(item.id)")
             }

@@ -4,9 +4,10 @@ import XCTest
     private func launch(_ flags: [String] = [], runID: UUID = UUID()) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = [
-            "-UITesting", "-TestRunId", runID.uuidString, "-ApplePersistenceIgnoreState", "YES"
-        ] + flags
+        app.launchArguments =
+            [
+                "-UITesting", "-TestRunId", runID.uuidString, "-ApplePersistenceIgnoreState", "YES",
+            ] + flags
         app.launch()
         app.activate()
         if !app.windows.firstMatch.waitForExistence(timeout: 2) {
@@ -43,7 +44,8 @@ import XCTest
         let state = element(app, "playPause")
         print("Player before full screen", original.size, button.label, state.label)
         func waitForAction(_ label: String) -> XCTWaiter.Result {
-            let check = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: button)
+            let check = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label == %@", label), object: button)
             return XCTWaiter.wait(for: [check], timeout: 8)
         }
         app.typeKey("f", modifierFlags: [])

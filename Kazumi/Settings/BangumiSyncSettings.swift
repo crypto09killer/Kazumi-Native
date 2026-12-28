@@ -10,13 +10,20 @@ struct BangumiSyncSettings: View {
 
     var body: some View {
         Section {
-            Toggle("双向同步追番", isOn: Binding(get: { sync.enabled }, set: { value in
-                if value { confirmStart = true } else { sync.pause() }
-            }))
+            Toggle(
+                "双向同步追番",
+                isOn: Binding(
+                    get: { sync.enabled },
+                    set: { value in
+                        if value { confirmStart = true } else { sync.pause() }
+                    })
+            )
             .disabled(sync.accountID != profile.id || !app.canSyncLibrary)
             .accessibilityIdentifier("bangumiTracking")
-            .confirmationDialog("与 \(profile.nickname) 同步追番？", isPresented: $confirmStart,
-                                titleVisibility: .visible) {
+            .confirmationDialog(
+                "与 \(profile.nickname) 同步追番？", isPresented: $confirmStart,
+                titleVisibility: .visible
+            ) {
                 Button("同步追番和已看分集") { sync.enable(episodes: true) }
                 Button("只同步追番状态") { sync.enable(episodes: false) }
                 Button("取消", role: .cancel) {}
@@ -24,17 +31,30 @@ struct BangumiSyncSettings: View {
                 Text("首次同步会读取线上追番。此后在本机修改状态会自动提交，新建收藏仅自己可见。已有本机追番需另行选择上传。")
             }
             if sync.enabled {
-                Toggle("同步普通分集的已看标记", isOn: Binding(get: { sync.episodes }, set: { value in
-                    if value { sync.setEpisodes(true) }
-                    else if !sync.journal.changes.isEmpty { confirmStopEpisodes = true }
-                    else { sync.setEpisodes(false) }
-                }))
+                Toggle(
+                    "同步普通分集的已看标记",
+                    isOn: Binding(
+                        get: { sync.episodes },
+                        set: { value in
+                            if value {
+                                sync.setEpisodes(true)
+                            } else if !sync.journal.changes.isEmpty {
+                                confirmStopEpisodes = true
+                            } else {
+                                sync.setEpisodes(false)
+                            }
+                        })
+                )
                 .accessibilityIdentifier("bangumiWatched")
-                .confirmationDialog("停止分集同步并放弃待提交的分集修改？", isPresented: $confirmStopEpisodes,
-                                    titleVisibility: .visible) {
+                .confirmationDialog(
+                    "停止分集同步并放弃待提交的分集修改？", isPresented: $confirmStopEpisodes,
+                    titleVisibility: .visible
+                ) {
                     Button("停止分集同步", role: .destructive) { sync.setEpisodes(false) }
                     Button("取消", role: .cancel) {}
-                } message: { Text("本机播放记录和线上已看标记都会保留。") }
+                } message: {
+                    Text("本机播放记录和线上已看标记都会保留。")
+                }
                 if sync.busy {
                     HStack {
                         ProgressView().controlSize(.small)
@@ -73,7 +93,9 @@ struct BangumiSyncSettings: View {
             Text("跨设备追番")
         } footer: {
             if sync.enabled {
-                Text("在使用同一 Bangumi 账号的设备上分别开启。在看、想看、看完、搁置和抛弃会双向更新。取消追番只影响本机，线上删除请前往 Bangumi。具体播放位置、私人视频、片单和来源保留在本机。")
+                Text(
+                    "在使用同一 Bangumi 账号的设备上分别开启。在看、想看、看完、搁置和抛弃会双向更新。取消追番只影响本机，线上删除请前往 Bangumi。具体播放位置、私人视频、片单和来源保留在本机。"
+                )
             } else {
                 Text("默认只保存在本机。开启后自动检查线上改动，离线时保留待提交的修改。更改追番状态不会修改已有评分和可见范围。")
             }
@@ -99,8 +121,11 @@ struct BangumiSyncSettings: View {
                         .padding(.vertical, 4)
                     }
                 }
-            } header: { Text("状态不同，等待选择") }
-            footer: { Text("保留本机将按本机状态更新线上收藏。采用线上只更新本机追番状态，保留具体播放位置。") }
+            } header: {
+                Text("状态不同，等待选择")
+            } footer: {
+                Text("保留本机将按本机状态更新线上收藏。采用线上只更新本机追番状态，保留具体播放位置。")
+            }
         }
     }
 }
@@ -117,11 +142,13 @@ private struct ExistingTracking: View {
         let sync = app.tracking
         let candidates = app.library.collected.filter { entry in
             guard entry.id > 0, entry.shelf != nil, sync.journal.conflicts[entry.id] == nil,
-                  !sync.journal.suppressed.contains(entry.id) else { return false }
+                !sync.journal.suppressed.contains(entry.id)
+            else { return false }
             if sync.journal.base[entry.id] == nil && sync.journal.pending[entry.id] == nil { return true }
-            return includeEpisodes && sync.episodes && entry.progress.contains {
-                $0.value.completed && sync.journal.histories[entry.id]?.watched[$0.key] == nil
-            }
+            return includeEpisodes && sync.episodes
+                && entry.progress.contains {
+                    $0.value.completed && sync.journal.histories[entry.id]?.watched[$0.key] == nil
+                }
         }
         let all = Set(candidates.map(\.id))
         let selected = selection.intersection(all)
@@ -133,8 +160,10 @@ private struct ExistingTracking: View {
                 }
                 Button("上传所选 \(selected.count) 部", systemImage: "square.and.arrow.up") { confirm = true }
                     .disabled(!ready || selected.isEmpty)
-                    .confirmationDialog("向 \(profile.nickname) 提交所选 \(selected.count) 部追番？",
-                                        isPresented: $confirm, titleVisibility: .visible) {
+                    .confirmationDialog(
+                        "向 \(profile.nickname) 提交所选 \(selected.count) 部追番？",
+                        isPresented: $confirm, titleVisibility: .visible
+                    ) {
                         Button("确认提交") {
                             guard ready else { return }
                             sync.includeExisting(selected, withEpisodes: includeEpisodes)
@@ -153,9 +182,13 @@ private struct ExistingTracking: View {
                 } else {
                     Button(selected == all ? "取消全选" : "全部选择") { selection = selected == all ? [] : all }
                     ForEach(candidates) { entry in
-                        Toggle(isOn: Binding(get: { selection.contains(entry.id) }, set: { value in
-                            if value { selection.insert(entry.id) } else { selection.remove(entry.id) }
-                        })) {
+                        Toggle(
+                            isOn: Binding(
+                                get: { selection.contains(entry.id) },
+                                set: { value in
+                                    if value { selection.insert(entry.id) } else { selection.remove(entry.id) }
+                                })
+                        ) {
                             VStack(alignment: .leading) {
                                 Text(entry.show.title)
                                 Text(entry.shelf?.title ?? "").font(.callout).foregroundStyle(.secondary)

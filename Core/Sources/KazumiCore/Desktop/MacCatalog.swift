@@ -12,13 +12,15 @@ public enum MacCatalogCursor: Codable, Equatable, Sendable {
 
     public static func newest(at date: Date = Date()) -> Self {
         let calendar = Calendar(identifier: .gregorian)
-        return .latest(year: calendar.component(.year, from: date), month: calendar.component(.month, from: date), offset: 0)
+        return .latest(
+            year: calendar.component(.year, from: date), month: calendar.component(.month, from: date), offset: 0)
     }
 
     static func day(_ date: Date) -> String {
         let calendar = Calendar(identifier: .gregorian)
-        return String(format: "%04d-%02d-%02d", calendar.component(.year, from: date),
-                      calendar.component(.month, from: date), calendar.component(.day, from: date))
+        return String(
+            format: "%04d-%02d-%02d", calendar.component(.year, from: date),
+            calendar.component(.month, from: date), calendar.component(.day, from: date))
     }
 
     fileprivate var offset: Int {

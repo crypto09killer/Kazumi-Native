@@ -42,8 +42,9 @@ private struct MacRulePickList: View {
     var body: some View {
         switch Self.loaded {
         case .failure:
-            ContentUnavailableView("无法读取直连备选", systemImage: "exclamationmark.triangle",
-                                   description: Text("请切换至当前仓库，或重新安装完整应用。"))
+            ContentUnavailableView(
+                "无法读取直连备选", systemImage: "exclamationmark.triangle",
+                description: Text("请切换至当前仓库，或重新安装完整应用。"))
         case .success(let picks):
             let remaining = picks.filter { item in !store.rules.contains { $0.id == item.id } }
             List {
@@ -52,8 +53,9 @@ private struct MacRulePickList: View {
                         Button {
                             if probe.busy { probe.stop() } else { probe.start(picks) }
                         } label: {
-                            Label(probe.busy ? "取消检测" : "检测当前网络",
-                                  systemImage: probe.busy ? "stop.circle" : "network")
+                            Label(
+                                probe.busy ? "取消检测" : "检测当前网络",
+                                systemImage: probe.busy ? "stop.circle" : "network")
                         }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("macCheckPicks")
@@ -70,15 +72,19 @@ private struct MacRulePickList: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("点右侧“安装”只添加这一条。安装无需联网，会启用新规则，保留已装规则和开关。")
                         Text("检测会通过系统网络向下列站点查询“\(MacRuleProbe.keyword)”和分集。结果仅代表当前网络，不验证视频能否播放。")
-                        if let message = store.loadError { Text(message).foregroundStyle(.red) }
-                        else if locked { Text("正在安装其他规则，请稍候。") }
+                        if let message = store.loadError {
+                            Text(message).foregroundStyle(.red)
+                        } else if locked {
+                            Text("正在安装其他规则，请稍候。")
+                        }
                     }.font(.system(size: 12))
                 }
                 Section("随附的社区规则") {
                     ForEach(picks) { pick in
-                        MacRulePickRow(pick: pick, existing: store.rules.first { $0.id == pick.id },
-                                       outcome: probe.results[pick.id], locked: locked,
-                                       show: { selected = pick.id }, install: { install([pick]) })
+                        MacRulePickRow(
+                            pick: pick, existing: store.rules.first { $0.id == pick.id },
+                            outcome: probe.results[pick.id], locked: locked,
+                            show: { selected = pick.id }, install: { install([pick]) })
                     }
                 }
             }
@@ -100,8 +106,7 @@ private struct MacRulePickList: View {
     }
 
     private func install(_ chosen: [MacRulePick]) {
-        do { try app.ruleSetup.installPicks(chosen, store: store) }
-        catch { self.error = readableError(error) }
+        do { try app.ruleSetup.installPicks(chosen, store: store) } catch { self.error = readableError(error) }
     }
 }
 
@@ -125,10 +130,13 @@ struct MacRulePickRow: View {
                     }
                     Text(rule.base.host() ?? "").font(.system(size: 12)).foregroundStyle(.secondary)
                     if let outcome {
-                        Label(outcome.rawValue, systemImage: outcome == .episodes ? "checkmark.circle" :
-                                outcome == .checking ? "clock" : "info.circle")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(outcome == .episodes ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        Label(
+                            outcome.rawValue,
+                            systemImage: outcome == .episodes
+                                ? "checkmark.circle" : outcome == .checking ? "clock" : "info.circle"
+                        )
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(outcome == .episodes ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading).contentShape(Rectangle())

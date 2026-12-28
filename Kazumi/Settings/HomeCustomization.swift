@@ -78,7 +78,8 @@ final class HomePreferences {
         #if os(macOS)
         // Preserve a local-only home when upgrading a layout saved before the feed existed.
         if !saved.order.contains(HomeShelf.latest.rawValue),
-            !visible.contains(where: { $0 != .latest && $0.usesCatalog && $0 != .suggestions }) {
+            !visible.contains(where: { $0 != .latest && $0.usesCatalog && $0 != .suggestions })
+        {
             hidden.insert(.latest)
         }
         #else
@@ -119,7 +120,8 @@ final class HomePreferences {
     @discardableResult
     func move(_ item: HomeShelf, toGap gap: Int) -> Bool {
         guard let index = order.firstIndex(of: item), (0...order.count).contains(gap),
-              gap != index, gap != index + 1 else { return false }
+            gap != index, gap != index + 1
+        else { return false }
         move(from: IndexSet(integer: index), to: gap)
         return true
     }

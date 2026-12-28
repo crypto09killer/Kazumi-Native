@@ -51,7 +51,8 @@ import Testing
     }
 
     @Test func switchingAndClosingPersistTheCorrectEpisodeDespiteLateWrites() async throws {
-        let root = URL.temporaryDirectory.appending(path: "MacProgress-" + UUID().uuidString, directoryHint: .isDirectory)
+        let root = URL.temporaryDirectory.appending(
+            path: "MacProgress-" + UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appending(path: "history.json")
         let disk = LibraryDisk(file: file)
@@ -76,7 +77,8 @@ import Testing
 
     @Test @MainActor func duplicateQuitFailureCancelAndRetryUseOneReplyPerAttempt() async throws {
         let quit = MacQuitCoordinator()
-        let root = URL.temporaryDirectory.appending(path: "MacQuit-" + UUID().uuidString, directoryHint: .isDirectory)
+        let root = URL.temporaryDirectory.appending(
+            path: "MacQuit-" + UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let blocker = root.appending(path: "folder")
@@ -105,7 +107,11 @@ import Testing
                 #expect(quit.pending)
                 quit.request {
                     Issue.record("Second quit ran while a write was pending")
-                } quitOnFailure: { _ in true } reply: { _ in Issue.record("Duplicate reply") }
+                } quitOnFailure: { _ in
+                    true
+                } reply: { _ in
+                    Issue.record("Duplicate reply")
+                }
             }
         }
         await request(8)
@@ -124,7 +130,11 @@ import Testing
         let accepted = await withCheckedContinuation { reply in
             quit.request {
                 throw CocoaError(.fileWriteUnknown)
-            } quitOnFailure: { _ in true } reply: { reply.resume(returning: $0) }
+            } quitOnFailure: { _ in
+                true
+            } reply: {
+                reply.resume(returning: $0)
+            }
         }
         #expect(accepted && !quit.pending)
     }

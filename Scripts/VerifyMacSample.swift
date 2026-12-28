@@ -11,7 +11,7 @@ func check(_ url: URL) async throws {
     let seconds = try await asset.load(.duration).seconds
     guard abs(seconds - 40) < 0.1 else { throw SampleError.duration(seconds) }
     guard try await asset.loadTracks(withMediaType: .video).count == 1,
-          try await asset.loadTracks(withMediaType: .audio).isEmpty
+        try await asset.loadTracks(withMediaType: .audio).isEmpty
     else { throw SampleError.unexpectedTracks }
 
     let reader = AVAssetImageGenerator(asset: asset)
@@ -21,7 +21,8 @@ func check(_ url: URL) async throws {
     for seconds in [0.0, 9, 21, 39.5] {
         let (frame, timestamp) = try await reader.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
         guard abs(timestamp.seconds - seconds) < 0.05, frame.width == 1280, frame.height == 720,
-              let data = frame.dataProvider?.data else { throw SampleError.frame(seconds) }
+            let data = frame.dataProvider?.data
+        else { throw SampleError.frame(seconds) }
         frames.insert(data as Data)
     }
     guard frames.count == 4 else { throw SampleError.stillImage }

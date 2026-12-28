@@ -78,8 +78,9 @@ struct MacHomeOrderTable: NSViewRepresentable {
 
         func source(_ name: String?, gap: Int) -> HomeShelf? {
             guard model.rows == model.preferences.order, (0...model.rows.count).contains(gap),
-                  let name, let item = HomeShelf(rawValue: name), let index = model.rows.firstIndex(of: item),
-                  gap != index, gap != index + 1 else { return nil }
+                let name, let item = HomeShelf(rawValue: name), let index = model.rows.firstIndex(of: item),
+                gap != index, gap != index + 1
+            else { return nil }
             return item
         }
 
@@ -88,8 +89,10 @@ struct MacHomeOrderTable: NSViewRepresentable {
             return y < table.rect(ofRow: row).midY ? row : row + 1
         }
 
-        func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo,
-                       proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
+        func tableView(
+            _ tableView: NSTableView, validateDrop info: any NSDraggingInfo,
+            proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation
+        ) -> NSDragOperation {
             guard info.draggingSource as? NSTableView === tableView else { return [] }
             let y = tableView.convert(info.draggingLocation, from: nil).y
             let gap = insertionGap(row, operation: operation, y: y)
@@ -98,12 +101,16 @@ struct MacHomeOrderTable: NSViewRepresentable {
             return .move
         }
 
-        func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int,
-                       dropOperation operation: NSTableView.DropOperation) -> Bool {
+        func tableView(
+            _ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int,
+            dropOperation operation: NSTableView.DropOperation
+        ) -> Bool {
             guard info.draggingSource as? NSTableView === tableView else { return false }
             let y = tableView.convert(info.draggingLocation, from: nil).y
             let gap = insertionGap(row, operation: operation, y: y)
-            guard let item = source(info.draggingPasteboard.string(forType: Self.type), gap: gap) else { return false }
+            guard let item = source(info.draggingPasteboard.string(forType: Self.type), gap: gap) else {
+                return false
+            }
             return move(item, to: gap)
         }
 
@@ -120,15 +127,18 @@ struct MacHomeOrderTable: NSViewRepresentable {
 
         @objc private func shift(_ sender: NSButton) {
             guard let key = sender.identifier?.rawValue, let item = HomeShelf(rawValue: key),
-                  let index = model.preferences.order.firstIndex(of: item) else { return }
+                let index = model.preferences.order.firstIndex(of: item)
+            else { return }
             _ = move(item, to: index + (sender.tag < 0 ? -1 : 2))
         }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             let item = model.rows[row]
             let visible = !model.hidden.contains(item)
-            let grip = NSImageView(image: NSImage(systemSymbolName: "line.3.horizontal",
-                                                 accessibilityDescription: "拖动排序")!)
+            let grip = NSImageView(
+                image: NSImage(
+                    systemSymbolName: "line.3.horizontal",
+                    accessibilityDescription: "拖动排序")!)
             grip.contentTintColor = .secondaryLabelColor
             let label = NSTextField(labelWithString: item.title)
             label.font = .systemFont(ofSize: 14, weight: .medium)
@@ -142,8 +152,9 @@ struct MacHomeOrderTable: NSViewRepresentable {
 
             func arrow(_ up: Bool) -> NSButton {
                 let hint = (up ? "上移" : "下移") + item.title
-                let image = NSImage(systemSymbolName: up ? "chevron.up" : "chevron.down",
-                                    accessibilityDescription: hint)!
+                let image = NSImage(
+                    systemSymbolName: up ? "chevron.up" : "chevron.down",
+                    accessibilityDescription: hint)!
                 let button = NSButton(image: image, target: self, action: #selector(shift(_:)))
                 button.identifier = .init(item.rawValue)
                 button.tag = up ? -1 : 1
