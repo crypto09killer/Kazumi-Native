@@ -1,4 +1,4 @@
-"""Rebuild missing Icon Composer masks and settings previews locally with Xcode 27."""
+"""Build the shared icon masks. Only iOS uses Xcode 27 to render launch and settings images."""
 from pathlib import Path
 import argparse
 import os
@@ -25,11 +25,11 @@ def masks(variant, output):
     return folder
 
 
-def prepare(output, include_concepts):
+def prepare(output, include_concepts, mac_only=False):
     subprocess.run(["xcrun", "swiftc", "-O", "Scripts/FacetMask.swift", "-o", output / "FacetMask"], check=True)
     day = masks("p", output)
     night = masks("f", output)
-    destinations = list(icons.values())
+    destinations = [icons["Amber"]] if mac_only else list(icons.values())
     if include_concepts:
         concepts = Path("Documentation/IconConcepts")
         destinations.extend(concepts / f"P{i}.icon" for i in range(1, 5))
@@ -44,6 +44,9 @@ def prepare(output, include_concepts):
         for name in ("Fold.png", "Light.png"):
             install_missing(day / name, icon / "Assets" / name)
         install_missing(night / "Light.png", icon / "Assets/Glow.png")
+    if mac_only:
+        print("Mac icon masks ready.")
+        return
     for color, icon in icons.items():
         render_launch(color, icon, output, missing_only=True)
         for mode in ("Default", "Dark"):
@@ -56,8 +59,10 @@ def prepare(output, include_concepts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--concepts", action="store_true", help="Also prepare historical icon designs")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--mac", action="store_true", help="Only prepare masks required by the Mac target")
+    scope.add_argument("--concepts", action="store_true", help="Also prepare historical icon designs")
     args = parser.parse_args()
     os.chdir(Path(__file__).resolve().parents[1])
     with tempfile.TemporaryDirectory(prefix="KazumiIcons-") as scratch:
-        prepare(Path(scratch), args.concepts)
+        prepare(Path(scratch), args.concepts, args.mac)

@@ -25,7 +25,7 @@ case "$1" in
         bash Scripts/CI/mobile.sh "$1"
         ;;
     mac)
-        python3 Scripts/PrepareAssets.py
+        python3 Scripts/PrepareAssets.py --mac
         bash Scripts/CheckMac.sh
         python3 Scripts/VerifyMacRecovery.py
         if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${KAZUMI_MAC_XCTEST:-}" == 1 ]]; then

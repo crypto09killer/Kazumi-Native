@@ -24,7 +24,7 @@
 | Desktop/MacPlaybackProgress.swift | 保留桌面关闭窗口前的进度判定，MacPlaybackProgressTests 检查旧回调和进度保护。 |
 | Library/TrackingJournal.swift | 保留按账号隔离的同步记录、冲突和删除检测。TrackingTests 及离线双端模拟覆盖取消和重开。 |
 
-应用层复用同一播放会话。整合后 PlaybackSession.swift 有 1,288 行。下一阶段先记录进度、换线与系统事件的状态转换，再逐项拆分，本轮保留会话边界。手机与平板保留网络、低电量和温控限制下的提前预备策略。Mac 保留试播比较和卡顿恢复两个独立开关。方案 KazumiMacUI-Foreground 需要前台交互，日常无窗口检查不会运行它。
+应用层复用同一播放会话。整合后的 PlaybackSession.swift 仍有约 1,290 行。下一阶段先记录进度、换线与系统事件的状态转换，再逐项拆分，本轮保留会话边界。手机与平板保留网络、低电量和温控限制下的提前预备策略。Mac 保留试播比较和卡顿恢复两个独立开关。方案 KazumiMacUI-Foreground 需要前台交互，日常无窗口检查不会运行它。
 
 ## 可复现检查
 

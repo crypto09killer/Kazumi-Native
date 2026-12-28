@@ -246,6 +246,7 @@
                 AlternateIcons/KazumiTeal.icon,
                 App/KazumiApp.swift,
                 App/LaunchTransition.swift,
+                HomeIcons.xcassets,
                 Browse/CatalogGallery.swift,
                 Components/KazumiLaunchMark.swift,
                 Services/CatalogPager.swift,
