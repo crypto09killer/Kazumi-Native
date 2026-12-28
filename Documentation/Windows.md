@@ -1,14 +1,14 @@
-# Windows 1.0.2 预发行版
+# Windows 1.0.3 预发行版
 
-[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.2)
+[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.3)
 
 ## 安装与更新
 
 适用于 Windows 10 1809 及以上和 Windows 11 x64。两个发行包内都包含 .NET 和 LibVLC，任选一个即可。当前预发行版未签名，尚无 ARM64 原生包。下载后在 PowerShell 中运行相应命令，与上方对应的 SHA-256 文件比对。
 
 ```powershell
-Get-FileHash .\Kazumi-1.0.2-win-x64.msi -Algorithm SHA256
-Get-FileHash .\Kazumi-1.0.2-win-x64.zip -Algorithm SHA256
+Get-FileHash .\Kazumi-1.0.3-win-x64.msi -Algorithm SHA256
+Get-FileHash .\Kazumi-1.0.3-win-x64.zip -Algorithm SHA256
 ```
 
 - **安装版**　双击 MSI，输入安装路径，或点「浏览…」选择本地空文件夹。可恢复默认目录 `%LOCALAPPDATA%\Programs\Kazumi Native`，安装完成后可直接打开 Kazumi。
@@ -25,9 +25,20 @@ Get-FileHash .\Kazumi-1.0.2-win-x64.zip -Algorithm SHA256
 
 - 鼠标停在海报上时可以直接上下滚动整页。Shift + 滚轮或横向滚轮可左右浏览片架。
 - 点击左下角「设置」或按 Ctrl + 逗号，在主窗口调整偏好。按 Esc、Alt + ← 或点返回箭头会先关闭弹窗，再逐层返回原来的页面。折叠侧栏和后台检查更新不会清空当前的代理或 WebDAV 表单。
+- 角色与配音头像从顶部取景。首页优先加载大图和视野附近的海报。拖动窗口边缘时保留当前播放画面。
+- 主窗口标志按 32 个逻辑像素显示，任务栏和开始菜单使用适配系统缩放的多尺寸图标。
 - 主窗口、播放器和安装向导使用系统阴影。Windows 10 在普通窗口边缘加了一条细线，最大化和全屏时隐藏。
 
 [查看设置与返回操作](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/LIBRARY.md#设置与返回)
+
+## 直连规则与网络
+
+1. 在「设置 → 视频源规则 → 直连规则」查看来源站点。选择 guangsu、mdzy、lzizy 中需要的规则，或点「安装并启用 3 条」。无需先连接 GitHub。已有同名项会保留，停用状态不会被批量安装改变。
+2. 要选其他规则，打开「规则仓库」搜索。核对目标域名后点「安装并启用」。在「管理规则」里可以停用、排序或移除。启用后会向对应站点发送公开片名或你确认的搜索词，请只访问有权使用的内容。
+3. 打开公开作品后选择集数。自动选源先打开可用线路，等待超时后可在播放器重试或切换来源。卡顿时比较备用线路会产生额外流量，默认关闭。
+4. 「设置 → 代理与图片」可以分别控制公开资料备用线路和图片加速。1.0.2 未设置应用内代理的用户首次升级后，图片「原站」值会改为「自动」。如只使用原站，请关闭「自动切换公开线路」并把「图片加速」调回「原站」。
+
+[查看规则来源与界面](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/SOURCES.md) · [网络与缓存说明](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/ADVANCED.md)
 
 ## 从追番到续播
 
