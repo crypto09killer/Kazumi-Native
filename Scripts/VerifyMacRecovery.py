@@ -53,7 +53,8 @@ class Stream(BaseHTTPRequestHandler):
                 self.wfile.write(data[:2048])
                 data = data[2048:]
                 gate = unblock if self.path == "/resume.m4s" else done
-                if not gate.wait(42) or done.is_set():
+                # Two failed trials and two cooldowns precede the same-position scrub check.
+                if not gate.wait(75 if self.path == "/unavailable.m4s" else 42) or done.is_set():
                     return
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError):

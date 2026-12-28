@@ -691,6 +691,9 @@ final class PlaybackSession {
             hideTask?.cancel()
         } else {
             guard let time = seeking else { return }
+            #if os(macOS)
+            clearFailures()
+            #endif
             finished = false; showNext = false
             engine.seek(time)
             seeking = nil
