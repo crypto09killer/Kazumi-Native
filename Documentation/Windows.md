@@ -1,19 +1,23 @@
-# Windows 1.0.0 预发行版
+# Windows 1.0.1 预发行版
 
-[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.0)
+[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.1)
 
 ## 安装与更新
 
 适用于 Windows 10 1809 及以上和 Windows 11 x64。两个发行包内都包含 .NET 和 LibVLC，任选一个即可。当前预发行版未签名，尚无 ARM64 原生包。下载后在 PowerShell 中运行相应命令，与上方对应的 SHA-256 文件比对。
 
 ```powershell
-Get-FileHash .\Kazumi-1.0.0-win-x64.msi -Algorithm SHA256
-Get-FileHash .\Kazumi-1.0.0-win-x64.zip -Algorithm SHA256
+Get-FileHash .\Kazumi-1.0.1-win-x64.msi -Algorithm SHA256
+Get-FileHash .\Kazumi-1.0.1-win-x64.zip -Algorithm SHA256
 ```
 
-- **安装版**　双击 MSI，确认后安装到当前用户的 `%LOCALAPPDATA%\Programs\Kazumi Native`，从开始菜单打开。在 Windows「设置 → 应用」中卸载。
+- **安装版**　双击 MSI，输入安装路径，或点「浏览…」选择本地空文件夹。可恢复默认目录 `%LOCALAPPDATA%\Programs\Kazumi Native`，安装完成后可直接打开 Kazumi。
 - **便携版**　完整解压 ZIP 到独立可写目录，运行 `Kazumi.exe`。保留全部程序文件。要移除时，退出后删除该程序目录。
 - **更新**　在应用「设置 → 软件更新」保留「包含 Windows 预发行版」，点击「检查更新」。安装版下载 MSI，便携版下载 ZIP。便携版改用安装版时，请先退出，直接运行 MSI。
+
+更新和修复会沿用原来的安装位置。若想换盘，请退出 Kazumi，在 Windows「设置 → 应用」中卸载 Kazumi Native，再重新运行 MSI 选择目录。在应用「设置 → 软件更新」可以打开当前程序目录。
+
+[查看安装向导和路径说明](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/UPDATES.md)
 
 两种方式使用同一个用户数据目录 `%LOCALAPPDATA%\Kazumi.Native`，卸载程序会保留其中的媒体库和视频。更新前可退出并备份该目录。媒体库副本和未完成的 Windows 后台下载需要 0.9.0 或更新的客户端。
 
