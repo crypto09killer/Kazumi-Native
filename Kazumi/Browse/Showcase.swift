@@ -124,8 +124,13 @@ struct Showcase: View {
                     paused.toggle()
                 } label: {
                     Image(systemName: paused ? "play.fill" : "pause.fill")
-                        .font(.body.bold()).foregroundStyle(.white)
-                        .frame(width: 32, height: 32).background(.black.opacity(0.48), in: Circle())
+                        #if os(macOS)
+                    .font(.body.bold()).foregroundStyle(.white)
+                    .frame(width: 32, height: 32).background(.black.opacity(0.48), in: Circle())
+                        #else
+                    .font(.caption2.bold()).foregroundStyle(.white)
+                    .frame(width: 28, height: 28).background(.black.opacity(0.42), in: Circle())
+                        #endif
                         .frame(width: 44, height: 44).contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -239,7 +244,13 @@ private struct ShowcasePage: View {
                 }
                 .allowsHitTesting(false)
                 if wide, let synopsis = show.summary.nonEmpty, !typeSize.isAccessibilitySize {
-                    Text(synopsis).font(.body).lineSpacing(4).lineLimit(2)
+                    Text(synopsis)
+                        #if os(macOS)
+                    .font(.body)
+                        #else
+                    .font(.subheadline)
+                        #endif
+                        .lineSpacing(4).lineLimit(2)
                         .foregroundStyle(.white.opacity(0.84)).allowsHitTesting(false)
                 }
                 HStack(spacing: 12) {
@@ -248,7 +259,11 @@ private struct ShowcasePage: View {
                         app.play(show)
                     } label: {
                         Label(resume ? "继续观看" : "播放", systemImage: "play.fill")
-                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                            #if os(macOS)
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                            #else
+                        .font(.headline).foregroundStyle(.black)
+                            #endif
                             .lineLimit(1).minimumScaleFactor(0.75)
                             .padding(.horizontal, typeSize.isAccessibilitySize ? 18 : 28).padding(.vertical, 8)
                             .frame(minWidth: 120, minHeight: 46)
@@ -292,7 +307,11 @@ struct MetadataLine: View {
                     .foregroundStyle(onDark ? .white.opacity(0.88) : Color.secondary)
             }
         }
+        #if os(macOS)
         .font(.body.weight(.medium))
+        #else
+        .font((typeSize.isAccessibilitySize ? Font.caption : .subheadline).weight(.medium))
+        #endif
         .accessibilityElement(children: .combine)
     }
 }
