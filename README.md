@@ -18,9 +18,9 @@
   <br>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows x64 安装包 MSI"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.2.0/Kazumi-Android-0.2.0-debug.apk"><img src="Documentation/Brand/DownloadAndroid.svg" width="210" alt="下载 Android 0.2.0 调试签名预览版 APK"></a>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.3/Kazumi-HarmonyOS-0.1.3-release-unsigned.hap"><img src="Documentation/Brand/DownloadHarmonyOS.svg" width="210" alt="下载 HarmonyOS 0.1.3 未签名预览版 HAP"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.4/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap"><img src="Documentation/Brand/DownloadHarmonyOS.svg" width="210" alt="下载 HarmonyOS 0.1.4 未签名预览版 HAP"></a>
   <br>
-  <sub>iOS / iPadOS 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证<br>Windows 1.0.1 · x64 未签名预发行版　　Android 0.2.0 · 调试签名预览版<br>HarmonyOS 0.1.3 · 未签名预览版，手机和平板共用</sub>
+  <sub>iOS / iPadOS 0.2.2 · 需重签　　Mac 版 0.2.2 · 临时签名，未公证<br>Windows 1.0.1 · x64 未签名预发行版　　Android 0.2.0 · 调试签名预览版<br>HarmonyOS 0.1.4 · 未签名预览版，手机和平板共用</sub>
 </p>
 
 <p align="center">
@@ -111,11 +111,11 @@ GitHub 自动生成的 Source code 对应移动版。Mac 请选择上方的 Mac 
 
 ### HarmonyOS 7 · API 26
 
-[下载 0.1.3 未签名 HAP](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.3/Kazumi-HarmonyOS-0.1.3-release-unsigned.hap) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.3/Kazumi-HarmonyOS-0.1.3-release-unsigned.hap.sha256) · [版本说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.3) · [源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/harmonyos)
+[下载 0.1.4 未签名 HAP](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.4/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.4/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap.sha256) · [版本说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.4) · [源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/harmonyos)
 
 手机和平板共用一个未签名 HAP，**安装前需要自行签名**。已完成主机测试和 SDK 界面预览，真机安装与播放仍待验证。
 
-[手机首页](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/screenshots/Phone-Home.jpg)使用底部导航，[平板详情](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/screenshots/Pad-Detail.jpg)使用双列选集。可从「＋」打开自己的文件或 HTTPS 媒体直链，也可[配置视频源](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/SOURCES.md)。查看[与 iOS 的差异](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/IOS.md)及[验收记录](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/TEST_REPORT.md)。
+[手机首页](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/screenshots/Phone-Home-014.jpg)使用底部导航，[平板详情](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/screenshots/Pad-Detail.jpg)使用双列选集。可从「＋」打开自己的文件或 HTTPS 媒体直链，也可[配置视频源](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/SOURCES.md)。查看[与 iOS 的差异](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/IOS.md)及[验收记录](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/TEST_REPORT.md)。
 
 ## 开发
 
