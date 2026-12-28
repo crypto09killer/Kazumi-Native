@@ -96,3 +96,23 @@ import Testing
     #expect(deadline(640, prepared: false, waiting: false) == nil)
     #expect(deadline(820, prepared: true) == start + .milliseconds(1620))
 }
+
+@Test func canResumeRequiresFinitePositionAndOverHalfSecondRemaining() {
+    #expect(!SourcePerformance.canResume(at: 10, duration: 10.5, previous: 0))
+    #expect(SourcePerformance.canResume(at: 10, duration: 10.75, previous: 0))
+    #expect(!SourcePerformance.canResume(at: -1, duration: 60, previous: 60))
+    #expect(!SourcePerformance.canResume(at: Double.nan, duration: 60, previous: 60))
+    #expect(!SourcePerformance.canResume(at: Double.infinity, duration: 60, previous: 60))
+    #expect(!SourcePerformance.canResume(at: -Double.infinity, duration: 60, previous: 60))
+}
+
+@Test func canResumeAppliesUnknownPreviousAndDurationTolerances() {
+    #expect(SourcePerformance.canResume(at: 10, duration: 60, previous: 0))
+    #expect(SourcePerformance.canResume(at: 10, duration: 60, previous: -1))
+    #expect(SourcePerformance.canResume(at: 10, duration: 53, previous: 50))
+    #expect(!SourcePerformance.canResume(at: 10, duration: 53.5, previous: 50))
+    #expect(SourcePerformance.canResume(at: 10, duration: 206, previous: 200))
+    #expect(!SourcePerformance.canResume(at: 10, duration: 206.5, previous: 200))
+    #expect(SourcePerformance.canResume(at: 10, duration: 194, previous: 200))
+    #expect(!SourcePerformance.canResume(at: 10, duration: 193.5, previous: 200))
+}
