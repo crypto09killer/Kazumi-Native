@@ -12,7 +12,16 @@ private actor PosterServer {
     private(set) var active = 0
     private(set) var peak = 0
 
-    init(_ data: Data) { self.data = data }
+    private var held: Set<URL>
+
+    init(_ data: Data, hold addresses: Set<URL>) {
+        self.data = data
+        held = addresses
+    }
+
+    var waitingForDisplay: Bool { held.isSubset(of: urls) }
+    func completed(_ count: Int) -> Bool { urls.count >= count && active == 0 }
+    func release() { held.removeAll() }
 
     func image(_ request: URLRequest) async throws -> Data {
         guard let url = request.url else { throw Failure("没有封面地址") }
@@ -20,6 +29,11 @@ private actor PosterServer {
         active += 1
         peak = max(peak, active)
         defer { active -= 1 }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while held.contains(url) {
+            guard ContinuousClock.now < deadline else { throw Failure("可见请求未加入预取") }
+            try await Task.sleep(for: .milliseconds(2))
+        }
         try await Task.sleep(for: .milliseconds(35))
         return data
     }
@@ -216,9 +230,9 @@ extension VerifyMacPlayback {
         guard let image = bundle.url(forResource: "MacAmberDefault", withExtension: "png") else {
             throw Failure("缺少测试图")
         }
-        let server = PosterServer(try Data(contentsOf: image))
-        let cache = ArtworkCache(fetch: server.image)
         let urls = (0..<22).map { URL(string: "https://lain.bgm.tv/pic/cover/l/\($0).png")! }
+        let server = PosterServer(try Data(contentsOf: image), hold: [urls[0], urls[1]])
+        let cache = ArtworkCache(fetch: server.image)
         let owner = UUID()
         let excluded = [
             URL(string: "https://example.org/pic/cover/l/0")!,
@@ -227,16 +241,35 @@ extension VerifyMacPlayback {
         await cache.prefetch(excluded + [urls[0]] + urls, mode: "direct", owner: owner)
         let first = Show(id: 1, title: "封面", image: urls[0])
         let second = Show(id: 2, title: "预取", image: urls[1])
-        _ = try await cache.load(urls[0], maxPixels: 540, mode: "direct")
-        try await Task.sleep(for: .milliseconds(130))
-        try check(await cache.displayedCover(for: first, mode: "direct") != nil, "并发可见请求没有加入缓存")
+        // Hold both responses until the visible callers have joined. Otherwise
+        // eviction of the second poster can turn a cache read into a fourth fetch.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(await server.waitingForDisplay) {
+            guard ContinuousClock.now < deadline else { throw Failure("未启动前两张封面的预取") }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        let joined = Task { try await cache.load(urls[0], maxPixels: 540, mode: "direct") }
+        let other = Task { try await cache.load(urls[1], maxPixels: 540, mode: "direct") }
+        while await cache.visibleJoinCount < 2 {
+            guard ContinuousClock.now < deadline else { throw Failure("可见请求未等待预取响应") }
+            try await Task.sleep(for: .milliseconds(2))
+        }
         try check(await cache.displayedCover(for: second, mode: "direct") == nil, "预取错误地登记到正在播放")
-        _ = try await cache.load(urls[1], maxPixels: 540, mode: "direct")
-        try check(await cache.displayedCover(for: second, mode: "direct") != nil, "预取没有被可见图片复用")
-        try await Task.sleep(for: .milliseconds(260))
+        await server.release()
+        let visible = try await joined.value
+        let reused = try await other.value
+        try check(await cache.displayedCover(for: first, mode: "direct") === visible, "可见请求返回时未缓存同一张封面")
+        try check(await cache.displayedCover(for: second, mode: "direct") === reused, "预取没有被可见图片复用")
+        // The first 16 input positions contain two exclusions and one duplicate.
+        while !(await server.completed(13)) {
+            guard ContinuousClock.now < deadline else { throw Failure("未完成预计的封面预取") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
         let fetched = await server.urls
         try check(await server.peak <= 3, "预取并发超限")
-        try check(!fetched.isEmpty && fetched.count <= 16 && Set(fetched).isDisjoint(with: excluded), "预取范围过大")
+        try check(Set(fetched) == Set(urls.prefix(13)), "预取确切范围或地址过滤错误")
+        let unseen = Show(id: 3, title: "未显示", image: urls[2])
+        try check(await cache.displayedCover(for: unseen, mode: "direct") == nil, "后台下载错误地登记到正在播放")
         try check(Set(fetched).count == fetched.count, "重复下载相同封面")
         await cache.prefetch(urls, mode: "direct", owner: owner)
         await cache.clear()
