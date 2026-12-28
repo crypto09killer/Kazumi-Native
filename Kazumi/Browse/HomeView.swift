@@ -432,7 +432,9 @@ struct ContinueShelf: View {
     }
 
     private func resume(_ entry: LibraryEntry, single: Bool = false) -> some View {
-        Button { app.play(entry.show) } label: {
+        Button {
+            app.play(entry.show)
+        } label: {
             Group {
                 if single {
                     Image(systemName: "play.fill")

@@ -29,7 +29,9 @@ struct MacRulePick: Decodable, Identifiable, Sendable {
             guard names.insert(entry.id).inserted,
                 ["violetACER/kazumirules", "JHeyzo/KazumiRules"].contains(entry.upstream),
                 entry.revision.count == 40, entry.revision.allSatisfy(\.isHexDigit),
-                rule.name.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) }),
+                rule.name.utf8.allSatisfy({
+                    (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+                }),
                 rule.canExecute, !rule.deprecated, !rule.raw["antiCrawlerConfig"]["enabled"].flag,
                 rule.base.scheme == "https", rule.targets == [rule.base.host() ?? ""],
                 rule.raw["searchApiConfig"]["request"]["headers"].object.isEmpty,

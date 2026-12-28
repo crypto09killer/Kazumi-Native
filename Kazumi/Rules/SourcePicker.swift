@@ -408,7 +408,8 @@ private struct RoadPicker: View {
                             if let index = suggested {
                                 Button(
                                     request.action == .chooseDownloads
-                                        ? "选择下载集数" : (request.download ? "下载" : "播放") + request.episodeLabel(request.number),
+                                        ? "选择下载集数"
+                                        : (request.download ? "下载" : "播放") + request.episodeLabel(request.number),
                                     systemImage: request.download ? "arrow.down.circle" : "play.fill"
                                 ) { play(index, request) }
                                 .accessibilityIdentifier("playMatchedEpisode")
@@ -427,8 +428,11 @@ private struct RoadPicker: View {
                                     .accessibilityIdentifier("downloadFromSource")
                                 }
                             } else {
-                                Label("没有找到唯一的\(request.episodeLabel(request.number))，请在下面手动选择。", systemImage: "info.circle")
-                                    .font(.subheadline)
+                                Label(
+                                    "没有找到唯一的\(request.episodeLabel(request.number))，请在下面手动选择。",
+                                    systemImage: "info.circle"
+                                )
+                                .font(.subheadline)
                             }
                             Text(
                                 request.download

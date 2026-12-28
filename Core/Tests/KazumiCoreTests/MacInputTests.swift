@@ -23,7 +23,9 @@ import Testing
                 playerIsKey: mask & 1 == 0, editing: mask & 2 != 0, modal: mask & 4 != 0, voiceOver: mask & 8 != 0)
             #expect(context.allowsShortcuts == (mask == 0))
             for key in keys {
-                #expect(context.route(key, modified: false, repeating: false) == (mask == 0 ? .perform(key) : .passThrough))
+                #expect(
+                    context.route(key, modified: false, repeating: false)
+                        == (mask == 0 ? .perform(key) : .passThrough))
                 #expect(context.route(key, modified: true, repeating: false) == .passThrough)
                 if mask != 0 { #expect(context.route(key, modified: false, repeating: true) == .passThrough) }
             }
@@ -45,15 +47,22 @@ import Testing
     @Test func holdingAKeyOnlyRepeatsSeekAndVolume() {
         for key in keys {
             let repeats = [MacPlayerKey.back, .forward, .quieter, .louder].contains(key)
-            #expect(player.route(key, modified: false, repeating: true) == (repeats ? .perform(key) : .suppressRepeat))
+            #expect(
+                player.route(key, modified: false, repeating: true) == (repeats ? .perform(key) : .suppressRepeat))
         }
     }
 
     @Test func escapeExitsFullScreenBeforeClosingAndNeverTogglesPlayback() {
         for available in [true, false] {
-            #expect(MacPlayerKey.escape.action(locked: false, fullScreen: true, transportAvailable: available) == .toggleFullScreen)
-            #expect(MacPlayerKey.escape.action(locked: false, fullScreen: false, transportAvailable: available) == .closePlayer)
-            #expect(MacPlayerKey.fullScreen.action(locked: false, fullScreen: false, transportAvailable: available) == .toggleFullScreen)
+            #expect(
+                MacPlayerKey.escape.action(locked: false, fullScreen: true, transportAvailable: available)
+                    == .toggleFullScreen)
+            #expect(
+                MacPlayerKey.escape.action(locked: false, fullScreen: false, transportAvailable: available)
+                    == .closePlayer)
+            #expect(
+                MacPlayerKey.fullScreen.action(locked: false, fullScreen: false, transportAvailable: available)
+                    == .toggleFullScreen)
         }
         for key in keys {
             #expect(key.action(locked: true, fullScreen: true, transportAvailable: true) == .revealControls)

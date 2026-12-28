@@ -23,7 +23,8 @@ enum LocalFiles {
     #if DEBUG && os(macOS)
     // The standalone verifier has no application bundle or XCTest host.
     // Use the same isolated directory and preferences as unit tests.
-    static let verifyingPlayback = Bundle.main.bundleURL.pathExtension != "app"
+    static let verifyingPlayback =
+        Bundle.main.bundleURL.pathExtension != "app"
         && ProcessInfo.processInfo.arguments.contains("--verify-mac-playback")
     #endif
 

@@ -130,8 +130,9 @@ import XCTest
     }
 
     func testPlayerWindowPolicyAndKeyMap() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
-                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),
+            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.collectionBehavior = [.auxiliary, .fullScreenAuxiliary, .participatesInCycle]

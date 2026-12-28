@@ -599,10 +599,11 @@ final class PlaybackSession {
         let done =
             completed || (renderer.active && renderer.state == .stopped && duration > 0 && elapsed >= duration)
         #if os(macOS)
-        guard let mark = checkpoints.checkpoint(
-            episode: track.number, elapsed: elapsed, duration: duration, completed: done,
-            diagnostic: queue.isTest, ready: engine.ready || renderer.active,
-            closed: closed, finished: finished, previous: entry?.progress[track.number])
+        guard
+            let mark = checkpoints.checkpoint(
+                episode: track.number, elapsed: elapsed, duration: duration, completed: done,
+                diagnostic: queue.isTest, ready: engine.ready || renderer.active,
+                closed: closed, finished: finished, previous: entry?.progress[track.number])
         else { return }
         #else
         guard !queue.isTest, engine.ready || renderer.active, !closed, !finished || done,
@@ -916,7 +917,8 @@ extension PlaybackSession {
     private func allowsSelection(recovering: Bool) -> Bool {
         #if os(macOS)
         guard let rules = model?.ruleStore,
-              recovering ? rules.macRecoveryAllowed : rules.macPreviewsAllowed else { return false }
+            recovering ? rules.macRecoveryAllowed : rules.macPreviewsAllowed
+        else { return false }
         #endif
         return canAutoSelect
     }

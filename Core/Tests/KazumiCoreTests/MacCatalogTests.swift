@@ -14,7 +14,8 @@ struct MacCatalogTests {
             row(2, "2026-12-24"), row(6, "2026-12-01", hidden: true), row(7, "2026-11-30"), row(8, "2026-12-00"),
         ]
         let start = MacCatalogCursor.latest(year: 2026, month: 12, offset: 24)
-        let page = try start.page(.object(["data": .array(rows), "total": .int(42)]), today: "2026-12-24", limit: 24)
+        let page = try start.page(
+            .object(["data": .array(rows), "total": .int(42)]), today: "2026-12-24", limit: 24)
         #expect(page.shows.map(\.id) == [5, 2, 1])
         #expect(page.next == .latest(year: 2026, month: 12, offset: 33))
     }

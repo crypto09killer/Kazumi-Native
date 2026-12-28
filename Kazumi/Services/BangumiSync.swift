@@ -77,7 +77,8 @@ final class BangumiSync {
     private func save() {
         guard !damaged, journal.accountID > 0 else { return }
         do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(journal).write(to: file, options: .atomic)
         } catch {
             issue = "本机同步记录保存失败，已暂停线上写入。请检查可用空间后重试。"
@@ -121,13 +122,16 @@ final class BangumiSync {
         }
         if episodes, let after, after.shelf != nil {
             if let episode {
-                journal.mark(id, number: episode.number, episodeID: episode.id,
-                             watched: after.progress[episode.number]?.completed == true)
+                journal.mark(
+                    id, number: episode.number, episodeID: episode.id,
+                    watched: after.progress[episode.number]?.completed == true)
                 dirty = true
             } else if after.progress != before?.progress {
-                for (number, mark) in after.progress where mark.completed && before?.progress[number]?.completed != true {
+                for (number, mark) in after.progress
+                where mark.completed && before?.progress[number]?.completed != true {
                     let request = model?.playback?.request
-                    let episodeID = request?.show.id == id ? request?.episodes.first { $0.number == number }?.id : nil
+                    let episodeID =
+                        request?.show.id == id ? request?.episodes.first { $0.number == number }?.id : nil
                     journal.mark(id, number: number, episodeID: episodeID, watched: true)
                     dirty = true
                 }
@@ -164,8 +168,9 @@ final class BangumiSync {
 
     func resolve(_ id: Int, conflict: TrackingJournal.Conflict, useLocal: Bool) {
         guard enabled, journal.conflicts[id] == conflict, let model,
-              model.library.entries[id]?.shelf == conflict.local,
-              let show = model.library.entries[id]?.show ?? remoteShows[id] else { return }
+            model.library.entries[id]?.shelf == conflict.local,
+            let show = model.library.entries[id]?.show ?? remoteShows[id]
+        else { return }
         journal.resolve(id, conflict: conflict, useLocal: useLocal)
         if !useLocal { model.receiveShelves([(show, conflict.remote)]) }
         edited()
@@ -180,7 +185,8 @@ final class BangumiSync {
 
     func refreshEpisodes(_ id: Int) {
         guard episodes, id > 0, journal.base[id] != nil, !journal.suppressed.contains(id),
-              Date().timeIntervalSince(journal.histories[id]?.checked ?? .distantPast) > 30 else { return }
+            Date().timeIntervalSince(journal.histories[id]?.checked ?? .distantPast) > 30
+        else { return }
         requests.insert(id)
         request(after: .milliseconds(400))
     }
@@ -220,8 +226,9 @@ final class BangumiSync {
                 self.refreshAgain = false
                 let revision = self.changes
                 do {
-                    try await self.synchronize(client, profile: profile, model: model,
-                                               token: token, revision: revision)
+                    try await self.synchronize(
+                        client, profile: profile, model: model,
+                        token: token, revision: revision)
                 } catch {
                     guard token == self.generation, !Task.isCancelled else { return }
                     if !(error is CancellationError) { self.issue = readableError(error) }
@@ -242,8 +249,10 @@ final class BangumiSync {
 }
 
 extension BangumiSync {
-    private func synchronize(_ api: any BangumiTracking, profile: BangumiProfile, model: AppModel,
-                             token: UUID, revision: Int) async throws {
+    private func synchronize(
+        _ api: any BangumiTracking, profile: BangumiProfile, model: AppModel,
+        token: UUID, revision: Int
+    ) async throws {
         guard model.canSyncLibrary else { throw MediaError.message("媒体库无法保存，已停止同步。") }
         issue = nil
         status = "正在核对追番"
@@ -309,8 +318,9 @@ extension BangumiSync {
         }
         try check(token, revision)
         if episodes {
-            try await synchronizeEpisodes(api, profile: current, model: model, rows: rows,
-                                          token: token, revision: revision)
+            try await synchronizeEpisodes(
+                api, profile: current, model: model, rows: rows,
+                token: token, revision: revision)
         }
         try check(token, revision)
         journal.lastSync = Date()
@@ -320,8 +330,10 @@ extension BangumiSync {
 }
 
 extension BangumiSync {
-    private func synchronizeEpisodes(_ api: any BangumiTracking, profile: BangumiProfile, model: AppModel,
-                                      rows: [TrackedSubject], token: UUID, revision: Int) async throws {
+    private func synchronizeEpisodes(
+        _ api: any BangumiTracking, profile: BangumiProfile, model: AppModel,
+        rows: [TrackedSubject], token: UUID, revision: Int
+    ) async throws {
         let online = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
         let force = verifyProgress
         verifyProgress = false
@@ -350,8 +362,9 @@ extension BangumiSync {
             do {
                 let remote = try await api.trackedEpisodes(id)
                 try check(token, revision)
-                try await reconcileEpisodes(remote, id: id, row: online[id], api: api,
-                                            profile: profile, model: model, token: token, revision: revision)
+                try await reconcileEpisodes(
+                    remote, id: id, row: online[id], api: api,
+                    profile: profile, model: model, token: token, revision: revision)
                 requests.remove(id)
             } catch MediaError.status(404) {
                 try check(token, revision)
@@ -364,9 +377,11 @@ extension BangumiSync {
         if let problem { throw MediaError.message(problem) }
     }
 
-    private func reconcileEpisodes(_ remote: [TrackedEpisode], id: Int, row: TrackedSubject?,
-                                   api: any BangumiTracking, profile: BangumiProfile, model: AppModel,
-                                   token: UUID, revision: Int) async throws {
+    private func reconcileEpisodes(
+        _ remote: [TrackedEpisode], id: Int, row: TrackedSubject?,
+        api: any BangumiTracking, profile: BangumiProfile, model: AppModel,
+        token: UUID, revision: Int
+    ) async throws {
         var history = journal.histories[id] ?? .init()
         let pending = journal.changes[id] ?? [:]
         var writes: [Bool: [(Int, TrackedEpisode)]] = [:]
@@ -384,7 +399,8 @@ extension BangumiSync {
                 // Preserve Bangumi's distinct wish/dropped states, and never
                 // address a different chapter after a catalogue renumbering.
                 guard change.episodeID == nil || change.episodeID == ep.id,
-                      ep.state == 0 || ep.state == 2 else { continue }
+                    ep.state == 0 || ep.state == 2
+                else { continue }
                 if change.watched != (ep.state == 2) {
                     writes[change.watched, default: []].append((number, ep))
                 }
@@ -441,17 +457,21 @@ extension AppModel {
         for (number, remote) in updates {
             let old = entry.progress[number]
             if remote.state == 2, old?.completed != true {
-                let date = Date(timeIntervalSince1970: TimeInterval(remote.updatedAt > 0 ? remote.updatedAt : number))
-                entry.progress[number] = PlaybackMark(episode: number, elapsed: old?.elapsed ?? 0,
-                                                      duration: old?.duration ?? 0, completed: true,
-                                                      updated: min(now, date))
+                let date = Date(
+                    timeIntervalSince1970: TimeInterval(remote.updatedAt > 0 ? remote.updatedAt : number))
+                entry.progress[number] = PlaybackMark(
+                    episode: number, elapsed: old?.elapsed ?? 0,
+                    duration: old?.duration ?? 0, completed: true,
+                    updated: min(now, date))
             } else if remote.state != 2, old?.completed == true {
                 // Preserve a device's own partial resume time.
                 if let old, old.elapsed > 0, old.duration == 0 || old.elapsed < old.duration * 0.9 {
                     var mark = old
                     mark.completed = false
                     entry.progress[number] = mark
-                } else { entry.progress[number] = nil }
+                } else {
+                    entry.progress[number] = nil
+                }
             }
         }
         if entry.progress != library.entries[id]?.progress {

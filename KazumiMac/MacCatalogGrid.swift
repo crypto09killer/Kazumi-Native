@@ -130,8 +130,10 @@ struct MacCatalogGrid: View {
         let grid = MacPosterGrid(layout: layout, accessibility: textSize.isAccessibilitySize)
         let next = !offline && phase == .active ? grid.lookahead(visible: visible, count: stream.shows.count) : nil
         let window = Viewport(next: next, mode: mode, stamp: app.discovery.items.updates?[chart.part.rawValue])
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: grid.minimum), spacing: grid.spacing, alignment: .top)],
-                  alignment: .leading, spacing: 20) {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: grid.minimum), spacing: grid.spacing, alignment: .top)],
+            alignment: .leading, spacing: 20
+        ) {
             ForEach(stream.shows.enumerated(), id: \.element.id) { index, show in
                 PosterTile(show: show, subtitle: chart == .latest ? show.date : show.year)
                     .onScrollVisibilityChange(threshold: 0.08) { isVisible in

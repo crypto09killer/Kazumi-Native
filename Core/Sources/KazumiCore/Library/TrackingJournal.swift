@@ -14,7 +14,7 @@ public struct TrackingJournal: Codable, Sendable {
     }
 
     public struct EpisodeHistory: Codable, Sendable {
-        public var watched: [Int: Int] = [:] // local number -> verified Bangumi ID
+        public var watched: [Int: Int] = [:]  // local number -> verified Bangumi ID
         public var stamp = ""
         public var count = 0
         public var checked: Date?
@@ -58,7 +58,8 @@ public struct TrackingJournal: Codable, Sendable {
 
     public mutating func mark(_ id: Int, number: Int, episodeID: Int?, watched: Bool) {
         guard enabled, episodes, id > 0, (1...100_000).contains(number),
-              !suppressed.contains(id), base[id] != nil || pending[id] != nil else { return }
+            !suppressed.contains(id), base[id] != nil || pending[id] != nil
+        else { return }
         let known = episodeID.flatMap { $0 > 0 ? $0 : nil } ?? histories[id]?.watched[number]
         changes[id, default: [:]][number] = EpisodeChange(watched: watched, episodeID: known)
     }

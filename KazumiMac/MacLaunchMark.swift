@@ -59,8 +59,9 @@ private struct FoldLight: View {
                 layer.drawLayer { rays in
                     for direction: CGFloat in [-1, 1] {
                         for spine in [true, false] {
-                            let tip = CGPoint(x: root.x + (spine ? 0 : 0.69) * length,
-                                              y: root.y + direction * (spine ? 0.435 : 0.398) * length)
+                            let tip = CGPoint(
+                                x: root.x + (spine ? 0 : 0.69) * length,
+                                y: root.y + direction * (spine ? 0.435 : 0.398) * length)
                             var line = Path()
                             line.move(to: root)
                             line.addLine(to: tip)
@@ -74,8 +75,9 @@ private struct FoldLight: View {
                                 .init(color: color.opacity(0.76), location: 0.80),
                                 .init(color: color.opacity(0), location: 1),
                             ])
-                            rays.stroke(line, with: .linearGradient(gradient, startPoint: root, endPoint: tip),
-                                        style: .init(lineWidth: width * unit, lineCap: .butt))
+                            rays.stroke(
+                                line, with: .linearGradient(gradient, startPoint: root, endPoint: tip),
+                                style: .init(lineWidth: width * unit, lineCap: .butt))
                         }
                     }
                 }

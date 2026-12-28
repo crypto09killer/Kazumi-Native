@@ -46,7 +46,9 @@ private struct MacShelfPaging: ViewModifier {
                     contentWidth: geo.contentSize.width, viewport: geo.containerSize.width - 2 * inset,
                     offset: geo.contentOffset.x + geo.contentInsets.leading,
                     itemWidth: itemWidth, spacing: spacing)
-            } action: { _, value in page = value }
+            } action: { _, value in
+                page = value
+            }
             .overlay(alignment: .leading) {
                 if hovered || voiceOver, let target = page.previous { arrow(back: true, to: target) }
             }
@@ -144,12 +146,16 @@ struct MacLocalWelcome: View {
                     Text("从本机开始观看").font(wide ? .largeTitle.bold() : .title.bold())
                     Text("把视频拖到窗口，或选择一整季的文件夹。")
                     HStack(spacing: 12) {
-                        Button { workspace.choosingFiles = true } label: {
+                        Button {
+                            workspace.choosingFiles = true
+                        } label: {
                             Label("打开视频", systemImage: "film").font(.headline)
                                 .foregroundStyle(.black).padding(.horizontal, 24)
                                 .frame(minHeight: 46).background(.white, in: Capsule())
                         }
-                        Button { workspace.choosingFolder = true } label: {
+                        Button {
+                            workspace.choosingFolder = true
+                        } label: {
                             Image(systemName: "folder.badge.plus").font(.title3)
                                 .frame(width: 46, height: 46).glassEffect(.regular.interactive(), in: .circle)
                         }.accessibilityLabel("导入文件夹").help("导入文件夹  ⇧⌘O")

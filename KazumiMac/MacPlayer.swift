@@ -47,11 +47,12 @@ private struct MacPlayer: View {
             ZStack {
                 MacVideoSurface(
                     workspace: workspace, session: session, player: engine.player,
-                    video: engine.surface, action: handle)
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { handle(.fullScreen) }
-                    .onTapGesture { handle(.toggle) }
-                    .accessibilityLabel("视频画面")
+                    video: engine.surface, action: handle
+                )
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { handle(.fullScreen) }
+                .onTapGesture { handle(.toggle) }
+                .accessibilityLabel("视频画面")
                 if session.renderer.active {
                     Color.black
                     ReceiverControls(session: session)
@@ -104,8 +105,12 @@ private struct MacPlayer: View {
         .buttonStyle(.plain)
         .environment(\.colorScheme, .dark)
         .navigationTitle(session.show.title)
-        .focusedSceneValue(\.kazumiPlayerShortcuts, !voiceOver && sheet == nil && !session.showingSheet
-            && session.notice == nil && !session.locked && !session.renderer.active && !session.renderer.preparing)
+        .focusedSceneValue(
+            \.kazumiPlayerShortcuts,
+            !voiceOver && sheet == nil && !session.showingSheet
+                && session.notice == nil && !session.locked && !session.renderer.active
+                && !session.renderer.preparing
+        )
         .onAppear { applyVolume() }
         .onChange(of: volume) { _, _ in applyVolume() }
         .onChange(of: muted) { _, _ in applyVolume() }
@@ -145,9 +150,12 @@ private struct MacPlayer: View {
         .onChange(of: sheet) { _, value in
             if value != nil && !session.showingSheet { session.modal(true) }
         }
-        .sheet(item: $sheet, onDismiss: {
-            if sheet == nil { session.modal(false) }
-        }) { page in
+        .sheet(
+            item: $sheet,
+            onDismiss: {
+                if sheet == nil { session.modal(false) }
+            }
+        ) { page in
             NavigationStack {
                 Group {
                     switch page {
@@ -222,9 +230,11 @@ private struct MacPlayer: View {
             Button("播放" + session.queue.request.episodeLabel(number), systemImage: "forward.end.fill") {
                 session.select(session.index + 1)
             }
-                .buttonStyle(.glass).controlSize(.large).padding(.bottom, 12)
-                .accessibilityIdentifier("playFollowing")
-        } else { UpNextPrompt(session: session) }
+            .buttonStyle(.glass).controlSize(.large).padding(.bottom, 12)
+            .accessibilityIdentifier("playFollowing")
+        } else {
+            UpNextPrompt(session: session)
+        }
     }
 
     private func deck(layout: MacPlayerLayout) -> some View {
@@ -233,19 +243,32 @@ private struct MacPlayer: View {
             ZStack {
                 HStack(spacing: 6) {
                     speed
-                    control(engine.audio.count > 1 ? "音轨、字幕与弹幕" : "字幕与弹幕",
-                            "captions.bubble", "mediaTracks") { sheet = .comments }
+                    control(
+                        engine.audio.count > 1 ? "音轨、字幕与弹幕" : "字幕与弹幕",
+                        "captions.bubble", "mediaTracks"
+                    ) { sheet = .comments }
                     Spacer()
-                    control(muted ? "取消静音" : "静音", muted || volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                            "mutePlayback") { handle(.mute) }
-                    Slider(value: Binding(get: { muted ? 0 : volume }, set: { volume = $0; muted = false }), in: 0...1)
-                        .frame(width: layout.volumeWidth).accessibilityLabel("音量").accessibilityIdentifier("mediaVolume")
+                    control(
+                        muted ? "取消静音" : "静音", muted || volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                        "mutePlayback"
+                    ) { handle(.mute) }
+                    Slider(
+                        value: Binding(
+                            get: { muted ? 0 : volume },
+                            set: {
+                                volume = $0; muted = false
+                            }), in: 0...1
+                    )
+                    .frame(width: layout.volumeWidth).accessibilityLabel("音量").accessibilityIdentifier(
+                        "mediaVolume")
                     if session.queue.tracks.count > 1 {
                         control("选集", "list.bullet", "showEpisodes") { sheet = .episodes }
                     }
-                    control(isFullScreen ? "退出全屏" : "进入全屏",
-                            isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                            "toggleFullScreen") { handle(.fullScreen) }
+                    control(
+                        isFullScreen ? "退出全屏" : "进入全屏",
+                        isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                        "toggleFullScreen"
+                    ) { handle(.fullScreen) }
                 }
                 HStack(spacing: layout.transportSpacing) {
                     if session.queue.tracks.count > 1 {
@@ -253,8 +276,10 @@ private struct MacPlayer: View {
                             .disabled(!session.hasPrevious || session.together.active)
                     }
                     control("快退 \(skip) 秒", "gobackward.\(skip)", "seekBack", size: 18) { handle(.back) }
-                    control(engine.intendsPlayback ? "暂停" : "播放",
-                            engine.intendsPlayback ? "pause.fill" : "play.fill", "playPause", size: 23) { handle(.toggle) }
+                    control(
+                        engine.intendsPlayback ? "暂停" : "播放",
+                        engine.intendsPlayback ? "pause.fill" : "play.fill", "playPause", size: 23
+                    ) { handle(.toggle) }
                     control("快进 \(skip) 秒", "goforward.\(skip)", "seekForward", size: 18) { handle(.forward) }
                     if session.queue.tracks.count > 1 {
                         control("下一集", "forward.end.fill", "nextEpisode") { session.select(session.index + 1) }
@@ -270,10 +295,15 @@ private struct MacPlayer: View {
 
     private var speed: some View {
         Menu {
-            Picker("速度", selection: Binding(get: { Double(engine.speed) }, set: {
-                engine.speed = Float($0)
-                session.updateSystem()
-            })) {
+            Picker(
+                "速度",
+                selection: Binding(
+                    get: { Double(engine.speed) },
+                    set: {
+                        engine.speed = Float($0)
+                        session.updateSystem()
+                    })
+            ) {
                 ForEach(MediaPreferences.speeds, id: \.self) { value in Text(value.formatted() + "×").tag(value) }
             }
         } label: {
@@ -290,10 +320,13 @@ private struct MacPlayer: View {
         return HStack(spacing: 10) {
             Text(MediaTime.string(time)).accessibilityIdentifier("currentTime")
             Slider(
-                value: Binding(get: { min(total, time) }, set: { value in
-                    if session.seeking == nil { session.scrubbing(true) }
-                    session.seeking = value
-                }), in: 0...max(1, total), onEditingChanged: { editing in
+                value: Binding(
+                    get: { min(total, time) },
+                    set: { value in
+                        if session.seeking == nil { session.scrubbing(true) }
+                        session.seeking = value
+                    }), in: 0...max(1, total),
+                onEditingChanged: { editing in
                     // macOS can set the value before delivering its begin-editing callback.
                     if !editing || session.seeking == nil { session.scrubbing(editing) }
                 }
@@ -308,9 +341,13 @@ private struct MacPlayer: View {
         .font(.callout.monospacedDigit())
     }
 
-    private func control(_ label: String, _ symbol: String, _ id: String, size: CGFloat = 15,
-                         action: @escaping () -> Void) -> some View {
-        Button { action(); reveal() } label: {
+    private func control(
+        _ label: String, _ symbol: String, _ id: String, size: CGFloat = 15,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            action(); reveal()
+        } label: {
             Image(systemName: symbol).font(.system(size: size, weight: .medium)).frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }

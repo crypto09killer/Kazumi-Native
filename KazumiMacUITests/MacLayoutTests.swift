@@ -4,10 +4,11 @@ import XCTest
     private func start(_ size: String = "standard", flags: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = [
-            "-UITesting", "-TestRunId", UUID().uuidString, "-MacTestWindow", size,
-            "-ApplePersistenceIgnoreState", "YES",
-        ] + flags
+        app.launchArguments =
+            [
+                "-UITesting", "-TestRunId", UUID().uuidString, "-MacTestWindow", size,
+                "-ApplePersistenceIgnoreState", "YES",
+            ] + flags
         app.launch()
         app.activate()
         let library = app.windows["library"]
@@ -121,10 +122,12 @@ import XCTest
         let next = item(app, "macFeaturedNext")
         XCTAssertTrue(next.waitForExistence(timeout: 3))
         next.click()
-        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", original), object: toggle)
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value != %@", original), object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 4), .completed)
         item(app, "macFeaturedPrevious").click()
-        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", original), object: toggle)
+        let back = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", original), object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 4), .completed)
         let first = window.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'poster-'")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 5))

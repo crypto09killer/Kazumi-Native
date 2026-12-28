@@ -15,7 +15,9 @@ final class MacRuleSetup {
     func dismiss() { message = nil }
 
     @discardableResult
-    func install(source: String, store: RuleStore, provider: (any RuleCatalogProviding)? = nil) -> Task<Void, Never>? {
+    func install(
+        source: String, store: RuleStore, provider: (any RuleCatalogProviding)? = nil
+    ) -> Task<Void, Never>? {
         guard !busy, !catalog.busy, store.loadError == nil else { return nil }
         let existing = store.rules
         busy = true
@@ -30,7 +32,11 @@ final class MacRuleSetup {
                     repository = provider
                 } else {
                     #if DEBUG
-                    if CatalogFixture.active { repository = CatalogFixture() } else { repository = try RuleRepository(source) }
+                    if CatalogFixture.active {
+                        repository = CatalogFixture()
+                    } else {
+                        repository = try RuleRepository(source)
+                    }
                     #else
                     repository = try RuleRepository(source)
                     #endif
@@ -102,7 +108,9 @@ struct MacInstallRulesButton: View {
                         }
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        Button { setup.dismiss() } label: {
+                        Button {
+                            setup.dismiss()
+                        } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 14)).foregroundStyle(.secondary)
                                 .frame(width: 24, height: 24).contentShape(Rectangle())
@@ -119,10 +127,12 @@ struct MacInstallRulesButton: View {
                             customSource = source
                         }
                     } label: {
-                        Label(setup.message != nil && setup.canRetry ? "重试安装" : "一键安装规则",
-                              systemImage: "arrow.down.circle")
-                            .frame(maxWidth: .infinity, minHeight: 24)
-                            .contentShape(Rectangle())
+                        Label(
+                            setup.message != nil && setup.canRetry ? "重试安装" : "一键安装规则",
+                            systemImage: "arrow.down.circle"
+                        )
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(app.ruleStore.loadError != nil || setup.catalog.busy)
@@ -131,9 +141,12 @@ struct MacInstallRulesButton: View {
                 }
             }
         }
-        .alert("从自定义仓库安装？", isPresented: Binding(
-            get: { customSource != nil }, set: { if !$0 { customSource = nil } }
-        ), presenting: customSource) { address in
+        .alert(
+            "从自定义仓库安装？",
+            isPresented: Binding(
+                get: { customSource != nil }, set: { if !$0 { customSource = nil } }
+            ), presenting: customSource
+        ) { address in
             Button("取消", role: .cancel) {}
             Button("安装缺少的规则") { setup.install(source: address, store: app.ruleStore) }
         } message: { address in

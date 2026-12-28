@@ -30,7 +30,9 @@ public struct MacPlaybackProgress: Sendable {
         // not move that episode up the history again or change its sync date.
         if let previous, previous.episode == mark.episode, previous.elapsed == mark.elapsed,
             previous.duration == mark.duration, previous.completed == mark.completed
-        { return nil }
+        {
+            return nil
+        }
         return mark
     }
 }

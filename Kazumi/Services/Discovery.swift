@@ -286,7 +286,8 @@ final class Discovery {
         switch part {
         #if os(macOS)
         case .trends, .ranking, .latest:
-            let cursor: MacCatalogCursor = part == .latest ? .newest() : part == .ranking ? .ranking(0) : .popular(0)
+            let cursor: MacCatalogCursor =
+                part == .latest ? .newest() : part == .ranking ? .ranking(0) : .popular(0)
             let page = try await api.catalogPage(from: cursor)
             return .chart(page)
         #else

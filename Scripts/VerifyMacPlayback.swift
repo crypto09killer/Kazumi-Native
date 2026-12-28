@@ -62,10 +62,13 @@ struct VerifyMacPlayback {
         while ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(35))
             let point = item.currentTime()
-            guard point.isNumeric, point.seconds > seconds, output.hasNewPixelBuffer(forItemTime: point) else { continue }
+            guard point.isNumeric, point.seconds > seconds, output.hasNewPixelBuffer(forItemTime: point) else {
+                continue
+            }
             let frame = output.pixelBufferAndDisplayTime(forItemTime: point)
             guard let buffer = frame.pixelBuffer, frame.itemTimeForDisplay.isNumeric,
-                abs(frame.itemTimeForDisplay.seconds - point.seconds) < 0.5 else { continue }
+                abs(frame.itemTimeForDisplay.seconds - point.seconds) < 0.5
+            else { continue }
             let samples: [UInt8] = try buffer.withUnsafeBuffer { raw in
                 guard CVPixelBufferGetWidth(raw) == 1280, CVPixelBufferGetHeight(raw) == 720,
                     CVPixelBufferLockBaseAddress(raw, .readOnly) == kCVReturnSuccess
@@ -87,8 +90,10 @@ struct VerifyMacPlayback {
         throw Failure("换线后无法读取与播放器时钟对应的解码画面")
     }
 
-    static func isolatedApp(_ file: URL, rules: RuleStore? = nil,
-                                    transport: any RuleTransport = PlaybackFixture()) -> AppModel {
+    static func isolatedApp(
+        _ file: URL, rules: RuleStore? = nil,
+        transport: any RuleTransport = PlaybackFixture()
+    ) -> AppModel {
         let offline = Discovery(cache: nil, observePath: false) { _ in throw URLError(.notConnectedToInternet) }
         return AppModel(store: file, rules: rules ?? RuleStore(), transport: transport, discovery: offline)
     }
@@ -155,8 +160,9 @@ struct VerifyMacPlayback {
         workspace.play(queue)
         try check(workspace.player === session, "重复打开产生了第二个会话")
         try await eventually("本地首集未就绪") { session.engine.playing }
-        try check(!session.engine.player.allowsExternalPlayback && session.engine.player.isMuted &&
-            !session.engine.player.preventsDisplaySleepDuringVideoPlayback, "后台检查不应接管系统媒体")
+        try check(
+            !session.engine.player.allowsExternalPlayback && session.engine.player.isMuted
+                && !session.engine.player.preventsDisplaySleepDuringVideoPlayback, "后台检查不应接管系统媒体")
         session.play(false)
         session.seek(to: 11.5)
         session.select(1)
@@ -171,10 +177,12 @@ struct VerifyMacPlayback {
         try await app.flushLibrary()
         try check(workspace.player == nil && app.playback == nil, "关闭后仍存在播放会话")
         let reopened = MacWorkspace(app: isolatedApp(store))
-        guard let entry = reopened.app.library.entries[show.id], let one = entry.progress[1], let two = entry.progress[2]
+        guard let entry = reopened.app.library.entries[show.id], let one = entry.progress[1],
+            let two = entry.progress[2]
         else { throw Failure("无法从新媒体库读回两集进度") }
-        try check(abs(one.elapsed - 11.5) <= 0.5 && abs(two.elapsed - 17) <= 0.5 && entry.nextEpisode == 2,
-                  "进度写入了错误的分集")
+        try check(
+            abs(one.elapsed - 11.5) <= 0.5 && abs(two.elapsed - 17) <= 0.5 && entry.nextEpisode == 2,
+            "进度写入了错误的分集")
         reopened.app.play(show)
         guard let resume = reopened.app.playback else { throw Failure("未生成续播队列") }
         reopened.play(resume)
@@ -198,8 +206,7 @@ struct VerifyMacPlayback {
         try bytes.write(to: damaged)
         let protected = isolatedApp(damaged)
         protected.edit(show) { $0.favorite = true }
-        do { try await protected.flushLibrary(); throw Failure("写入损坏媒体库时没有报错") }
-        catch is MediaError {}
+        do { try await protected.flushLibrary(); throw Failure("写入损坏媒体库时没有报错") } catch is MediaError {}
         try check(try Data(contentsOf: damaged) == bytes, "读取失败时覆盖了原件")
         print("播放会话通过。导入两集、切集、暂停、关窗、重读 11.5/17 秒、续播、退出前保存 23 秒及损坏原文件保护。")
     }
@@ -262,12 +269,15 @@ struct VerifyMacPlayback {
         rules.macCompareSources = false
         changing.macPreviewSettingChanged()
         try await eventually("关闭试播后没有回到原线路") { changing.engine.playing }
-        try check(!changing.comparingSources && changing.sourcePerformance == nil && paths.count == 3,
-                  "停用试播后仍使用了过期测量结果")
+        try check(
+            !changing.comparingSources && changing.sourcePerformance == nil && paths.count == 3,
+            "停用试播后仍使用了过期测量结果")
         workspace.closePlayer()
 
         paths.removeAll()
-        app.resolveTrack = { track in paths.append(track.url.path); return url }
+        app.resolveTrack = { track in
+            paths.append(track.url.path); return url
+        }
         let single = try start(try await newQueue())
         try await eventually("单线路无法起播") { single.engine.playing }
         try check(paths.count == 1 && single.sourcePerformance == nil, "关闭试播没有限制为单线路")
@@ -291,8 +301,9 @@ struct VerifyMacPlayback {
         try await eventually("关闭前没有开始比较") { paths.count == 2 }
         workspace.closePlayer()
         try await Task.sleep(for: .milliseconds(180))
-        try check(workspace.player == nil && app.playback == nil && closing.engine.player.currentItem == nil,
-                  "关闭后的迟到结果重新启动了播放")
+        try check(
+            workspace.player == nil && app.playback == nil && closing.engine.player.currentItem == nil,
+            "关闭后的迟到结果重新启动了播放")
         try await app.flushLibrary()
         print("离线选源通过。反序线路仍选第 2 集，续播 9 秒，覆盖关闭试播、手选、关闭窗口和取消后的迟到结果。")
     }
@@ -302,7 +313,8 @@ struct VerifyMacPlayback {
         func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
             guard rule.name == Self.backup else { throw MediaError.unexpectedData }
             if request.url?.path == "/show/42" {
-                return Data("""
+                return Data(
+                    """
                     <html><body><ul>
                     <li><a href="/other/wrong.mp4">预告</a></li>
                     <li><a href="/other/2.mp4">第 2 集</a></li>
@@ -374,9 +386,11 @@ struct VerifyMacPlayback {
         do {
             try await eventually("断流前的媒体未起播", seconds: 12) { session.engine.playing }
         } catch {
-            print(name, "ready", engine.ready, "clock", engine.position, "duration", engine.duration,
-                  "status", original.timeControlStatus.rawValue, "range", original.currentItem?.loadedTimeRanges ?? [],
-                  "issue", session.issue ?? "none", "track", session.track.url.path)
+            print(
+                name, "ready", engine.ready, "clock", engine.position, "duration", engine.duration,
+                "status", original.timeControlStatus.rawValue, "range",
+                original.currentItem?.loadedTimeRanges ?? [],
+                "issue", session.issue ?? "none", "track", session.track.url.path)
             throw error
         }
         try check(session.sourcePerformance == nil && probe.attempts == 0, "未卡顿就抢先试播")
@@ -392,21 +406,24 @@ struct VerifyMacPlayback {
         print("首次等待", firstWait, "冻结点", checkpoint, "上次采样", engine.position, "缓冲末端", loadedEnd)
         // The player may advance past the segment boundary before reporting
         // a stall. Verify the actual clock and the saved position separately.
-        try check(checkpoint.isFinite && checkpoint > 6 && abs(engine.position - checkpoint) < 0.3 &&
-            original.timeControlStatus == .waitingToPlayAtSpecifiedRate && session.recoveringSource,
+        try check(
+            checkpoint.isFinite && checkpoint > 6 && abs(engine.position - checkpoint) < 0.3
+                && original.timeControlStatus == .waitingToPlayAtSpecifiedRate && session.recoveringSource,
             "试播没有保留卡顿现场")
         if scenario == .unavailable || scenario == .wrongCut {
             try await eventually("失败的备用线路没有结束", seconds: 15) { !session.recoveringSource }
             try await Task.sleep(for: .seconds(1))
-            try check(engine.player === original && engine.surface === old && probe.attempts == 1,
-                      "不可用或剪辑不符的源接管了原视频")
+            try check(
+                engine.player === original && engine.surface === old && probe.attempts == 1,
+                "不可用或剪辑不符的源接管了原视频")
             print(scenario == .wrongCut ? "已拒绝时长相差 20 秒的不同剪辑。" : "备用源失败，保留原播放器并避免立即重试。")
             return
         } else if scenario == .pause || scenario == .scrub {
             if scenario == .pause { session.play(false) } else { session.scrubbing(true) }
             try await eventually("手动操作后仍在试播") { probe.cancelled }
-            try check(engine.player === original && !session.recoveringSource && original.rate == 0,
-                      "暂停或拖动后自动切换或恢复了播放")
+            try check(
+                engine.player === original && !session.recoveringSource && original.rate == 0,
+                "暂停或拖动后自动切换或恢复了播放")
             print(scenario == .pause ? "手动暂停已取消试播，播放器保持暂停。" : "开始拖动后已取消试播，保持原进度。")
             return
         } else if scenario == .disable {
@@ -427,16 +444,18 @@ struct VerifyMacPlayback {
             try await eventually("原线路恢复后仍在尝试切换") {
                 probe.cancelled && engine.playing && engine.position > checkpoint + 0.4
             }
-            try check(engine.player === original && engine.surface === old && !session.recoveringSource,
-                      "原线路恢复后仍被备用线路替换")
+            try check(
+                engine.player === original && engine.surface === old && !session.recoveringSource,
+                "原线路恢复后仍被备用线路替换")
         } else {
             try await eventually("备用线路未从断流位置接管", seconds: 12) {
                 engine.player !== original && engine.playing && engine.position > checkpoint + 0.25
             }
             print("备用线路开始推进", engine.position, "已保存", app.library.entries[show.id]?.progress[2]?.elapsed ?? 0)
             try check(abs(engine.position - checkpoint) < 0.95, "实际换线点偏离冻结点")
-            try check(abs((app.library.entries[show.id]?.progress[2]?.elapsed ?? 0) - checkpoint) < 1,
-                      "换线时没有保存冻结点")
+            try check(
+                abs((app.library.entries[show.id]?.progress[2]?.elapsed ?? 0) - checkpoint) < 1,
+                "换线时没有保存冻结点")
             host.display(engine.surface, player: engine.player, in: container, fill: false)
             try check(session.track.url.path == expected && old.superlayer == nil, "没有切换到正确的备用视频层")
             if crossSource {
@@ -445,8 +464,9 @@ struct VerifyMacPlayback {
             }
         }
         let after = try await decodedFrame(engine, after: checkpoint + 0.25)
-        try check(before != after && engine.position < checkpoint + 4 && session.track.number == 2 && probe.attempts == 1,
-                  "恢复后黑屏、跳集、重复尝试或丢失进度")
+        try check(
+            before != after && engine.position < checkpoint + 4 && session.track.number == 2 && probe.attempts == 1,
+            "恢复后黑屏、跳集、重复尝试或丢失进度")
         session.play(false)
         workspace.closePlayer()
         try await app.flushLibrary()
@@ -475,7 +495,8 @@ struct VerifyMacPlayback {
         var frames: [[UInt8]] = []
         for seconds in [7.0, 19.0] {
             let old = engine.surface
-            let target = MediaPreview.Target(position: seconds, previousDuration: 0, intro: 0, heightLimit: 0, speed: 1.25)
+            let target = MediaPreview.Target(
+                position: seconds, previousDuration: 0, intro: 0, heightLimit: 0, speed: 1.25)
             let preview = try await MediaPreview.prepare(url: url, userAgent: nil, target: target, began: .now)
             try check(preview.layer.isReadyForDisplay && preview.player.isMuted, "静音试播没有出画")
             try check(engine.adopt(preview, referer: nil), "无法接管试播")
@@ -484,8 +505,9 @@ struct VerifyMacPlayback {
             try check(old.superlayer == nil && container.sublayers?.count == 1, "上一条线路的画面未卸载")
             try check(host.video === preview.layer && host.video?.player === engine.player, "播放器与画面不同步")
             try check(engine.player.isMuted && engine.player.volume == 0.375, "静音或音量丢失")
-            try check(engine.player.defaultRate == 1.25 && !engine.player.preventsDisplaySleepDuringVideoPlayback,
-                      "倍速或播放偏好丢失")
+            try check(
+                engine.player.defaultRate == 1.25 && !engine.player.preventsDisplaySleepDuringVideoPlayback,
+                "倍速或播放偏好丢失")
             try await eventually("接管后画面或播放时钟未推进") {
                 engine.ready && engine.position > seconds + 0.35 && engine.surface.isReadyForDisplay
             }
@@ -495,8 +517,9 @@ struct VerifyMacPlayback {
             container.bounds = CGRect(x: 0, y: 0, width: 650, height: 366)
             host.layout()
             try check(host.video?.frame == container.bounds, "视频层没有跟随尺寸更新")
-            try check(!host.display(engine.surface, player: engine.player, in: container, fill: true),
-                      "只更换裁切模式时不应替换视频层")
+            try check(
+                !host.display(engine.surface, player: engine.player, in: container, fill: true),
+                "只更换裁切模式时不应替换视频层")
             try check(host.video?.videoGravity == .resizeAspectFill && !engine.intendsPlayback, "裁切改变了暂停状态")
             try check(!engine.adopt(preview, referer: nil), "不应重复接管同一个播放器")
         }
@@ -517,23 +540,29 @@ struct VerifyMacPlayback {
         do {
             let arguments = CommandLine.arguments
             guard arguments.count >= 3, LocalFiles.verifyingPlayback, LocalFiles.hostsUnitTests,
-                LocalFiles.root.deletingLastPathComponent().standardizedFileURL == URL.temporaryDirectory.standardizedFileURL,
+                LocalFiles.root.deletingLastPathComponent().standardizedFileURL
+                    == URL.temporaryDirectory.standardizedFileURL,
                 LocalFiles.root.lastPathComponent.hasPrefix("KazumiUnit-"),
                 UserDefaults.kazumi !== UserDefaults.standard
             else { throw Failure("未隔离测试环境") }
             let root = LocalFiles.root
             defer {
                 try? FileManager.default.removeItem(at: root)
-                let domain = (Bundle.main.bundleIdentifier ?? "app.kazuminative.viewer") + ".tests." + root.lastPathComponent
+                let domain =
+                    (Bundle.main.bundleIdentifier ?? "app.kazuminative.viewer") + ".tests." + root.lastPathComponent
                 UserDefaults.kazumi.removePersistentDomain(forName: domain)
             }
             if arguments.count == 4, arguments[2] == "--loopback", let port = UInt16(arguments[3]), port > 1023 {
-                for scenario in [Scenario.stall, .provider, .resume, .pause, .scrub, .unavailable, .wrongCut, .disable] {
+                for scenario in [
+                    Scenario.stall, .provider, .resume, .pause, .scrub, .unavailable, .wrongCut, .disable,
+                ] {
                     try await exerciseRecovery(port: port, scenario: scenario)
                 }
             } else if arguments.count == 3, arguments[2] == "--verify-rule-index" {
                 try await verifyRuleIndex()
-            } else if arguments.count == 4, arguments[2] == "--verify-mac-picks", let bundle = Bundle(path: arguments[3]) {
+            } else if arguments.count == 4, arguments[2] == "--verify-mac-picks",
+                let bundle = Bundle(path: arguments[3])
+            {
                 try await liveRulePicks(bundle: bundle)
             } else if arguments.count == 4, let bundle = Bundle(path: arguments[3]) {
                 try await verifyTracking()

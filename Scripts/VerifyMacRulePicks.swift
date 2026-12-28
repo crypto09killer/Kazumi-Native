@@ -26,9 +26,11 @@ private actor PickPages: RuleTransport {
         let body: String
         switch (rule.id, search) {
         case ("fqdm", true):
-            body = "<div class='module-items module-card-items'><div class='module-card-item module-item'><div class='module-card-item-title'>\(hit)</div></div></div>"
+            body =
+                "<div class='module-items module-card-items'><div class='module-card-item module-item'><div class='module-card-item-title'>\(hit)</div></div></div>"
         case ("blbl", true):
-            body = "<div class='module-card-item module-item'><div class='module-card-item-title'>\(MacRuleProbe.keyword)</div><a class='module-card-item-poster' href='\(path)'></a></div>"
+            body =
+                "<div class='module-card-item module-item'><div class='module-card-item-title'>\(MacRuleProbe.keyword)</div><a class='module-card-item-poster' href='\(path)'></a></div>"
         case ("yhdmat", true):
             body = "<div id='search_list'><ul><li><h6>\(hit)</h6></li></ul></div>"
         case ("yhdmat", false):
@@ -36,7 +38,8 @@ private actor PickPages: RuleTransport {
         case ("guangsu", true):
             body = #"{"list":[{"vod_name":"\#(MacRuleProbe.keyword)","vod_id":"77"}]}"#
         case ("guangsu", false):
-            body = #"{"list":[{"vod_play_from":"sample","vod_play_url":"第1集$https://media.example.org/example.m3u8"}]}"#
+            body =
+                #"{"list":[{"vod_play_from":"sample","vod_play_url":"第1集$https://media.example.org/example.m3u8"}]}"#
         default: body = "<div class='module-play-list'>\(episode)</div>"
         }
         return Data(body.utf8)
@@ -68,8 +71,9 @@ extension VerifyMacPlayback {
         try check(try setup.installPicks([picks[3]], store: store) == 1, "未安装选中项")
         try check(try setup.installPicks(picks + picks, store: store) == 2, "未按缺少的条目去重")
         let saved = RuleStore(file: file).rules
-        try check(saved.map(\.id) == ["blbl", "guangsu", "fqdm", "yhdmat"] &&
-                  saved.first?.rule == custom && saved.first?.enabled == false, "顺序、同名修改或停用状态丢失")
+        try check(
+            saved.map(\.id) == ["blbl", "guangsu", "fqdm", "yhdmat"] && saved.first?.rule == custom
+                && saved.first?.enabled == false, "顺序、同名修改或停用状态丢失")
         let corrupt = LocalFiles.root.appending(path: "bad-picks.json")
         let original = Data("damaged".utf8)
         try original.write(to: corrupt)
@@ -103,8 +107,9 @@ extension VerifyMacPlayback {
         await work?.value
         let peak = await fixture.peak
         let count = await fixture.requests
-        try check(count == 8 && peak <= 2 && checkup.results.values.allSatisfy { $0 == .episodes },
-                  "模拟检测失败 \(count) \(peak) \(checkup.results)")
+        try check(
+            count == 8 && peak <= 2 && checkup.results.values.allSatisfy { $0 == .episodes },
+            "模拟检测失败 \(count) \(peak) \(checkup.results)")
         let cross = PickPages(external: true)
         let stopped = await MacRuleProbe.check(picks[0].rule, using: cross)
         try check(await cross.requests == 1 && stopped == .searchOnly, "跨域详情不应跟随")

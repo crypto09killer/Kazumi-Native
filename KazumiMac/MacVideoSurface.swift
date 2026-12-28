@@ -6,7 +6,8 @@ extension NSWindow {
     /// The shared field editor can be the first responder even while its
     /// owning text field is inside a SwiftUI view or a sheet.
     var macPlayerInput: MacInputContext {
-        let editing = firstResponder is NSText || firstResponder is NSTextField
+        let editing =
+            firstResponder is NSText || firstResponder is NSTextField
             || (firstResponder as? NSControl)?.currentEditor() != nil
         return MacInputContext(
             playerIsKey: isKeyWindow, editing: editing,

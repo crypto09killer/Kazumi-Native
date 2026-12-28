@@ -82,7 +82,8 @@ struct DetailView: View {
     var body: some View {
         GeometryReader { geo in
             #if os(macOS)
-            let wide = MacBrowserLayout.wideDetail(width: geo.size.width, accessibility: typeSize.isAccessibilitySize)
+            let wide = MacBrowserLayout.wideDetail(
+                width: geo.size.width, accessibility: typeSize.isAccessibilitySize)
             #else
             let wide = geo.size.width > 760 && !typeSize.isAccessibilitySize
             #endif

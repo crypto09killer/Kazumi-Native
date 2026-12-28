@@ -132,9 +132,13 @@ struct MacCollectionView: View {
         } message: {
             Text("右键点按海报或表格中的作品，选择“加入片单”。")
         }
-        .confirmationDialog("清除所有观看进度？收藏和视频文件将保留。", isPresented: $clearHistory,
-                            titleVisibility: .visible) {
-            Button("清空观看历史", role: .destructive) { app.library.clearHistory(); app.persist() }
+        .confirmationDialog(
+            "清除所有观看进度？收藏和视频文件将保留。", isPresented: $clearHistory,
+            titleVisibility: .visible
+        ) {
+            Button("清空观看历史", role: .destructive) {
+                app.library.clearHistory(); app.persist()
+            }
         }
     }
 
@@ -259,19 +263,22 @@ struct MacCollectionView: View {
     }
 
     private func empty(filtered: Bool) -> some View {
-        let title = switch collection {
-        case .library: "媒体库里还没有作品"
-        case .history: "暂无观看历史"
-        case .favorites: "还没有喜爱的番剧"
-        case .group: "片单里还没有作品"
-        }
+        let title =
+            switch collection {
+            case .library: "媒体库里还没有作品"
+            case .history: "暂无观看历史"
+            case .favorites: "还没有喜爱的番剧"
+            case .group: "片单里还没有作品"
+            }
         return ContentUnavailableView {
             Label(filtered ? "未找到符合条件的作品" : title, systemImage: filtered ? "magnifyingglass" : "rectangle.stack")
         } description: {
             Text(filtered ? "试试其他关键词或追番状态。" : "拖入视频，或右键点按海报添加喜爱和片单。")
         } actions: {
             if filtered {
-                Button("清除筛选") { shelf = nil; query = "" }
+                Button("清除筛选") {
+                    shelf = nil; query = ""
+                }
             } else {
                 Button("打开视频…") { workspace.choosingFiles = true }.buttonStyle(.borderedProminent)
                 Button("浏览番剧") { workspace.show(.home) }

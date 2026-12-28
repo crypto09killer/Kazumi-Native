@@ -64,8 +64,9 @@ extension VerifyMacPlayback {
         await setup.install(source: "", store: store)?.value
         guard let result = setup.installer.result else { throw Failure(setup.message ?? "未能读取公开索引") }
         print("公开规则索引校验", result.summary, "可启用", store.enabled.count)
-        try check(!store.rules.isEmpty && store.rules.count == RuleStore(file: file).rules.count,
-                  "未能读取临时规则库")
+        try check(
+            !store.rules.isEmpty && store.rules.count == RuleStore(file: file).rules.count,
+            "未能读取临时规则库")
         try check(result.failed.isEmpty && result.remaining == 0, "部分规则文件未能安装")
     }
 
@@ -111,7 +112,9 @@ extension VerifyMacPlayback {
 
         let directory = LocalFiles.root.appending(path: "catalog.json")
         let january = MacCatalogCursor.latest(year: 2027, month: 1, offset: 0)
-        let model = Discovery(cache: directory, observePath: false) { _ in .chart(.init(shows: [seed], next: january)) }
+        let model = Discovery(cache: directory, observePath: false) { _ in
+            .chart(.init(shows: [seed], next: january))
+        }
         await model.load([.latest])
         let read = Discovery(cache: directory, observePath: false) { _ in throw URLError(.notConnectedToInternet) }
         await read.load([.latest])
@@ -123,8 +126,11 @@ extension VerifyMacPlayback {
         try await read.clearDiskCache()
         try check(!FileManager.default.fileExists(atPath: directory.path), "清理后目录缓存仍在")
         let defaults = UserDefaults.kazumi
-        defaults.set(Data(#"{"order":["local"],"hidden":["showcase","popular","ranking","season","today","suggestions"]}"#.utf8),
-                     forKey: "test-layout")
+        defaults.set(
+            Data(
+                #"{"order":["local"],"hidden":["showcase","popular","ranking","season","today","suggestions"]}"#
+                    .utf8),
+            forKey: "test-layout")
         let home = HomePreferences(defaults: defaults, key: "test-layout")
         try check(!home.visible.contains(.latest), "升级后改变了离线首页")
         home.reset()
@@ -135,19 +141,22 @@ extension VerifyMacPlayback {
         try check(!home.move(.latest, toGap: -1) && !home.move(.latest, toGap: 1), "无效位置被接受")
         try check(HomePreferences(defaults: defaults, key: "test-layout").order == home.order, "未保存顺序")
         let feed = DiscoveryItems(trends: [seed], ranking: [seed], latest: [seed])
-        let view = HomeContent(visible: [.latest, .ranking, .popular], feed: feed,
-                               library: MediaLibrary(), highlights: HomeHighlights())
+        let view = HomeContent(
+            visible: [.latest, .ranking, .popular], feed: feed,
+            library: MediaLibrary(), highlights: HomeHighlights())
         try check(view.rows == [.latest, .ranking, .popular] && view.catalog[.latest] == [seed], "移动后未显示最新片架")
-        let bottom = HomeContent(visible: [.popular, .latest], feed: feed,
-                                 library: MediaLibrary(), highlights: HomeHighlights())
+        let bottom = HomeContent(
+            visible: [.popular, .latest], feed: feed,
+            library: MediaLibrary(), highlights: HomeHighlights())
         try check(bottom.rows == [.popular], "连续列表重复出现")
         for item in HomeShelf.allCases {
             for gap in 0...home.order.count {
                 home.reset()
                 let from = home.order.firstIndex(of: item)!
                 let changed = home.move(item, toGap: gap)
-                try check(home.order[gap > from ? gap - 1 : gap] == item && Set(home.order).count == home.order.count
-                          && changed == (gap != from && gap != from + 1), "拖动位置错位")
+                try check(
+                    home.order[gap > from ? gap - 1 : gap] == item && Set(home.order).count == home.order.count
+                        && changed == (gap != from && gap != from + 1), "拖动位置错位")
             }
         }
         home.reset()
@@ -164,26 +173,33 @@ extension VerifyMacPlayback {
         let coordinator = component.makeCoordinator()
         let scroll = component.makeTable(using: coordinator)
         guard let table = scroll.documentView as? NSTableView, table.window == nil,
-              table.numberOfRows == HomeShelf.allCases.count else { throw Failure("原生列表未装入全部栏目") }
+            table.numberOfRows == HomeShelf.allCases.count
+        else { throw Failure("原生列表未装入全部栏目") }
         table.layoutSubtreeIfNeeded()
         let name = MacHomeOrderTable.Coordinator.type
         guard let paste = coordinator.tableView(table, pasteboardWriterForRow: 0) as? NSPasteboardItem,
-              let value = paste.string(forType: name) else { throw Failure("未提供本地拖动标识") }
-        try check(coordinator.source(value, gap: 0) == nil && coordinator.source("invalid", gap: 4) == nil,
-                  "接受了无效的拖动标识")
+            let value = paste.string(forType: name)
+        else { throw Failure("未提供本地拖动标识") }
+        try check(
+            coordinator.source(value, gap: 0) == nil && coordinator.source("invalid", gap: 4) == nil,
+            "接受了无效的拖动标识")
         for row in 0..<table.numberOfRows {
             let bounds = table.rect(ofRow: row)
             try check(bounds.height >= 32 && bounds.width >= 260, "栏目点击区不足")
-            try check(coordinator.insertionGap(row, operation: .on, y: bounds.midY - 2) == row
-                      && coordinator.insertionGap(row, operation: .on, y: bounds.midY + 2) == row + 1
-                      && coordinator.insertionGap(row, operation: .above, y: bounds.maxY) == row, "插入线位置不匹配")
-            guard let stack = coordinator.tableView(table, viewFor: table.tableColumns.first, row: row) as? NSStackView
+            try check(
+                coordinator.insertionGap(row, operation: .on, y: bounds.midY - 2) == row
+                    && coordinator.insertionGap(row, operation: .on, y: bounds.midY + 2) == row + 1
+                    && coordinator.insertionGap(row, operation: .above, y: bounds.maxY) == row, "插入线位置不匹配")
+            guard
+                let stack = coordinator.tableView(table, viewFor: table.tableColumns.first, row: row)
+                    as? NSStackView
             else { throw Failure("未生成栏目控件") }
             stack.frame = CGRect(origin: .zero, size: bounds.size)
             stack.layoutSubtreeIfNeeded()
             let buttons = stack.arrangedSubviews.compactMap { $0 as? NSButton }
-            try check(buttons.count == 3 && buttons[0].isEnabled == (row > 0)
-                      && buttons[1].isEnabled == (row + 1 < table.numberOfRows), "上下移按钮状态异常")
+            try check(
+                buttons.count == 3 && buttons[0].isEnabled == (row > 0)
+                    && buttons[1].isEnabled == (row + 1 < table.numberOfRows), "上下移按钮状态异常")
             for child in stack.arrangedSubviews {
                 let hit = stack.hitTest(.init(x: child.frame.midX, y: child.frame.midY))
                 try check((child is NSButton) ? hit === child : hit == nil, "拖动和按钮响应区重叠")
@@ -204,7 +220,10 @@ extension VerifyMacPlayback {
         let cache = ArtworkCache(fetch: server.image)
         let urls = (0..<22).map { URL(string: "https://lain.bgm.tv/pic/cover/l/\($0).png")! }
         let owner = UUID()
-        let excluded = [URL(string: "https://example.org/pic/cover/l/0")!, urls[1].appending(queryItems: [.init(name: "q", value: "a")])]
+        let excluded = [
+            URL(string: "https://example.org/pic/cover/l/0")!,
+            urls[1].appending(queryItems: [.init(name: "q", value: "a")]),
+        ]
         await cache.prefetch(excluded + [urls[0]] + urls, mode: "direct", owner: owner)
         let first = Show(id: 1, title: "封面", image: urls[0])
         let second = Show(id: 2, title: "预取", image: urls[1])
@@ -238,7 +257,8 @@ extension VerifyMacPlayback {
                 guard let url = bundle.url(forResource: name, withExtension: "png"),
                     let file = CGImageSourceCreateWithURL(url as CFURL, nil),
                     let image = CGImageSourceCreateImageAtIndex(file, 0, nil),
-                    image.width == image.height, image.width >= 256 else { throw Failure("图标不可解码 \(name)") }
+                    image.width == image.height, image.width >= 256
+                else { throw Failure("图标不可解码 \(name)") }
                 data.insert(try Data(contentsOf: url))
                 let dock = icon.dockImage(dark: dark, bundle: bundle)
                 try check((dock == nil) == (icon == .amber), "程序坞未正确使用或复位图标")
@@ -248,21 +268,24 @@ extension VerifyMacPlayback {
         selection.select(.amber)
         try check(MacIconSelection().current == .amber && data.count == 8, "图标资源重复或无法恢复默认")
         var old = KazumiLaunchMark.Frame(0)
-        try check(old.iconOpacity == 0 && old.backgroundOpacity == 1 && KazumiLaunchMark.duration >= 1,
-                  "启动时缺少淡入")
+        try check(
+            old.iconOpacity == 0 && old.backgroundOpacity == 1 && KazumiLaunchMark.duration >= 1,
+            "启动时缺少淡入")
         for i in 1...240 {
             let frame = KazumiLaunchMark.Frame(Double(i) / 240)
-            try check(frame.scale >= old.scale && frame.backgroundOpacity <= old.backgroundOpacity
-                      && (i <= 60 ? frame.iconOpacity >= old.iconOpacity : frame.iconOpacity <= old.iconOpacity)
-                      && frame.reach >= old.reach && abs(frame.lightOpacity - old.lightOpacity) < 0.10
-                      && abs(frame.iconOpacity - old.iconOpacity) < 0.035, "动画出现回跳或闪变")
+            try check(
+                frame.scale >= old.scale && frame.backgroundOpacity <= old.backgroundOpacity
+                    && (i <= 60 ? frame.iconOpacity >= old.iconOpacity : frame.iconOpacity <= old.iconOpacity)
+                    && frame.reach >= old.reach && abs(frame.lightOpacity - old.lightOpacity) < 0.10
+                    && abs(frame.iconOpacity - old.iconOpacity) < 0.035, "动画出现回跳或闪变")
             old = frame
         }
-        try check(KazumiLaunchMark.Frame(0.46).iconOpacity == 1 && KazumiLaunchMark.Frame(0.46).lightOpacity > 0.8
-                  && KazumiLaunchMark.Frame(0.23).lightOpacity == 0 && KazumiLaunchMark.Frame(0.21).reach < 0.1
-                  && KazumiLaunchMark.Frame(0.34).reach > 0.98 && KazumiLaunchMark.Frame(0.34).lightOpacity == 1
-                  && KazumiLaunchMark.Frame(0.71).backgroundOpacity < 0.6,
-                  "图标尚未显现或没有和首页交接")
+        try check(
+            KazumiLaunchMark.Frame(0.46).iconOpacity == 1 && KazumiLaunchMark.Frame(0.46).lightOpacity > 0.8
+                && KazumiLaunchMark.Frame(0.23).lightOpacity == 0 && KazumiLaunchMark.Frame(0.21).reach < 0.1
+                && KazumiLaunchMark.Frame(0.34).reach > 0.98 && KazumiLaunchMark.Frame(0.34).lightOpacity == 1
+                && KazumiLaunchMark.Frame(0.71).backgroundOpacity < 0.6,
+            "图标尚未显现或没有和首页交接")
         try check(old.backgroundOpacity == 0 && old.iconOpacity == 0, "启动层没有完全退出")
         if ProcessInfo.processInfo.environment["KAZUMI_MARK_PREVIEW"] == "1" {
             try launchPreview(bundle)
@@ -275,10 +298,12 @@ extension VerifyMacPlayback {
             .frame(width: 760, height: 520).environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: mark)
         guard let image = renderer.cgImage,
-            let raster = CGContext(data: nil, width: 190, height: 130, bitsPerComponent: 8, bytesPerRow: 760,
-                                   space: CGColorSpaceCreateDeviceRGB(),
-                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-            let pixels = raster.data?.assumingMemoryBound(to: UInt8.self) else { throw Failure("无法离屏渲染") }
+            let raster = CGContext(
+                data: nil, width: 190, height: 130, bitsPerComponent: 8, bytesPerRow: 760,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let pixels = raster.data?.assumingMemoryBound(to: UInt8.self)
+        else { throw Failure("无法离屏渲染") }
         raster.draw(image, in: CGRect(x: 0, y: 0, width: 190, height: 130))
         var colored = 0
         for y in 55..<75 {
@@ -330,10 +355,17 @@ extension VerifyMacPlayback {
     private static func launchPreview(_ bundle: Bundle) throws {
         let url = URL(filePath: ".builds/Screenshots/Launch.gif")
         let frames = Int((KazumiLaunchMark.duration * 50).rounded(.up))
-        guard let writer = CGImageDestinationCreateWithURL(url as CFURL, "com.compuserve.gif" as CFString,
-                                                           frames + 1, nil) else { throw Failure("无法导出启动预览") }
-        CGImageDestinationSetProperties(writer, [kCGImagePropertyGIFDictionary:
-            [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        guard
+            let writer = CGImageDestinationCreateWithURL(
+                url as CFURL, "com.compuserve.gif" as CFString,
+                frames + 1, nil)
+        else { throw Failure("无法导出启动预览") }
+        CGImageDestinationSetProperties(
+            writer,
+            [
+                kCGImagePropertyGIFDictionary:
+                    [kCGImagePropertyGIFLoopCount: 0]
+            ] as CFDictionary)
         for i in 0...frames {
             try autoreleasepool {
                 let progress = Double(i) / Double(frames)
@@ -349,8 +381,12 @@ extension VerifyMacPlayback {
                 }
                 guard let image = ImageRenderer(content: pair).cgImage else { throw Failure("启动预览缺帧") }
                 let delay = i == frames ? 0.8 : 0.02
-                CGImageDestinationAddImage(writer, image, [kCGImagePropertyGIFDictionary:
-                    [kCGImagePropertyGIFDelayTime: delay]] as CFDictionary)
+                CGImageDestinationAddImage(
+                    writer, image,
+                    [
+                        kCGImagePropertyGIFDictionary:
+                            [kCGImagePropertyGIFDelayTime: delay]
+                    ] as CFDictionary)
             }
         }
         try check(CGImageDestinationFinalize(writer), "无法完成启动预览")
@@ -373,12 +409,14 @@ extension VerifyMacPlayback {
         try store.enable(id, false)
         let saved = store.rules[0].rule
         await setup.install(source: "", store: store, provider: repo)?.value
-        try check(store.rules.count == 14 && !setup.canRetry && setup.installer.result?.installed == 1,
-                  "重试应只补未安装项")
+        try check(
+            store.rules.count == 14 && !setup.canRetry && setup.installer.result?.installed == 1,
+            "重试应只补未安装项")
         let restored = RuleStore(file: url)
-        try check(restored.rules.count == 14 && saved == custom && restored.rules.first?.rule == saved
-                  && restored.rules.first?.enabled == false,
-                  "未保留原顺序、已有规则或停用状态")
+        try check(
+            restored.rules.count == 14 && saved == custom && restored.rules.first?.rule == saved
+                && restored.rules.first?.enabled == false,
+            "未保留原顺序、已有规则或停用状态")
         await setup.install(source: "", store: store, provider: repo)?.value
         try check(setup.message == "规则已全部安装" && setup.installer.result == nil, "重复安装没有跳过已有项")
         let interrupted = RuleStore(file: LocalFiles.root.appending(path: "stopped.json"))

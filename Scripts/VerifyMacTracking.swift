@@ -41,14 +41,17 @@ private actor TrackingFixture: BangumiTracking {
         }
         if omit { return [] }
         return items.map { id, rating in
-            TrackedSubject(id: id, show: Show(id: id, title: "模拟条目 \(id)", episodeCount: 3),
-                           rating: rating, watchedCount: watched[id]?.count ?? 0, updatedAt: String(mutations))
+            TrackedSubject(
+                id: id, show: Show(id: id, title: "模拟条目 \(id)", episodeCount: 3),
+                rating: rating, watchedCount: watched[id]?.count ?? 0, updatedAt: String(mutations))
         }
     }
 
     func rating(_ id: Int, profile: BangumiProfile) async throws -> BangumiRating? { items[id] }
 
-    func update(_ id: Int, profile: BangumiProfile, from previous: BangumiRating?, to next: BangumiRating) async throws {
+    func update(
+        _ id: Int, profile: BangumiProfile, from previous: BangumiRating?, to next: BangumiRating
+    ) async throws {
         guard id > 0, profile.id == viewer.id, items[id] == previous else { throw Failure("提交了过期状态") }
         if slowWrite {
             writing = true
@@ -62,11 +65,14 @@ private actor TrackingFixture: BangumiTracking {
     func trackedEpisodes(_ id: Int) async throws -> [TrackedEpisode] {
         (1...3).map { i in
             let done = watched[id]?.contains(800 + i) == true
-            return TrackedEpisode(id: 800 + i, sort: Double(12 + i), state: done ? 2 : 0, updatedAt: done ? 1234 + i : 0)
+            return TrackedEpisode(
+                id: 800 + i, sort: Double(12 + i), state: done ? 2 : 0, updatedAt: done ? 1234 + i : 0)
         }
     }
 
-    func updateEpisodes(_ id: Int, profile: BangumiProfile, from previous: [TrackedEpisode], watched done: Bool) async throws {
+    func updateEpisodes(
+        _ id: Int, profile: BangumiProfile, from previous: [TrackedEpisode], watched done: Bool
+    ) async throws {
         let valid = try await trackedEpisodes(id)
         guard profile.id == viewer.id, items[id] != nil, Set(previous).isSubset(of: Set(valid)) else {
             throw Failure("提交了不匹配的章节")
@@ -81,8 +87,10 @@ private actor TrackingFixture: BangumiTracking {
 extension VerifyMacPlayback {
     static func verifyTracking() async throws {
         let decoder = JSONDecoder()
-        let profile = try decoder.decode(BangumiProfile.self, from: Data(#"{"id":10,"username":"local","nickname":"甲"}"#.utf8))
-        let other = try decoder.decode(BangumiProfile.self, from: Data(#"{"id":20,"username":"other","nickname":"乙"}"#.utf8))
+        let profile = try decoder.decode(
+            BangumiProfile.self, from: Data(#"{"id":10,"username":"local","nickname":"甲"}"#.utf8))
+        let other = try decoder.decode(
+            BangumiProfile.self, from: Data(#"{"id":20,"username":"other","nickname":"乙"}"#.utf8))
         let server = TrackingFixture(profile)
         let folder = LocalFiles.root.appending(path: "tracking", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -102,12 +110,13 @@ extension VerifyMacPlayback {
         }
         func mark(_ app: AppModel, _ done: Bool) {
             app.edit(show, episode: episode) {
-                if done { $0.record(.init(episode: 2, completed: true)) }
-                else { $0.progress[2] = nil }
+                if done { $0.record(.init(episode: 2, completed: true)) } else { $0.progress[2] = nil }
             }
         }
 
-        a.edit(old) { $0.shelf = .watching; $0.record(.init(episode: 3, completed: true)) }
+        a.edit(old) {
+            $0.shelf = .watching; $0.record(.init(episode: 3, completed: true))
+        }
         a.edit(show) {
             $0.favorite = true
             $0.groups = ["仅本机"]
@@ -133,16 +142,19 @@ extension VerifyMacPlayback {
         try await sync(a)
         try await sync(b)
         try check(b.library.entries[21]?.shelf == .paused, "另一端未收到搁置")
-        try check(try await server.rating(21, profile: profile) == .init(shelf: .paused, score: 8, isPrivate: false),
-                  "修改状态覆盖了原评分或可见范围")
+        try check(
+            try await server.rating(21, profile: profile) == .init(shelf: .paused, score: 8, isPrivate: false),
+            "修改状态覆盖了原评分或可见范围")
         b.setShelf(show, .watching)
         mark(b, true)
         try await sync(b)
         try await sync(a)
-        try check(a.library.entries[21]?.progress[2]?.completed == true && a.library.entries[21]?.shelf == .watching,
-                  "另一端已看标记未传回")
-        try check(a.library.entries[21]?.progress[1]?.elapsed == 123 && b.library.entries[21]?.progress[1] == nil,
-                  "本机观看秒数丢失或外传")
+        try check(
+            a.library.entries[21]?.progress[2]?.completed == true && a.library.entries[21]?.shelf == .watching,
+            "另一端已看标记未传回")
+        try check(
+            a.library.entries[21]?.progress[1]?.elapsed == 123 && b.library.entries[21]?.progress[1] == nil,
+            "本机观看秒数丢失或外传")
         mark(b, false)
         try await sync(b)
         try await sync(a)
@@ -157,8 +169,9 @@ extension VerifyMacPlayback {
         try check(await server.mutations == unchanged, "发生重复回写")
         await server.swapWithoutChangingStamp(21, to: 803)
         await b.tracking.refreshNow()?.value
-        try check(b.library.entries[21]?.progress[3]?.completed == true && b.library.entries[21]?.progress[2] == nil,
-                  "手动刷新忽略了总数和时间相同的章节变更")
+        try check(
+            b.library.entries[21]?.progress[3]?.completed == true && b.library.entries[21]?.progress[2] == nil,
+            "手动刷新忽略了总数和时间相同的章节变更")
         await server.delayWrite(true)
         a.setShelf(show, .paused)
         let inFlight = a.tracking.request()
@@ -170,9 +183,10 @@ extension VerifyMacPlayback {
         a.setShelf(show, .watching)
         await server.delayWrite(false)
         await inFlight?.value
-        try check(try await server.rating(21, profile: profile)?.shelf == .watching
-                  && a.tracking.journal.pendingCount == 0 && a.tracking.journal.conflicts.isEmpty,
-                  "慢提交覆盖了后来的本机修改")
+        try check(
+            try await server.rating(21, profile: profile)?.shelf == .watching
+                && a.tracking.journal.pendingCount == 0 && a.tracking.journal.conflicts.isEmpty,
+            "慢提交覆盖了后来的本机修改")
         try await sync(b)
         a.setShelf(show, .finished)
         b.setShelf(show, .dropped)
@@ -204,12 +218,14 @@ extension VerifyMacPlayback {
         try check(b.tracking.journal.changes[21]?[2]?.watched == true, "待提交分集被清除")
         b.tracking.resolve(21, conflict: removal, useLocal: false)
         try await sync(b)
-        try check(b.library.entries[21]?.shelf == nil && b.library.entries[21]?.progress[2]?.completed == true,
-                  "采用线上时未保留本机历史")
+        try check(
+            b.library.entries[21]?.shelf == nil && b.library.entries[21]?.progress[2]?.completed == true,
+            "采用线上时未保留本机历史")
         try await sync(a)
-        try check(a.library.entries[21]?.shelf == nil && a.library.entries[21]?.favorite == true
-                  && a.library.entries[21]?.groups == ["仅本机"] && a.library.entries[21]?.progress[1]?.elapsed == 123,
-                  "线上移除时丢失本机资料")
+        try check(
+            a.library.entries[21]?.shelf == nil && a.library.entries[21]?.favorite == true
+                && a.library.entries[21]?.groups == ["仅本机"] && a.library.entries[21]?.progress[1]?.elapsed == 123,
+            "线上移除时丢失本机资料")
         a.setShelf(second, .wish)
         await server.disconnected(true)
         await a.tracking.request()?.value
@@ -224,8 +240,9 @@ extension VerifyMacPlayback {
         a.edit(second) { $0.record(.init(episode: 1, elapsed: 15, duration: 200)) }
         try await sync(a)
         try await sync(b)
-        try check(b.library.entries[55]?.shelf == .watching && b.library.entries[55]?.progress.isEmpty == true,
-                  "从想看转为在看时泄露具体进度")
+        try check(
+            b.library.entries[55]?.shelf == .watching && b.library.entries[55]?.progress.isEmpty == true,
+            "从想看转为在看时泄露具体进度")
         await server.revoked(true)
         a.setShelf(second, .paused)
         await a.tracking.request()?.value

@@ -71,7 +71,7 @@ struct SearchView: View {
                         } else {
                             scopePicker.pickerStyle(.segmented)
                                 #if os(macOS)
-                                .labelsHidden().frame(maxWidth: .infinity, alignment: .leading)
+                            .labelsHidden().frame(maxWidth: .infinity, alignment: .leading)
                                 #endif
                         }
                     }

@@ -293,7 +293,9 @@ struct RatingEditor: View {
             guard app.services.profile?.id == profile.id else { return }
             if app.tracking.enabled {
                 app.tracking.confirmRating(show, shelf: rating.shelf, accountID: profile.id)
-            } else if updateLocal { app.setShelf(show, rating.shelf) }
+            } else if updateLocal {
+                app.setShelf(show, rating.shelf)
+            }
             dismiss()
         } catch { notice = readableError(error) }
     }
