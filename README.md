@@ -14,14 +14,14 @@
 
 <p align="center">
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-0.2.3-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 0.2.3 未签名 IPA"></a>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 0.2.2 DMG"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 0.2.4 DMG"></a>
   <br>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi"><img src="Documentation/Brand/DownloadWindows.svg" width="210" alt="下载 Windows 1.0.3 x64 安装包 MSI"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.5/Kazumi-Android-0.5.5.apk"><img src="Documentation/Brand/DownloadAndroid.svg" width="210" alt="下载 Android 0.5.5 正式版 APK"></a>
   <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.4/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap"><img src="Documentation/Brand/DownloadHarmonyOS.svg" width="210" alt="下载 HarmonyOS 0.1.4 未签名预览版 HAP"></a>
   <br>
   <sub>
-    <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3">iOS / iPadOS 0.2.3</a> · 需重签　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2">macOS 0.2.2</a> · 临时签名，未公证<br>
+    <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3">iOS / iPadOS 0.2.3</a> · 需重签　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3">macOS 0.2.4</a> · 临时签名，未公证<br>
     <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.3">Windows 1.0.3</a> · x64 未签名预发行版　　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.5">Android 0.5.5</a> · 正式版，需 Android 14+<br>
     <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.4">HarmonyOS 0.1.4</a> · 未签名预览版，手机和平板共用
   </sub>
@@ -95,13 +95,14 @@ Mac 独立播放窗口可切换全屏。拖动进度条定位，直接调节音�
 
 ### Mac · macOS 26+
 
-Mac 版 0.2.2 支持鼠标按页浏览、触控板横滑和关窗续播。在**设置 → 视频源规则**中可开启试播比较和卡顿换源，默认关闭。
+**macOS 0.2.4 · 构建 7**　[下载 DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.dmg) · [应用 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-SHA256SUMS.txt) · [使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos-v0.2.4/使用说明.md)
 
-[下载 DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.dmg)，打开后将 Kazumi 拖入「应用程序」。0.2.2 为临时签名，尚未完成 Apple 公证，系统可能阻止启动。Apple 芯片与 Intel 共用安装包，Intel 尚未实机验证。
+打开 DMG，将 Kazumi 拖入「应用程序」。升级时请先退出旧版。Apple 芯片与 Intel 共用安装包，Intel 尚未实机验证。本版使用 ad hoc 临时签名，未经 Apple 公证，系统可能阻止启动。
 
-[Apple 平台发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2) · [应用 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2.zip) · [Mac SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2-SHA256SUMS.txt) · [Mac 源码 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.2/Kazumi-macOS-0.2.2-Source.zip) · [Mac 使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos/使用说明.md) · [Mac 源码](https://github.com/styxyyc/Kazumi-Native/tree/macos) · [开发交接](https://github.com/styxyyc/Kazumi-Native/blob/macos/HANDOFF.md)
+- 最新动画、热门和高分榜支持连续浏览。可拖动栏目调整首页顺序，按需安装单条规则或一键补齐。
+- 在「设置 → 视频源规则」中分别控制卡顿换线和开播前试播。在「设置 → Bangumi」中可选双向追番和普通分集已看同步。iOS / iPadOS 0.2.3 仍使用手动收藏操作。
 
-此发布页中 GitHub 自动生成的 Source code 对应 iPhone 与 iPad 版。Mac 请选择上方的 Mac 源码 ZIP 或检出 `macos-v0.2.2` 标签。
+Mac 0.2.4 和 iOS / iPadOS 0.2.3 共用[发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)。页尾自动生成的 Source code 对应移动版。Mac 开发请使用 [Mac 源码与文档 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-Source.zip) 或 [macos-v0.2.4 标签](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.4)。[开发分支](https://github.com/styxyyc/Kazumi-Native/tree/macos) · [交接说明](https://github.com/styxyyc/Kazumi-Native/blob/macos-v0.2.4/HANDOFF.md)
 
 ### Windows · Windows 10 1809 及以上 / Windows 11 x64
 
