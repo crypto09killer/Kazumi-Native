@@ -22,3 +22,28 @@ class ResultTests(unittest.TestCase):
         for total, passed, skipped in ((0, 0, 0), (2, 1, 1), (2, 1, 0)):
             with self.assertRaises(ValueError):
                 validate(dict(totalTestCount=total, passedTests=passed, skippedTests=skipped, result="Passed"))
+
+    def test_renamed_or_deselected_case_cannot_hide_among_green_tests(self):
+        from results import validate_selection
+
+        case = {"nodeType": "Test Case", "result": "Passed",
+                "nodeIdentifierURL": "test://com.apple.xcode/Kazumi/KazumiTests/StorageTests/testRead"}
+        report = {"testNodes": [{"nodeType": "Test Suite", "children": [case]}]}
+        suite = "KazumiTests/StorageTests"
+        self.assertEqual(validate_selection(report, [suite, suite + "/testRead"]), [suite + "/testRead"])
+        for name in (suite + "/testMissing", "KazumiMacTests/StorageTests", "KazumiTests/Storage"):
+            with self.assertRaises(ValueError):
+                validate_selection(report, [suite, name])
+        case["result"] = "Skipped"
+        with self.assertRaises(ValueError):
+            validate_selection(report, [suite])
+
+    def test_network_selection_requires_each_public_check(self):
+        from core_results import PUBLIC
+
+        data = "".join(f'<testcase name="{name}"/>' for name in PUBLIC)
+        root = ET.fromstring(f"<testsuite>{data}</testsuite>")
+        self.assertIn("4 项", summarize(root, network=True))
+        root.remove(root[0])
+        with self.assertRaises(ValueError):
+            summarize(root, network=True)

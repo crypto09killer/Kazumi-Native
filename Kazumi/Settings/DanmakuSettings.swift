@@ -22,7 +22,7 @@ struct DanmakuSettings: View {
             } else {
                 Section {
                     TextField("AppId", text: $identifier)
-                        .keyboardType(.asciiCapable)
+                        .inputKeyboard(.ascii)
                         .accessibilityIdentifier("commentAppID")
                     SecureField("AppSecret", text: $secret)
                         .accessibilityIdentifier("commentSecret")
@@ -34,7 +34,7 @@ struct DanmakuSettings: View {
                 } footer: {
                     Text("使用你在弹弹play 开发者中心获批的应用凭据。验证时仅请求季度列表。凭据保存在此设备的钥匙串中。")
                 }
-                .textInputAutocapitalization(.never)
+                .preserveCase()
                 .autocorrectionDisabled()
                 .focused($editing)
             }
@@ -49,7 +49,7 @@ struct DanmakuSettings: View {
             }
         }
         .navigationTitle("弹弹play 弹幕")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .disabled(working != nil || app.services.restoring)
         .overlay {
             if working != nil {

@@ -1,4 +1,4 @@
-#if targetEnvironment(simulator)
+#if (targetEnvironment(simulator) || os(macOS))
 import AVFoundation
 import Darwin
 import Foundation

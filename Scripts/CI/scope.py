@@ -22,7 +22,7 @@ if __name__ == "__main__":
         diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"])
         paths = [os.fsdecode(p) for p in diff.split(b"\0") if p]
     apps = needs_apps(paths)
-    targets = ["phone", "pad"]
+    targets = ["phone", "pad", "mac"]
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"apps={str(apps).lower()}", file=output)
         print(f"targets={json.dumps(targets)}", file=output)

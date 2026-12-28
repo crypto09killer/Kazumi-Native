@@ -36,7 +36,7 @@ struct WatchRoomView: View {
             }
         }
         .navigationTitle("一起看")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .scrollDismissesKeyboard(.interactively)
         .onAppear {
             guard !restored else { return }
@@ -88,14 +88,14 @@ struct WatchRoomView: View {
                 HStack {
                     Text("主机").fixedSize()
                     TextField("主机名或 IP 地址", text: $server)
-                        .multilineTextAlignment(.trailing).keyboardType(.asciiCapable)
+                        .multilineTextAlignment(.trailing).inputKeyboard(.ascii)
                         .focused($field, equals: .server).submitLabel(.next)
                         .onSubmit { field = .port }.accessibilityIdentifier("roomServer")
                 }
                 HStack {
                     Text("端口").fixedSize()
                     TextField("1 至 65535", text: $port)
-                        .multilineTextAlignment(.trailing).keyboardType(.numbersAndPunctuation)
+                        .multilineTextAlignment(.trailing).inputKeyboard(.port)
                         .focused($field, equals: .port).submitLabel(.done)
                         .onSubmit { field = nil }.accessibilityIdentifier("roomPort")
                 }
@@ -112,7 +112,7 @@ struct WatchRoomView: View {
             }
         }
         .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
+        .preserveCase()
 
         Section {
             if case .failed(let reason) = sync.phase {

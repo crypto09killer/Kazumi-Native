@@ -60,7 +60,7 @@ final class RendererSession {
 
     func handoff(_ source: URL, from player: PlaybackSession) {
         guard stage == .ready, let device, player.castURL == source, WebAddress.allowed(source) else { return }
-        #if DEBUG && targetEnvironment(simulator)
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if player.testingRenderer && device.address != .testDevice { return }
         #endif
         issue = nil

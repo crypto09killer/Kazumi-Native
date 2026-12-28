@@ -94,7 +94,7 @@ struct PersonalMediaEditor: View {
             }
         }
         .navigationTitle("整理本地媒体")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: entry?.show.title, initial: true) { _, title in name = title ?? "" }
         .overlay { if busy { ProgressView("正在保存").padding(24).glassEffect(.regular, in: .rect(cornerRadius: 22)) } }
@@ -150,7 +150,7 @@ private struct CatalogMatcher: View {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("输入番剧名称", text: $keyword)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .preserveCase().autocorrectionDisabled()
                         .submitLabel(.search).onSubmit { submit() }
                         .accessibilityIdentifier("matchQuery").focused($editing)
                     Button("搜索") { submit() }.buttonStyle(.borderless).disabled(keyword.trimmed.isEmpty)
@@ -186,7 +186,7 @@ private struct CatalogMatcher: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("匹配番剧资料")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .task(id: revision) {
             guard let submitted else { return }
             do {
@@ -259,7 +259,7 @@ private struct MatchConfirmation: View {
                     }
                 }.disabled(busy).accessibilityIdentifier("applyMatch")
             }
-            .navigationTitle("核对分集").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("核对分集").inlineTitle()
             .toolbar { if !busy { CloseButton() } }
             .disabled(busy)
             .statusMessage($failure).interactiveDismissDisabled(busy)

@@ -23,9 +23,9 @@ struct RendererSetup: View {
     var body: some View {
         Form {
             Section {
-                TextField("http://192.168.1.8:8000/device.xml", text: $address, axis: .vertical)
+                TextField("输入局域网设备的描述网址", text: $address, axis: .vertical)
                     .lineLimit(1...4)
-                    .keyboardType(.URL).textInputAutocapitalization(.never)
+                    .inputKeyboard(.url).preserveCase()
                     .autocorrectionDisabled()
                     .textContentType(.URL)
                     .focused($focused)
@@ -99,7 +99,7 @@ struct RendererSetup: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("DLNA 投屏").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("DLNA 投屏").inlineTitle()
         .interactiveDismissDisabled(receiver.stage == .loading)
         .navigationBarBackButtonHidden(receiver.stage == .loading)
         .alert("在“\(receiver.device?.name ?? "电视")”播放？", isPresented: $prompt) {

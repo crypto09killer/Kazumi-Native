@@ -81,7 +81,7 @@ struct DownloadSelection: View {
             }
         }
         .navigationTitle("选集下载")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if added > 0 && selected.isEmpty {
@@ -120,7 +120,7 @@ struct DownloadSelection: View {
                 Image(systemName: icon(state, selected: picked)).font(.title3)
                     .foregroundStyle(picked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(track.episodeLabel).foregroundStyle(.primary)
+                    Text(queue.request.episodeLabel(track.number)).foregroundStyle(.primary)
                     if let name = track.episodeTitle {
                         Text(name).lineLimit(2).foregroundStyle(.secondary).font(.caption)
                     }

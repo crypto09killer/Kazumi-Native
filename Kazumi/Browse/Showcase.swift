@@ -5,6 +5,10 @@ struct Showcase: View {
     private let incoming: [Show]
     let wide: Bool
     @State private var shows: [Show]
+    #if os(macOS)
+    @Environment(\.macBrowserLayout) private var layout
+    @State private var hovering = false
+    #endif
     @State private var selected: Int?
     @State private var visible = false
     @State private var scrolling = false
@@ -40,6 +44,9 @@ struct Showcase: View {
     }
 
     private var nextPage: Turn? {
+        #if os(macOS)
+        guard !hovering else { return nil }
+        #endif
         guard shows.count > 1, visible, !scrolling, !paused, !reduceMotion, !voiceOver,
             phase == .active, app.tab == .home, app.homePath.isEmpty, app.sheet == nil, app.playback == nil,
             app.notice == nil, !app.resolving
@@ -47,6 +54,17 @@ struct Showcase: View {
         let index = shows.firstIndex { $0.id == selected } ?? 0
         return Turn(showID: shows[(index + 1) % shows.count].id, visit: app.homeVisit)
     }
+
+    #if os(macOS)
+    private func turn(_ delta: Int) {
+        guard !shows.isEmpty else { return }
+        let from = shows.firstIndex { $0.id == selected } ?? 0
+        let to = (from + delta + shows.count) % shows.count
+        withAnimation(reduceMotion || abs(from - to) > 1 ? nil : .easeInOut(duration: 0.32)) {
+            selected = shows[to].id
+        }
+    }
+    #endif
 
     var body: some View {
         let height: CGFloat =
@@ -66,8 +84,25 @@ struct Showcase: View {
         .scrollPosition(id: $selected)
         .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
         .onScrollVisibilityChange(threshold: 0.55) { visible = $0 }
+        #if os(macOS)
+        .frame(height: layout.showcaseHeight(accessibilityHeight: typeSize.isAccessibilitySize ? height : nil))
+        #else
         .frame(height: height)
+        #endif
         .clipShape(.rect(cornerRadius: wide ? 27 : 24, style: .continuous))
+        #if os(macOS)
+        .overlay(alignment: .topTrailing) {
+            if shows.count > 1 && (hovering || voiceOver) {
+                HStack(spacing: 6) {
+                    MacPageButton(back: true, label: "精选") { turn(-1) }
+                    .accessibilityIdentifier("macFeaturedPrevious")
+                    MacPageButton(back: false, label: "精选") { turn(1) }
+                    .accessibilityIdentifier("macFeaturedNext")
+                }.padding(7)
+            }
+        }
+        .onHover { hovering = $0 }
+        #endif
         .overlay(alignment: .bottom) {
             if shows.count > 1 {
                 HStack(spacing: 6) {
@@ -89,8 +124,8 @@ struct Showcase: View {
                     paused.toggle()
                 } label: {
                     Image(systemName: paused ? "play.fill" : "pause.fill")
-                        .font(.caption2.bold()).foregroundStyle(.white)
-                        .frame(width: 28, height: 28).background(.black.opacity(0.42), in: Circle())
+                        .font(.body.bold()).foregroundStyle(.white)
+                        .frame(width: 32, height: 32).background(.black.opacity(0.48), in: Circle())
                         .frame(width: 44, height: 44).contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -204,7 +239,7 @@ private struct ShowcasePage: View {
                 }
                 .allowsHitTesting(false)
                 if wide, let synopsis = show.summary.nonEmpty, !typeSize.isAccessibilitySize {
-                    Text(synopsis).font(.subheadline).lineSpacing(4).lineLimit(2)
+                    Text(synopsis).font(.body).lineSpacing(4).lineLimit(2)
                         .foregroundStyle(.white.opacity(0.84)).allowsHitTesting(false)
                 }
                 HStack(spacing: 12) {
@@ -213,7 +248,7 @@ private struct ShowcasePage: View {
                         app.play(show)
                     } label: {
                         Label(resume ? "继续观看" : "播放", systemImage: "play.fill")
-                            .font(.headline).foregroundStyle(.black)
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
                             .lineLimit(1).minimumScaleFactor(0.75)
                             .padding(.horizontal, typeSize.isAccessibilitySize ? 18 : 28).padding(.vertical, 8)
                             .frame(minWidth: 120, minHeight: 46)
@@ -257,7 +292,7 @@ struct MetadataLine: View {
                     .foregroundStyle(onDark ? .white.opacity(0.88) : Color.secondary)
             }
         }
-        .font((typeSize.isAccessibilitySize ? Font.caption : .subheadline).weight(.medium))
+        .font(.body.weight(.medium))
         .accessibilityElement(children: .combine)
     }
 }

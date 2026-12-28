@@ -1,4 +1,4 @@
-#if targetEnvironment(simulator) && DEBUG
+#if (targetEnvironment(simulator) || os(macOS)) && DEBUG
 import AVFoundation
 import Foundation
 import KazumiCore
@@ -27,6 +27,17 @@ import XCTest
         let expected = source.packets.reduce(into: Data()) { bytes, packet in
             bytes.append(original.subdata(in: packet.offset..<(packet.offset + packet.size)))
         }
+        #if os(macOS)
+        // On macOS 26 the MP4 reader can expose one extra copy of the
+        // first AAC packet before the original stream. Check it separately,
+        // then compare every original byte and the exact decoded duration.
+        let leadingPacket = source.codec == .aac && packets == source.packets.count + 1
+        if leadingPacket, let first = source.packets.first {
+            XCTAssertEqual(payload.prefix(first.size), expected.prefix(first.size))
+            payload = Data(payload.dropFirst(first.size))
+            packets -= 1
+        }
+        #endif
         XCTAssertEqual(packets, source.packets.count)
         XCTAssertTrue(expected == payload, "原始压缩音频发生变化")
         let reader = try AVAssetReader(asset: asset)
@@ -46,6 +57,9 @@ import XCTest
         } else {
             // AVFoundation may trim the implicit AAC encoder priming on decode.
             XCTAssertEqual(packets, 1875)
+            #if os(macOS)
+            if leadingPacket { XCTAssertEqual(frames, 1_920_000) }
+            #endif
             let removed = packets * 1024 - frames
             XCTAssertTrue(removed == 0 || removed == 2112, "解码去除的采样数不符 \(removed)")
             XCTAssertEqual(duration, 40, accuracy: 0.05)

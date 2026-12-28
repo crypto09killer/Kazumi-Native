@@ -6,7 +6,19 @@ import SwiftUI
 
 @MainActor @Observable
 final class PlaybackSession {
+    #if os(macOS)
+    private(set) var queue: Playlist {
+        didSet {
+            // Commit the queue before a window close can interleave. A late
+            // result must not reclaim the library after a different open.
+            if queue.id != oldValue.id, model?.playback?.id == oldValue.id {
+                model?.playback = queue
+            }
+        }
+    }
+    #else
     private(set) var queue: Playlist
+    #endif
     private(set) var index: Int
     let engine = AppleEngine()
     let picture = PictureInPicture()
@@ -17,15 +29,21 @@ final class PlaybackSession {
     private(set) var comparingSources = false
     private(set) var recoveringSource = false
     private(set) var sourcePerformance: SourcePerformance?
+    #if os(iOS)
     let standby = PlaybackStandby()
     @ObservationIgnored private var verifiedLookup: PlaybackLookup?
     @ObservationIgnored private var triedRoutes = Set<SourceSelection.Route>()
+    #endif
     @ObservationIgnored private var automaticSource = false
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var recovery: Task<Void, Never>?
     @ObservationIgnored private var bufferingWindow = BufferingWindow()
     @ObservationIgnored private var lastPosition: Double?
     @ObservationIgnored private var retryAfter = ContinuousClock.now
+    #if os(macOS)
+    @ObservationIgnored private var failedAt: Double?
+    @ObservationIgnored private var failuresAtPosition = 0
+    #endif
     @ObservationIgnored private var blockedURLs = Set<URL>()
     @ObservationIgnored private var blockedRoutes = Set<SourceSelection.Route>()
     private(set) var problem: String?
@@ -49,7 +67,13 @@ final class PlaybackSession {
     @ObservationIgnored private var noteTask: Task<Void, Never>?
     @ObservationIgnored private var sleepTask: Task<Void, Never>?
     @ObservationIgnored private var timeout: Task<Void, Never>?
+    #if os(macOS)
+    @ObservationIgnored private var checkpoints = MacPlaybackProgress()
+    private var periodicSaveDue: Bool { checkpoints.isDue() }
+    #else
     @ObservationIgnored private var lastWrite = Date.distantPast
+    private var periodicSaveDue: Bool { Date().timeIntervalSince(lastWrite) > 5 }
+    #endif
     private(set) var finished = false
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var wasPlaying = false
@@ -71,12 +95,20 @@ final class PlaybackSession {
     var hasPrevious: Bool { index > 0 }
     var chapter: String {
         if queue.isTest || (show.isPersonal && show.episodeCount == 1) { return track.name }
+        #if os(macOS)
+        return queue.request.episodeCaption(track)
+        #else
         guard let title = track.episodeTitle else { return track.episodeLabel }
         return track.episodeLabel + "  " + title
+        #endif
     }
     var issue: String? { problem ?? engine.problem }
     var loadingText: String {
+        #if os(macOS)
+        if recoveringSource { return "缓冲较久，正在试播备用源" }
+        #else
         if recoveringSource { return "正在尝试备用源" }
+        #endif
         if comparingSources { return "正在比较起播速度和下载带宽" }
         if !resolving { return "正在缓冲" }
         if let search = queue.lookup, search.currentRule?.id != track.rule?.id {
@@ -127,14 +159,14 @@ final class PlaybackSession {
         !closed && !finished && !renderer.active && !renderer.preparing && engine.ready
             && issue == nil && (0.1...604_800).contains(engine.duration)
     }
-    #if DEBUG && targetEnvironment(simulator)
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
     var testingRenderer = false
     #endif
     var castURL: URL? {
         guard !closed, !finished, engine.ready, issue == nil, !together.active, !picture.active,
             !engine.player.isExternalPlaybackActive
         else { return nil }
-        #if DEBUG && targetEnvironment(simulator)
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if testingRenderer && queue.isTest {
             return URL(string: "https://fixture-video.example.org/dusk.mp4?part=1&lang=zh")
         }
@@ -156,9 +188,11 @@ final class PlaybackSession {
         if sleepTime != nil || endOfEpisodeSleep { timer(minutes: nil) }
         controls = true
         updateSystem()
-        if !renderer.playing || Date().timeIntervalSince(lastWrite) > 5 {
+        if !renderer.playing || periodicSaveDue {
             save()
+            #if !os(macOS)
             lastWrite = Date()
+            #endif
         }
     }
 
@@ -223,7 +257,7 @@ final class PlaybackSession {
         self.index = queue.initial
         self.renderer = renderer
         self.overlays = EpisodeText(engine: engine, storage: textStorage)
-        #if DEBUG && targetEnvironment(simulator)
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         let arguments = ProcessInfo.processInfo.arguments
         testingRenderer =
             queue.isTest && arguments.contains("-UITesting") && arguments.contains("-fixtureRenderer")
@@ -234,12 +268,20 @@ final class PlaybackSession {
     func start(_ app: AppModel) {
         guard model == nil else { return }
         model = app
+        #if os(iOS)
         PlaybackAudio.update(true) { [weak self] in self?.notice = "音频会话未能启动，请检查系统音频设置。" }
+        #endif
         let settings = UserDefaults.kazumi
         // AVPlayer keeps the screen awake while presenting video. Don't keep
         // the entire application awake after a pause, error or sleep timer.
+        #if DEBUG && os(macOS)
+        engine.player.preventsDisplaySleepDuringVideoPlayback = !LocalFiles.verifyingPlayback
+        #else
         engine.player.preventsDisplaySleepDuringVideoPlayback = true
+        #endif
+        #if os(iOS)
         setBackgroundAudio(settings.bool(forKey: "backgroundAudio"))
+        #endif
         let speed = settings.double(forKey: "defaultSpeed")
         engine.speed = MediaPreferences.speeds.contains(speed) ? Float(speed) : 1
         engine.heightLimit = settings.integer(forKey: "videoHeight")
@@ -257,7 +299,7 @@ final class PlaybackSession {
         }
         remote.bind(self)
         open(index, resume: queue.request.restart ? 0 : nil)
-        #if DEBUG && targetEnvironment(simulator)
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if queue.isTest && ProcessInfo.processInfo.arguments.contains("-fixtureOverlays") {
             let captions =
                 "1\n00:00:00,000 --> 00:00:11,000\n湖面映着最后一缕夕阳。\n\n2\n00:00:11,000 --> 00:00:40,000\n远山渐渐隐入夜色。"
@@ -280,11 +322,15 @@ final class PlaybackSession {
         timeout?.cancel()
         watchdog?.cancel()
         cancelRecovery()
+        blockedURLs.removeAll()
+        blockedRoutes.removeAll()
+        #if os(macOS)
+        clearFailures()
+        #else
         standby.start()
         verifiedLookup = nil
         triedRoutes.removeAll()
-        blockedURLs.removeAll()
-        blockedRoutes.removeAll()
+        #endif
         retryAfter = .now
         sourcePerformance = nil
         let generation = UUID()
@@ -317,20 +363,29 @@ final class PlaybackSession {
         let current = track
         let loadURL = model?.resolveTrack
         let selection = selectionPlan(recovering: false)
+        #if os(iOS)
         let keepSpare = mayPrepareStandby && playWhenReady
+        #endif
         comparingSources = selection != nil
         limitStartup()
         resolver = Task { [weak self] in
             do {
                 try Task.checkCancellation()
                 if let selection {
+                    #if os(macOS)
+                    let result = try await selection.race.best(seed: selection.seed)
+                    #else
                     let result = try await selection.race.best(seed: selection.seed, keepRunnerUp: keepSpare)
+                    #endif
                     try Task.checkCancellation()
                     guard let self, !self.closed, self.trackGeneration == generation else { return }
                     self.comparingSources = false
+                    #if os(iOS)
                     self.triedRoutes = selection.race.attempted
                     self.verifiedLookup = selection.lookup
+                    #endif
                     if let result, self.usePreview(result, plan: selection, recovering: false) { return }
+                    #if os(iOS)
                     // A timed-out web page should not get another 18 seconds
                     // in front of an already matched, untried provider.
                     if !selection.race.resolvedSeed, current.rule?.useWebView == true,
@@ -338,6 +393,7 @@ final class PlaybackSession {
                     {
                         return
                     }
+                    #endif
                     // Some playable formats cannot expose decoded frames to a
                     // preview. Fall back to normal playback and its retry path.
                     guard let rule = current.rule, self.model?.ruleStore.enabled.contains(rule) == true else {
@@ -456,7 +512,11 @@ final class PlaybackSession {
         }
         if showingSheet { engine.setPlaying(false); pausedBySheet = playWhenReady }
         if !playWhenReady { engine.setPlaying(false) }
+        #if os(macOS)
+        checkpoints = MacPlaybackProgress()
+        #else
         lastWrite = .distantPast
+        #endif
         updateSystem()
         armDismissal()
     }
@@ -471,7 +531,7 @@ final class PlaybackSession {
     }
 
     func replace(_ fresh: Playlist) {
-        guard !renderer.active, !renderer.preparing else { return }
+        guard !closed, !renderer.active, !renderer.preparing else { return }
         let same = fresh.show.id == show.id && fresh.tracks[fresh.initial].number == track.number
         let position = same && !finished && !openingPending ? recoveryPosition : nil
         let resumePlaying = same ? playWhenReady : true
@@ -500,10 +560,12 @@ final class PlaybackSession {
 
     private func tick() {
         guard !closed, !renderer.active, !finished, seeking == nil, engine.ready else { return }
-        if engine.position > 0.5, Date().timeIntervalSince(lastWrite) > 5 {
+        if engine.position > 0.5, periodicSaveDue {
             save()
             updateSystem()
+            #if !os(macOS)
             lastWrite = Date()
+            #endif
         }
         if engine.playing, nextAllowed {
             let policy = timing
@@ -536,6 +598,13 @@ final class PlaybackSession {
         let duration = renderer.active ? renderer.duration : engine.duration
         let done =
             completed || (renderer.active && renderer.state == .stopped && duration > 0 && elapsed >= duration)
+        #if os(macOS)
+        guard let mark = checkpoints.checkpoint(
+            episode: track.number, elapsed: elapsed, duration: duration, completed: done,
+            diagnostic: queue.isTest, ready: engine.ready || renderer.active,
+            closed: closed, finished: finished, previous: entry?.progress[track.number])
+        else { return }
+        #else
         guard !queue.isTest, engine.ready || renderer.active, !closed, !finished || done,
             elapsed > 0.25 || done
         else { return }
@@ -545,6 +614,7 @@ final class PlaybackSession {
             return
         }
         let mark = PlaybackMark(episode: track.number, elapsed: elapsed, duration: duration, completed: done)
+        #endif
         model?.edit(show) { $0.record(mark) }
     }
 
@@ -590,7 +660,12 @@ final class PlaybackSession {
         guard !closed, time.isFinite else { return }
         if renderer.active { renderer.seek(to: time); return }
         guard engine.ready, renderer.stage != .loading else { return }
+        #if os(macOS)
+        cancelRecovery()
+        clearFailures()
+        #else
         prepareForSeek()
+        #endif
         if finished { finished = false; showNext = false }
         engine.seek(time)
         together.localChange(seek: true)
@@ -603,7 +678,11 @@ final class PlaybackSession {
         guard !closed, !renderer.active else { return }
         if active {
             guard engine.ready, engine.duration > 0 else { return }
+            #if os(macOS)
+            cancelRecovery()
+            #else
             prepareForSeek()
+            #endif
             wasPlaying = engine.intendsPlayback
             fastForward(false)
             engine.setPlaying(false)
@@ -630,6 +709,7 @@ final class PlaybackSession {
         armDismissal()
     }
 
+    #if os(iOS)
     func setBackgroundAudio(_ enabled: Bool) {
         engine.player.audiovisualBackgroundPlaybackPolicy = enabled ? .continuesIfPossible : .automatic
     }
@@ -649,6 +729,7 @@ final class PlaybackSession {
         else { return }
         play(false)
     }
+    #endif
 
     func interruption(began: Bool, mayResume: Bool) {
         guard !renderer.active else { return }
@@ -676,7 +757,11 @@ final class PlaybackSession {
         showingSheet = open
         if renderer.active { pausedBySheet = false; return }
         if open {
+            #if os(macOS)
+            cancelRecovery()
+            #else
             cancelRecovery(keepReady: true)
+            #endif
             hideTask?.cancel()
             fastForward(false)
             if together.active { pausedBySheet = false; return }
@@ -695,7 +780,11 @@ final class PlaybackSession {
     }
     func armDismissal() {
         hideTask?.cancel()
+        #if os(iOS)
         guard !UIAccessibility.isVoiceOverRunning else { return }
+        #else
+        guard !NSWorkspace.shared.isVoiceOverEnabled else { return }
+        #endif
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3.6))
             guard let self, !Task.isCancelled, self.engine.playing, self.seeking == nil, !self.showingSheet else {
@@ -796,7 +885,9 @@ final class PlaybackSession {
         overlays.end()
         engine.stop()
         remote.unbind()
+        #if os(iOS)
         PlaybackAudio.update(false)
+        #endif
     }
 }
 
@@ -810,27 +901,37 @@ extension PlaybackSession {
         let race: SourceSelection
     }
 
-    private var allowsComparison: Bool {
-        #if os(iOS)
+    var canAutoSelect: Bool {
+        #if os(iOS) || os(macOS)
         guard automaticSource, !queue.isTest, show.id > 0, !queue.request.download,
-            let model, model.ruleStore.automaticMatching, let rule = track.rule, !track.url.isFileURL
+            let model, model.ruleStore.automaticMatching, let rule = track.rule,
+            !track.url.isFileURL, model.ruleStore.enabled.contains(rule)
         else { return false }
-        let enabled = model.ruleStore.enabled
-        return enabled.contains(rule) && (queue.roads.count > 1 || enabled.count > 1)
+        return queue.roads.count > 1 || model.ruleStore.enabled.count > 1
         #else
         return false
         #endif
     }
 
+    private func allowsSelection(recovering: Bool) -> Bool {
+        #if os(macOS)
+        guard let rules = model?.ruleStore,
+              recovering ? rules.macRecoveryAllowed : rules.macPreviewsAllowed else { return false }
+        #endif
+        return canAutoSelect
+    }
+
+    #if os(iOS)
     private var mayPrepareStandby: Bool {
         guard let model else { return false }
         let power = ProcessInfo.processInfo
         return model.ruleStore.standbyPolicy.permits(
             model.discovery.standbyNetwork, lowPower: power.isLowPowerModeEnabled, thermal: power.thermalState)
     }
+    #endif
 
     private func selectionPlan(recovering: Bool, at position: Double? = nil) -> SelectionPlan? {
-        guard allowsComparison, !picture.active, let model else { return nil }
+        guard allowsSelection(recovering: recovering), !picture.active, let model else { return nil }
         // The original lookup belongs to the episode that opened the player.
         // Rebuild the request after a manual or automatic episode change.
         let request =
@@ -843,7 +944,9 @@ extension PlaybackSession {
             ?? PlaybackLookup(
                 request: request, binding: nil, store: model.ruleStore, transport: model.ruleTransport,
                 lastSuccessful: model.ruleStore.lastSuccessfulID)
+        #if os(iOS)
         if recovering, let verifiedLookup { lookup.reuseMatches(from: verifiedLookup) }
+        #endif
         let target = MediaPreview.Target(
             position: position ?? (recovering ? mediaPosition : pendingResume),
             previousDuration: recovering ? engine.duration : 0,
@@ -861,6 +964,7 @@ extension PlaybackSession {
         let fresh = candidate.queue
         let next = fresh.tracks[fresh.initial]
         let preview = candidate.preview
+        guard allowsSelection(recovering: recovering) else { return false }
         guard !closed, !picture.active, fresh.show.id == show.id, next.number == track.number,
             let rule = next.rule, plan.lookup.permits(rule)
         else { return false }
@@ -874,6 +978,7 @@ extension PlaybackSession {
         guard engine.adopt(preview, referer: rule.referrer) else { return false }
         // The picture-in-picture controller belongs to the old player layer.
         picture.stop()
+        #if os(iOS)
         verifiedLookup = plan.lookup
         let duration = preview.player.currentItem?.duration.seconds ?? 0
         let keep =
@@ -891,6 +996,7 @@ extension PlaybackSession {
         } else {
             finishing?.cancel()
         }
+        #endif
         if recovering {
             if let resolvedURL { blockedURLs.insert(resolvedURL) }
             if let route = SourceSelection.Route(queue.binding) { blockedRoutes.insert(route) }
@@ -898,7 +1004,12 @@ extension PlaybackSession {
             waitToken = trackGeneration
             watchdog?.cancel()
             controls = true
+            #if os(macOS)
+            clearFailures()
+            retryAfter = .now + .seconds(15)
+            #else
             retryAfter = .now + .seconds(5)
+            #endif
         }
         pendingResume = position
         openingPending = false
@@ -928,38 +1039,121 @@ extension PlaybackSession {
         #if os(iOS)
         guard UIApplication.shared.applicationState == .active else { return false }
         #endif
-        return allowsComparison
+        return allowsSelection(recovering: true)
     }
 
     // Periodic observers may stop before the last rendered frame. Use the
     // same player clock for stall detection, the trial seek and the handoff.
     private var mediaPosition: Double {
         let time = engine.player.currentTime().seconds
+        #if os(iOS)
         if engine.problem != nil, !time.isFinite || time < 0.1 { return engine.position }
+        #endif
         return time.isFinite && time >= 0 ? time : engine.position
     }
 
     private var stalled: Bool {
         guard let item = engine.player.currentItem else { return false }
+        #if os(macOS)
+        return engine.problem != nil || engine.buffering || item.isPlaybackBufferEmpty
+            || MediaPreview.bufferedSeconds(item, at: mediaPosition) < 0.3
+        #else
         if engine.problem != nil { return true }
         guard engine.player.timeControlStatus != .playing else { return false }
         return engine.buffering || item.isPlaybackBufferEmpty
             || MediaPreview.bufferedSeconds(item, at: mediaPosition) < 0.3
+        #endif
     }
+
+    #if os(macOS)
+    func macPreviewSettingChanged() {
+        guard !closed else { return }
+        if allowsSelection(recovering: true) {
+            if engine.ready, !recoveringSource { monitorSource() }
+        } else {
+            watchdog?.cancel()
+            cancelRecovery()
+            clearFailures()
+        }
+        // During startup the comparison is the resolver. Cancel its task
+        // group and continue this episode via the normal one-source path.
+        if comparingSources, resolving, !allowsSelection(recovering: false) {
+            open(index, resume: openingPending ? nil : pendingResume, startPlaying: playWhenReady, keepChoice: true)
+        }
+    }
+    #endif
 
     private func monitorSource() {
         watchdog?.cancel()
-        guard allowsComparison, resolvedURL?.isFileURL == false else { return }
+        guard allowsSelection(recovering: true), resolvedURL?.isFileURL == false else { return }
         let generation = trackGeneration
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
+                #if os(macOS)
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                #else
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                #endif
                 guard let self, !self.closed, self.trackGeneration == generation else { return }
                 self.checkProgress()
             }
         }
     }
 
+    #if os(macOS)
+    private func cancelRecovery() {
+        recovery?.cancel()
+        recovery = nil
+        recoveringSource = false
+        lastPosition = nil
+        bufferingWindow = BufferingWindow()
+    }
+
+    private func clearFailures() {
+        failedAt = nil
+        failuresAtPosition = 0
+    }
+
+    private func checkProgress() {
+        let now = ContinuousClock.now
+        guard mayRecover, now >= retryAfter else {
+            cancelRecovery()
+            return
+        }
+        let point = mediaPosition
+        if let failedAt, abs(point - failedAt) > 0.75 { clearFailures() }
+        // Bound repeated provider searches when every candidate has failed
+        // and the same picture is still frozen. A fresh open or seek resets it.
+        guard failuresAtPosition < 2 else { return }
+        let frozen = point.isFinite && lastPosition.map { abs(point - $0) < 0.05 } == true
+        lastPosition = point
+        let waiting = frozen && stalled
+        if !waiting, recovery != nil {
+            // The old player caught up while the alternative was warming up.
+            cancelRecovery()
+            return
+        }
+        guard recovery == nil, bufferingWindow.update(waiting: waiting, now: now),
+            let plan = selectionPlan(recovering: true)
+        else { return }
+        recoveringSource = true
+        let generation = trackGeneration
+        recovery = Task { [weak self] in
+            let alternative = try? await plan.race.best(seed: plan.seed)
+            guard let self, !Task.isCancelled, !self.closed, self.trackGeneration == generation else { return }
+            self.recovery = nil
+            self.recoveringSource = false
+            self.bufferingWindow = BufferingWindow()
+            if let alternative, self.usePreview(alternative, plan: plan, recovering: true) { return }
+            // Leave a recovering stream alone and avoid a hot loop when all
+            // providers are unavailable. Manual retry remains available.
+            self.failedAt = point
+            self.failuresAtPosition += 1
+            if self.failuresAtPosition == 2 { self.flash("暂时没有更流畅的线路，可手动切换视频源") }
+            self.retryAfter = .now + .seconds(12)
+        }
+    }
+    #else
     private func cancelHandoff() {
         recovery?.cancel()
         recovery = nil
@@ -1030,7 +1224,7 @@ extension PlaybackSession {
             return
         }
         guard mayRecover, now >= retryAfter else {
-            cancelRecovery(keepReady: showingSheet && !closed && mayPrepareStandby && allowsComparison)
+            cancelRecovery(keepReady: showingSheet && !closed && mayPrepareStandby && canAutoSelect)
             return
         }
         let point = mediaPosition
@@ -1090,4 +1284,5 @@ extension PlaybackSession {
             if self.stalled { self.retryAfter = .now + .seconds(8) }
         }
     }
+    #endif
 }

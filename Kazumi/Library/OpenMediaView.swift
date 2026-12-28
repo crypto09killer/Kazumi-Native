@@ -17,6 +17,13 @@ struct OpenMediaView: View {
     @State private var previous: [Int: SavedFile] = [:]
     @State private var error: String?
     @FocusState private var focused: Bool
+    private var selectFilesTitle: LocalizedStringKey {
+        #if os(macOS)
+        "选择视频文件…"
+        #else
+        "从“文件”选取"
+        #endif
+    }
 
     var body: some View {
         Form {
@@ -32,7 +39,7 @@ struct OpenMediaView: View {
             }
             if request?.download != true {
                 Section {
-                    Button("从“文件”选取", systemImage: "folder") {
+                    Button(selectFilesTitle, systemImage: "folder") {
                         previous = [:]
                         if let request, let old = app.library.entries[request.show.id]?.files[request.number] {
                             previous[request.number] = old
@@ -77,7 +84,7 @@ struct OpenMediaView: View {
             Section {
                 HStack {
                     TextField("https://…", text: $address, axis: .vertical)
-                        .lineLimit(1...4).keyboardType(.URL).textInputAutocapitalization(.never)
+                        .lineLimit(1...4).inputKeyboard(.url).preserveCase()
                         .autocorrectionDisabled()
                         .focused($focused).accessibilityIdentifier("mediaURL")
                     PasteButton(payloadType: String.self) { values in
@@ -118,7 +125,10 @@ struct OpenMediaView: View {
             }
         }
         .navigationTitle(request == nil ? "打开视频" : "关联视频")
-        .navigationBarTitleDisplayMode(.inline)
+        #if os(macOS)
+        .onAppear { focused = true }
+        #endif
+        .inlineTitle()
         .disabled(scanning != nil)
         .overlay {
             if scanning != nil {

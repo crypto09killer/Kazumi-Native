@@ -27,7 +27,7 @@ final class NetworkIntegrationTests: XCTestCase {
         XCTAssertEqual(routes.route, .system)
     }
 
-    #if targetEnvironment(simulator)
+    #if (targetEnvironment(simulator) || os(macOS))
     func testLocalProxyReceivesOnlyTheIntendedConnectionRequest() async throws {
         let root = try XCTUnwrap(URL(string: "http://127.0.0.1:18374/"))
         let check = URLSession(configuration: .ephemeral)

@@ -135,16 +135,27 @@ actor ArtworkCache {
     private var warming = 0
 
     func prefetch(_ addresses: [URL], mode: String, owner: UUID) {
+        guard !Task.isCancelled else { return }
+        #if os(macOS)
+        let limit = 16, concurrency = 3
+        #else
+        let limit = 24, concurrency = 2
+        #endif
         prefetchOwner = owner
         var seen = Set<URL>()
-        pending = addresses.prefix(24).compactMap { url in
+        pending = addresses.prefix(limit).compactMap { url in
             let key = "\(mode):540@\(url.absoluteString)"
+            #if os(macOS)
+            guard url.scheme == "https", url.host == "lain.bgm.tv", url.path.hasPrefix("/pic/cover/"),
+                url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil
+            else { return nil }
+            #endif
             guard WebAddress.allowed(url), seen.insert(url).inserted,
                 inFlight[key] == nil, images.object(forKey: key as NSString) == nil
             else { return nil }
             return (url, mode)
         }
-        for _ in 0..<min(2 - warming, pending.count) {
+        for _ in 0..<min(concurrency - warming, pending.count) {
             warming += 1
             Task(priority: .utility) { await warm() }
         }
@@ -181,7 +192,7 @@ struct Artwork: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                Color(uiColor: .secondarySystemFill)
+                Color.artworkFill
                 if displayedKey == key, let bitmap {
                     Image(decorative: bitmap, scale: 1)
                         .resizable()
@@ -281,9 +292,22 @@ struct PosterTile: View {
     // identify the concrete tile, including when navigating back into a shelf.
     @Namespace private var origin
     var body: some View {
-        NavigationLink(value: inShelf ? Destination.artwork(show, origin) : .show(show)) {
+        #if os(macOS)
+        let destination = Destination.artwork(show, origin)
+        let transition = true
+        let titleFont = Font.system(size: 14, weight: .medium)
+        let captionFont = Font.system(size: 12)
+        let reserveTitle = inShelf || subtitle != nil
+        #else
+        let destination = inShelf ? Destination.artwork(show, origin) : .show(show)
+        let transition = inShelf
+        let titleFont = Font.subheadline.weight(.medium)
+        let captionFont = Font.caption
+        let reserveTitle = inShelf
+        #endif
+        NavigationLink(value: destination) {
             VStack(alignment: .leading, spacing: 8) {
-                if inShelf {
+                if transition {
                     Poster(show: show)
                         .matchedTransitionSource(id: show.id, in: origin) {
                             $0.clipShape(.rect(cornerRadius: 13, style: .continuous))
@@ -292,11 +316,11 @@ struct PosterTile: View {
                     Poster(show: show)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(show.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                        .lineLimit(2, reservesSpace: inShelf)
+                    Text(show.title).font(titleFont).foregroundStyle(.primary)
+                        .lineLimit(2, reservesSpace: reserveTitle)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(subtitle).font(captionFont).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
@@ -308,6 +332,9 @@ struct PosterTile: View {
         )
         .accessibilityIdentifier("poster-\(show.id)")
         .contextMenu { ShowMenu(show: show) }
+        #if os(macOS)
+        .modifier(MacPosterPlay(show: show))
+        #endif
     }
 }
 

@@ -90,7 +90,7 @@ struct SeasonEditor: View {
                     }
                 }
                 Section {
-                    TextField("TMDB 剧集 ID", text: $identifier).keyboardType(.numberPad)
+                    TextField("TMDB 剧集 ID", text: $identifier).inputKeyboard(.digits)
                     Stepper("第 \(season) 季", value: $season, in: 0...9999)
                     Stepper("第 1 集对应第 \(offset+1) 集", value: $offset, in: 0...5000)
                     Button("验证并使用此设置") { Task { await apply() } }.disabled(selection == nil)
@@ -106,7 +106,7 @@ struct SeasonEditor: View {
                 }
             }
             .disabled(checking).overlay { if checking { ProgressView() } }
-            .navigationTitle("分集剧照").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("分集剧照").inlineTitle()
             .toolbar { if !checking { CloseButton() } }
             .interactiveDismissDisabled(checking)
             .onAppear {

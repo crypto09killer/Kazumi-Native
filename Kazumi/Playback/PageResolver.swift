@@ -28,7 +28,9 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
                 self.continuation = continuation
                 let config = WKWebViewConfiguration()
                 config.websiteDataStore = .nonPersistent()
+                #if os(iOS)
                 config.allowsInlineMediaPlayback = true
+                #endif
                 config.mediaTypesRequiringUserActionForPlayback = .all
                 config.preferences.javaScriptCanOpenWindowsAutomatically = false
                 let content = config.userContentController

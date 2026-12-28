@@ -52,7 +52,7 @@ struct TimingEditor: View {
                 .accessibilityIdentifier("clearTiming")
             }
         }
-        .navigationTitle("片头片尾").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("片头片尾").inlineTitle()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("完成") {

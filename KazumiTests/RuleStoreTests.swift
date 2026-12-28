@@ -18,6 +18,7 @@ final class RuleStoreTests: XCTestCase {
         return try XCTUnwrap(SourceRule.importing(value).first)
     }
 
+    #if os(iOS)
     func testStandbyRespectsNetworkAndPowerAndPersistsIndependently() throws {
         let domain = "standby-" + folder.lastPathComponent
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
@@ -37,7 +38,7 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertTrue(after.automaticMatching)
         XCTAssertFalse(after.standbyPolicy.permits(.unmetered, lowPower: false, thermal: .nominal))
     }
-
+    #endif
     func testInstallRestoreAndCopy() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = RuleStore(file: file)

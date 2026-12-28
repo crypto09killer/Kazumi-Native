@@ -63,7 +63,7 @@ struct EpisodeSwitcher: View {
         }
         .navigationTitle("选集")
         .navigationSubtitle(Text(session.show.title))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .presentationBackground(.thickMaterial)
     }
 
@@ -81,8 +81,10 @@ struct EpisodeSwitcher: View {
                                 episode: track.number, elapsed: session.engine.position,
                                 duration: session.engine.duration, completed: session.finished)
                             : entry?.progress[track.number]
-                        EpisodeChoice(track: track, current: current, file: entry?.files[track.number], mark: mark)
-                        { restart in
+                        EpisodeChoice(
+                            track: track, label: session.queue.request.episodeCaption(track),
+                            current: current, file: entry?.files[track.number], mark: mark
+                        ) { restart in
                             guard session.queue.tracks.indices.contains(index), session.queue.tracks[index] == track
                             else { return }
                             if !current || restart || session.finished {
@@ -111,6 +113,7 @@ struct EpisodeSwitcher: View {
 
 private struct EpisodeChoice: View {
     let track: PlayTrack
+    let label: String
     let current: Bool
     let file: SavedFile?
     let mark: PlaybackMark?
@@ -118,11 +121,6 @@ private struct EpisodeChoice: View {
     @Environment(\.kazumiTint) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    private var label: String {
-        guard let name = track.episodeTitle else { return track.episodeLabel }
-        return track.episodeLabel + "  " + name
-    }
 
     private var status: String {
         var values: [String] = []
@@ -178,7 +176,7 @@ private struct EpisodeChoice: View {
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets(top: 11, leading: 14, bottom: 11, trailing: 14))
         .listRowBackground(
-            Color(uiColor: .secondarySystemGroupedBackground).opacity(reduceTransparency ? 1 : 0.9)
+            Color.rowBackground.opacity(reduceTransparency ? 1 : 0.9)
                 .overlay(current ? theme.opacity(0.12) : Color.clear)
         )
         .accessibilityLabel(label)

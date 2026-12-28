@@ -4,7 +4,7 @@ import SwiftUI
 struct ScheduleView: View {
     @Environment(\.kazumiTint) private var theme
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.wideLayout) private var wideLayout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var day = BroadcastDay.today()
@@ -21,13 +21,13 @@ struct ScheduleView: View {
     private let labels = ["一", "二", "三", "四", "五", "六", "日"]
 
     var body: some View {
-        let inset: CGFloat = horizontal == .regular ? 28 : 20
+        let inset: CGFloat = wideLayout ? 28 : 20
         let base = season == nil ? app.discovery.items.today(day) : (loaded == season ? quarterly : [])
         let shows = trackingOnly ? base.filter { app.library.entries[$0.id]?.isCollected == true } : base
         ScrollView {
             VStack(alignment: .leading, spacing: 23) {
                 if season == nil { weekdays.padding(.horizontal, inset) }
-                let stacked = typeSize.isAccessibilitySize && horizontal != .regular
+                let stacked = typeSize.isAccessibilitySize && !wideLayout
                 let heading =
                     stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout())
                 heading {
@@ -44,7 +44,11 @@ struct ScheduleView: View {
                             .font(.subheadline)
                             .foregroundStyle(trackingOnly ? theme : Color.secondary)
                             .frame(minHeight: 44).contentShape(Rectangle())
-                    }.accessibilityAddTraits(trackingOnly ? .isSelected : [])
+                    }
+                    #if os(macOS)
+                    .buttonStyle(.plain)
+                    #endif
+                    .accessibilityAddTraits(trackingOnly ? .isSelected : [])
                 }.padding(.horizontal, inset)
                 if season != nil && limited && !base.isEmpty {
                     Label("季度查询超时，暂按月份或放送日历列出部分作品。", systemImage: "info.circle")
@@ -72,11 +76,20 @@ struct ScheduleView: View {
         }
         .navigationTitle("时间表")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            #if os(macOS)
+            ToolbarItem(placement: .primaryAction) {
+                Button("刷新时间表", systemImage: "arrow.clockwise") {
+                    Task { await update(refresh: true) }
+                }
+                .keyboardShortcut("r").help("刷新时间表  ⌘R")
+                .disabled(fetching || (season == nil && app.discovery.loading([.calendar])))
+            }
+            #endif
+            ToolbarItem(placement: .navigation) {
                 Button("放送提醒", systemImage: app.reminders.items.isEmpty ? "bell" : "bell.fill") { reminders = true }
                     .accessibilityIdentifier("scheduleReminders")
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .appAction) {
                 Menu {
                     Picker("选择季度", selection: $season) {
                         Text("本周放送").tag(Season?.none)
@@ -91,7 +104,13 @@ struct ScheduleView: View {
             }
         }
         .task(id: (season?.id ?? "now") + String(revision)) { await update() }
-        .sheet(isPresented: $reminders) { NavigationStack { ReminderList().toolbar { CloseButton() } } }
+        .sheet(isPresented: $reminders) {
+            #if os(macOS)
+            NavigationStack { ReminderList().toolbar { CloseButton { reminders = false } } }.macSheet()
+            #else
+            NavigationStack { ReminderList().toolbar { CloseButton() } }
+            #endif
+        }
         .refreshable { await update(refresh: true) }
     }
 
@@ -131,7 +150,15 @@ struct ScheduleView: View {
                     }
                     .padding(.top, 6).padding(.bottom, 12)
                     .frame(minWidth: typeSize.isAccessibilitySize ? 92 : 44, maxWidth: .infinity, minHeight: 68)
+                    #if os(macOS)
+                    .foregroundStyle(selected ? Color.pageBackground : .primary)
+                    .background(
+                        selected ? Color.primary : .clear,
+                        in: RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    )
+                    #else
                     .foregroundStyle(selected ? theme : Color.primary)
+                    #endif
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -155,7 +182,7 @@ struct ScheduleView: View {
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
         .padding(5)
-        .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 23))
+        .background(Color.tileBackground, in: .rect(cornerRadius: 23))
     }
     private func update(refresh: Bool = false) async {
         let id = UUID()

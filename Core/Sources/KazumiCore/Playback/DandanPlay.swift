@@ -95,12 +95,12 @@ public actor DandanPlay {
         self.fetch = fetch
     }
 
-    #if DEBUG && targetEnvironment(simulator)
-    /// The simulator supplies a closed, in-process test transport. It cannot
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+    /// The debug test host supplies a closed, in-process test transport. It cannot
     /// send these synthetic requests over the network.
     public static func fixture(response: @escaping @Sendable (URLRequest) async throws -> Data) throws -> DandanPlay
     {
-        let access = try DanmakuAccess(appID: "simulator", secret: "local-fixture")
+        let access = try DanmakuAccess(appID: "fixture", secret: UUID().uuidString)
         return DandanPlay(access: access) { request, _ in try await response(request) }
     }
     #endif

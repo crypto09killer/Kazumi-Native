@@ -3,11 +3,17 @@ import KazumiCore
 import SwiftUI
 
 enum Destination: Hashable {
+    #if os(macOS)
+    case favorites
+    case chart(MacChart)
+    #endif
     case show(Show)
     case artwork(Show, Namespace.ID)
     case collection(String, [Show], [Int: String])
+    #if os(iOS)
     case gallery(CatalogFeed)
     case charts
+    #endif
     case homeLayout
     case history
     case storage
@@ -110,6 +116,10 @@ struct Playlist: Identifiable {
 }
 
 enum AppSheet: Identifiable {
+    #if os(macOS)
+    case folder(MovieFolder)
+    case ruleBrowser
+    #endif
     case incoming(IncomingBatch)
     case organize(Show)
     case reminder(Show)
@@ -121,6 +131,10 @@ enum AppSheet: Identifiable {
     case backup
     var id: String {
         switch self {
+        #if os(macOS)
+        case .folder(let folder): "folder-" + folder.id.uuidString
+        case .ruleBrowser: "rule-browser"
+        #endif
         case .incoming(let batch): "incoming-" + batch.id.uuidString
         case .settings: "settings"
         case .organize(let show): "organize-\(show.id)"
@@ -162,10 +176,19 @@ final class AppModel {
     let discovery: Discovery
     let home = HomePreferences()
     let services = Integrations()
+    let tracking: BangumiSync
     let ruleStore: RuleStore
+    #if os(macOS)
+    let ruleSetup = MacRuleSetup()
+    #endif
     let ruleTransport: any RuleTransport
     @ObservationIgnored var resolveTrack: @MainActor (PlayTrack) async throws -> URL = { try await $0.resolve() }
+    #if os(macOS)
+    // Alternate, isolated libraries need no system download sessions.
+    var downloads: DownloadCenter { .shared }
+    #else
     let downloads = DownloadCenter.shared
+    #endif
     private(set) var sourceLookup: PlaybackLookup?
     var resolving: Bool { sourceLookup != nil }
     private enum PendingPlayback {
@@ -178,8 +201,13 @@ final class AppModel {
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private let disk: LibraryDisk
     @ObservationIgnored private var storageProblem = false
+    var canSyncLibrary: Bool { !storageProblem }
     @ObservationIgnored private var ticket: (InfuseTicket, Show, Int)?
+    #if os(iOS)
     @ObservationIgnored var openExternalURL: (URL) async -> Bool = { await UIApplication.shared.open($0) }
+    #else
+    @ObservationIgnored var openExternalURL: (URL) async -> Bool = { NSWorkspace.shared.open($0) }
+    #endif
 
     init(
         store: URL = LocalFiles.library, shortcuts: ShortcutRequests = .shared,
@@ -187,6 +215,7 @@ final class AppModel {
         discovery: Discovery = Discovery()
     ) {
         self.shortcuts = shortcuts
+        tracking = BangumiSync(libraryURL: store)
         self.discovery = discovery
         ruleStore = rules
         ruleTransport = transport
@@ -195,14 +224,27 @@ final class AppModel {
             storageProblem = true
             notice = "媒体库暂时无法读取，已保留原文件。请确认设备已解锁后重新打开应用。"
         }
+        #if os(macOS)
+        services.accountChanged = { [weak self] account, profile in
+            guard let self else { return }
+            self.tracking.attach(account, profile: profile, to: self)
+        }
+        #endif
         if store == LocalFiles.library { downloads.attach(self) }
     }
 
-    func edit(_ show: Show, _ change: (inout LibraryEntry) -> Void) {
+    func edit(_ show: Show, episode: Episode? = nil, _ change: (inout LibraryEntry) -> Void) {
+        let before = tracking.enabled ? library.entries[show.id] : nil
         library.edit(show, operation: change)
         persist()
+        if !storageProblem, tracking.enabled {
+            tracking.changed(show.id, before: before, after: library.entries[show.id], episode: episode)
+        }
     }
     func persist() {
+        #if os(macOS)
+        if storageProblem { unwritableChanges = true }
+        #endif
         guard !storageProblem else { notice = "媒体库读取异常，已暂停写入以保护原文件。"; return }
         revision += 1
         let value = library, number = revision
@@ -210,6 +252,22 @@ final class AppModel {
             do { try await disk.save(value, revision: number) } catch { notice = "媒体库保存失败。\(readableError(error))" }
         }
     }
+    #if os(macOS)
+    @ObservationIgnored private var unwritableChanges = false
+
+    /// A desktop quit may arrive while the last periodic save is still queued.
+    /// Wait for the actor and never replace an unreadable library with an empty one.
+    func flushLibrary() async throws {
+        guard !unwritableChanges else { throw MediaError.message("无法读取原媒体库，已保留原文件。本次修改尚未保存。") }
+        guard !storageProblem, revision > 0 else { return }
+        while true {
+            revision += 1
+            let number = revision
+            try await disk.save(library, revision: number)
+            if number == revision { return }
+        }
+    }
+    #endif
     /// Stage the new library on disk before displaying success. If a download completes concurrently,
     /// its association wins and the preview must be refreshed before another merge.
     func applyComparison(_ plan: LibraryComparison, selected: Set<Int>) async throws {
@@ -394,7 +452,10 @@ final class AppModel {
     }
 
     func presentReceivedVideos() {
-        guard sheet == nil, playback == nil, pending == nil, !resolving, notice == nil, !receivedVideos.isEmpty
+        #if os(iOS)
+        guard playback == nil else { return }
+        #endif
+        guard sheet == nil, pending == nil, !resolving, notice == nil, !receivedVideos.isEmpty
         else { return }
         sheet = .incoming(IncomingBatch(receivedVideos))
         receivedVideos.removeAll()

@@ -30,9 +30,14 @@ final class IncomingMovieTests: XCTestCase {
         app.sheet = nil
         app.playback = Playlist.diagnostic()
         app.presentReceivedVideos()
+        #if os(iOS)
         XCTAssertNil(app.sheet)
         app.playback = nil
         app.presentReceivedVideos()
+        #else
+        // The Mac library can present its own import sheet while a separate player is open.
+        XCTAssertNotNil(app.playback)
+        #endif
         guard case .incoming(let batch) = app.sheet else { return XCTFail("没有出现视频导入确认页") }
         XCTAssertEqual(batch.movies.first?.url, file)
         XCTAssertTrue(app.receivedVideos.isEmpty)

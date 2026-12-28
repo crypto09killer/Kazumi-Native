@@ -1,6 +1,6 @@
 # 工程架构
 
-本地 Xcode 工程包含应用 Kazumi、集成测试 KazumiTests 和界面测试 KazumiUITests 三个目标。Xcode 使用文件系统同步目录。共享模块位于 Core，SwiftPM 将其编译为 KazumiCore 及 CXPath 两个目标。只链接系统 SDK 与 SDK 自带的 libxml2。
+本地 Xcode 工程包含两组目标。移动端使用 Kazumi、KazumiTests 和 KazumiUITests。Mac 使用 KazumiMac、KazumiMacTests 和 KazumiMacUITests。两个应用复用 Kazumi 下适用的文件，Mac 专属 AppKit 窗口、键盘和菜单放在 KazumiMac。两端复用 KazumiTests 中适用的宿主测试。详见[共享核心决策](Documentation/AppleIntegration.md)。Xcode 使用文件系统同步目录。共享模块位于 Core，SwiftPM 将其编译为 KazumiCore 及 CXPath 两个目标。只链接系统 SDK 与 SDK 自带的 libxml2。
 
 ## 数据流
 

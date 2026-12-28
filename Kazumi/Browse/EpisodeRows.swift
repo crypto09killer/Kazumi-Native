@@ -57,7 +57,11 @@ struct EpisodeRows: View {
                             Label(range(page), systemImage: "rectangle.stack")
                                 .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
                                 .frame(minHeight: 44)
-                        }.accessibilityIdentifier("episodeRanges")
+                        }
+                        #if os(macOS)
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        #endif
+                        .accessibilityIdentifier("episodeRanges")
                     }
                     if (ranges == 1 || wide) && !grid && episodes.contains(where: { $0.synopsis.nonEmpty != nil }) {
                         Button(descriptions ? "隐藏简介" : "显示简介") { descriptions.toggle() }
@@ -81,12 +85,18 @@ struct EpisodeRows: View {
                                     width: typeSize.isAccessibilitySize ? 62 : 44,
                                     height: typeSize.isAccessibilitySize ? 62 : 44
                                 )
-                                .background(Color(uiColor: .secondarySystemBackground), in: .circle)
+                                .background(Color.tileBackground, in: .circle)
                         }
+                        #if os(macOS)
+                        .buttonStyle(.plain).help(grid ? "列表选集" : "网格选集")
+                        #endif
                         .accessibilityLabel(grid ? "列表选集" : "网格选集")
                         .accessibilityIdentifier("episodeLayout")
                     }
                 }
+                #if os(macOS)
+                .buttonStyle(.plain).foregroundStyle(theme)
+                #endif
             }
             if grid && episodes.count > 1 {
                 LazyVGrid(
@@ -144,9 +154,9 @@ struct EpisodeRows: View {
                     Text(episode.synopsis).lineSpacing(5).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding()
                 }
-                .navigationTitle(episode.caption).navigationBarTitleDisplayMode(.inline).toolbar {
+                .navigationTitle(episode.caption).inlineTitle().toolbar {
                     CloseButton()
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .appAction) {
                         Button("翻译简介", systemImage: "translate") { translating = true }
                             .translationPresentation(isPresented: $translating, text: episode.synopsis)
                     }
@@ -159,13 +169,22 @@ struct EpisodeRows: View {
         let mark = entry?.progress[episode.number]
         return HStack(spacing: 5) {
             play(episode) { row(episode, mark: mark) }
+                #if os(macOS)
+                .contextMenu { actions(episode, mark: mark) }
+                #endif
             Menu {
                 actions(episode, mark: mark)
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(.secondary)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    #if !os(macOS)
                     .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }.accessibilityLabel("第 \(episode.ordinal) 集操作")
+                    #endif
+            }
+            #if os(macOS)
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            #endif
+            .accessibilityLabel("第 \(episode.ordinal) 集操作")
                 .accessibilityIdentifier("episodeActions-\(episode.number)")
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -187,9 +206,9 @@ struct EpisodeRows: View {
     private func ordinal(_ episode: Episode, mark: PlaybackMark?) -> some View {
         let selected = episode.number == preferred
         return ZStack {
-            RoundedRectangle(cornerRadius: 13).fill(selected ? theme : Color(uiColor: .secondarySystemBackground))
+            RoundedRectangle(cornerRadius: 13).fill(selected ? theme : Color.tileBackground)
             Text(episode.ordinal).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
-                .foregroundStyle(selected ? Color(uiColor: .systemBackground) : .primary)
+                .foregroundStyle(selected ? Color.pageBackground : .primary)
                 .padding(.horizontal, 3)
         }
         .frame(height: typeSize.isAccessibilitySize ? 76 : 49)
@@ -281,7 +300,7 @@ struct EpisodeRows: View {
             }
         }
         Button(mark?.completed == true ? "标为未看" : "标为看过", systemImage: "checkmark.circle") {
-            app.edit(show) { entry in
+            app.edit(show, episode: episode) { entry in
                 if mark?.completed == true {
                     entry.progress[episode.number] = nil
                 } else {

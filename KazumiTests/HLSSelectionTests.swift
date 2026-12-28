@@ -31,7 +31,7 @@ final class HLSSelectionTests: XCTestCase {
     }
 
     func testPreferredLanguagesAndEpisodeChange() async throws {
-        #if targetEnvironment(simulator)
+        #if (targetEnvironment(simulator) || os(macOS))
         let url = URL(string: "http://127.0.0.1:18374/Tracks.m3u8")!
         let session = URLSession(configuration: .ephemeral)
         let manifest = try? await session.data(for: URLRequest(url: url, timeoutInterval: 2))
@@ -83,7 +83,7 @@ final class HLSSelectionTests: XCTestCase {
     }
 
     func testAlternateTracksAndResolution() async throws {
-        #if targetEnvironment(simulator)
+        #if (targetEnvironment(simulator) || os(macOS))
         let url = URL(string: "http://127.0.0.1:18374/Tracks.m3u8")!
         let session = URLSession(configuration: .ephemeral)
         let manifest = try? await session.data(for: URLRequest(url: url, timeoutInterval: 2))

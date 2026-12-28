@@ -134,8 +134,8 @@ struct RuleForm: View {
             Text(title).font(.caption).foregroundStyle(.secondary)
             TextField(hint, text: string(key), axis: .vertical)
                 .font(.system(.body, design: key == "name" ? .default : .monospaced))
-                .keyboardType(url ? .URL : .default)
-                .textInputAutocapitalization(.never).autocorrectionDisabled().lineLimit(1...5)
+                .inputKeyboard(url ? .url : .standard)
+                .preserveCase().autocorrectionDisabled().lineLimit(1...5)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("ruleField-\(key)")
         }.padding(.vertical, 2)
@@ -181,8 +181,8 @@ private struct RuleJSONField: View {
     var body: some View {
         NavigationStack {
             TextEditor(text: $text).font(.system(.footnote, design: .monospaced))
-                .textInputAutocapitalization(.never).autocorrectionDisabled().padding()
-                .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+                .preserveCase().autocorrectionDisabled().padding()
+                .navigationTitle(name).inlineTitle()
                 .onAppear { text = initial }
                 .toolbar {
                     CloseButton()

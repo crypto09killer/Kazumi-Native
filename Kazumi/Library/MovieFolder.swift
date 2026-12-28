@@ -76,7 +76,7 @@ final class MovieFolder: Sendable, Identifiable, Hashable {
                             failure = issue; return false
                         })
                 else {
-                    throw MediaError.message("无法读取文件夹，请在“文件”中检查访问权限。")
+                    throw MediaError.message("无法读取文件夹，请检查访问权限。")
                 }
                 var files: [URL] = []
                 for case let child as URL in children {

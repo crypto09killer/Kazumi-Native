@@ -7,7 +7,7 @@ extension UserDefaults {
     /// Keep simulator tests from reading or changing a developer's playback
     /// preferences. Relaunches within one UI scenario use the same suite.
     @MainActor static let kazumi: UserDefaults = {
-        #if DEBUG && targetEnvironment(simulator)
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if LocalFiles.hostsUnitTests || ProcessInfo.processInfo.arguments.contains("-UITesting") {
             let domain =
                 (Bundle.main.bundleIdentifier ?? "app.kazuminative.viewer") + ".tests."
@@ -20,8 +20,18 @@ extension UserDefaults {
 }
 
 enum LocalFiles {
-    #if DEBUG && targetEnvironment(simulator)
+    #if DEBUG && os(macOS)
+    // The standalone verifier has no application bundle or XCTest host.
+    // Use the same isolated directory and preferences as unit tests.
+    static let verifyingPlayback = Bundle.main.bundleURL.pathExtension != "app"
+        && ProcessInfo.processInfo.arguments.contains("--verify-mac-playback")
+    #endif
+
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
     static let hostsUnitTests: Bool = {
+        #if os(macOS)
+        if verifyingPlayback { return true }
+        #endif
         let process = ProcessInfo.processInfo
         guard !process.arguments.contains("-UITesting") else { return false }
         return process.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil
@@ -29,7 +39,7 @@ enum LocalFiles {
     #endif
 
     static let root: URL = {
-        #if DEBUG && targetEnvironment(simulator)
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if hostsUnitTests {
             return URL.temporaryDirectory.appending(
                 path: "KazumiUnit-" + UUID().uuidString, directoryHint: .isDirectory)
@@ -49,7 +59,7 @@ enum LocalFiles {
     static let rules = root.appending(path: "sources-v1.json")
     static let transfers = root.appending(path: "downloads-v1.json")
     static let cache: URL = {
-        #if DEBUG && targetEnvironment(simulator)
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if hostsUnitTests { return root.appending(path: "Caches", directoryHint: .isDirectory) }
         if ProcessInfo.processInfo.arguments.contains("-UITesting") {
             return URL.cachesDirectory.appending(path: "KazumiUITests", directoryHint: .isDirectory)
@@ -185,9 +195,22 @@ final class RuleStore {
     var automaticMatching: Bool {
         didSet { defaults.set(automaticMatching, forKey: "automaticSourceMatching") }
     }
+    #if os(macOS)
+    // A race before every first frame remains opt-in. Recovery only starts
+    // when buffered playback has actually stopped advancing.
+    var macCompareSources: Bool {
+        didSet { defaults.set(macCompareSources, forKey: "macCompareSources") }
+    }
+    var macPreviewsAllowed: Bool { automaticMatching && macCompareSources }
+    var macAutoRecovery: Bool {
+        didSet { defaults.set(macAutoRecovery, forKey: "macAutoRecovery") }
+    }
+    var macRecoveryAllowed: Bool { automaticMatching && macAutoRecovery }
+    #else
     var standbyPolicy: StandbyPolicy {
         didSet { defaults.set(standbyPolicy.rawValue, forKey: "sourceStandbyPolicy") }
     }
+    #endif
     private(set) var lastSuccessfulID: String?
 
     private let file: URL
@@ -196,7 +219,17 @@ final class RuleStore {
         self.file = file
         self.defaults = defaults
         automaticMatching = defaults.playbackEnabled("automaticSourceMatching")
+        #if os(macOS)
+        macCompareSources = defaults.bool(forKey: "macCompareSources")
+        // Respect an explicit opt-out made with the old combined toggle.
+        macAutoRecovery = defaults.playbackEnabled(
+            defaults.object(forKey: "macAutoRecovery") == nil ? "macCompareSources" : "macAutoRecovery")
+        if defaults.object(forKey: "macAutoRecovery") == nil {
+            defaults.set(macAutoRecovery, forKey: "macAutoRecovery")
+        }
+        #else
         standbyPolicy = StandbyPolicy(rawValue: defaults.string(forKey: "sourceStandbyPolicy") ?? "") ?? .unmetered
+        #endif
         lastSuccessfulID = defaults.string(forKey: "lastSuccessfulSource")
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {

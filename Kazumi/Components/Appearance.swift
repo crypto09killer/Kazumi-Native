@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(iOS)
 import UIKit
+#else
+import AppKit
+#endif
 
 enum Accent: String, CaseIterable {
     case ocean, rose, indigo, orange
@@ -23,6 +27,7 @@ enum Accent: String, CaseIterable {
     }
 
     private func adaptive(light: UInt32, dark: UInt32) -> Color {
+        #if os(iOS)
         Color(
             uiColor: UIColor { traits in
                 let value = traits.userInterfaceStyle == .dark ? dark : light
@@ -30,6 +35,14 @@ enum Accent: String, CaseIterable {
                     red: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,
                     blue: CGFloat(value & 255) / 255, alpha: 1)
             })
+        #else
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let value = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(
+                srgbRed: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,
+                blue: CGFloat(value & 255) / 255, alpha: 1)
+        })
+        #endif
     }
 }
 

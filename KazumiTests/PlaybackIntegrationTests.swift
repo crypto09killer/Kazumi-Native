@@ -1,6 +1,8 @@
 import AVFoundation
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 import XCTest
 import KazumiCore
 @testable import Kazumi
@@ -231,6 +233,7 @@ final class PlaybackIntegrationTests: XCTestCase {
         XCTAssertEqual(mini.comments.height, 0)
     }
 
+    #if os(iOS)
     func testBackgroundAudioFallbackAndSleepTimer() async throws {
         let app = AppModel(store: path)
         let session = PlaybackSession(queue: try XCTUnwrap(Playlist.diagnostic()))
@@ -266,6 +269,8 @@ final class PlaybackIntegrationTests: XCTestCase {
         session.stop()
         XCTAssertEqual(UIApplication.shared.isIdleTimerDisabled, idleBefore)
     }
+
+    #endif
 
     func testInterruptedPlaybackScrubAndSpeedReset() async throws {
         let app = AppModel(store: path)

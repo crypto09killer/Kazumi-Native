@@ -21,10 +21,10 @@ struct ScreenshotSearch: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let jpeg, let photo = UIImage(data: jpeg) {
+                if let jpeg, let photo = Image.screenshot(jpeg) {
                     List {
                         Section {
-                            Image(uiImage: photo).resizable().scaledToFit().frame(
+                            photo.resizable().scaledToFit().frame(
                                 maxWidth: .infinity, maxHeight: 270
                             )
                             .accessibilityLabel("所选图片预览")
@@ -87,7 +87,7 @@ struct ScreenshotSearch: View {
                     }
                 }
             }
-            .navigationTitle("以图搜番").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("以图搜番").inlineTitle()
             .toolbar { CloseButton() }
             .onChange(of: source) { _, item in
                 guard let item else { return }

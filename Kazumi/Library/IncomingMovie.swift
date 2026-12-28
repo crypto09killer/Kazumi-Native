@@ -136,7 +136,7 @@ struct MovieImportOptions: View {
             }
         }
         .onAppear { if name.isEmpty { name = newName } }
-        .navigationTitle("导入视频").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("导入视频").inlineTitle()
         .movieImportProgress(importing)
         .statusMessage($issue)
     }

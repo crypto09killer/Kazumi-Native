@@ -97,7 +97,7 @@ struct RuleLab: View {
                 LabeledContent(rule.name, value: rule.mode)
                 TextField("搜索词", text: $term)
                 TextField("可选，手动指定 @source", text: $source)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .preserveCase().autocorrectionDisabled()
                 edit(.search, content: results)
                 edit(.detail, content: chapters)
             } footer: {
@@ -156,7 +156,7 @@ struct RuleLab: View {
         .onDisappear { running?.cancel() }
         .onChange(of: term) { _, _ in report = nil }
         .onChange(of: source) { _, _ in report = nil }
-        .navigationTitle("离线测试").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("离线测试").inlineTitle()
         .sheet(item: $editor) { sample in
             SampleEditor(title: sample.rawValue, value: sample == .search ? results : chapters) { next in
                 if sample == .search { results = next } else { chapters = next }
@@ -209,9 +209,9 @@ private struct SampleEditor: View {
                     PasteButton(payloadType: String.self) { value = $0.joined(separator: "\n") }
                 }
                 TextEditor(text: $value).font(.system(.footnote, design: .monospaced))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .preserveCase().autocorrectionDisabled()
             }.padding()
-                .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(title).inlineTitle()
                 .toolbar {
                     CloseButton()
                     ToolbarItem(placement: .confirmationAction) {

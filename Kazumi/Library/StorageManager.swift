@@ -55,11 +55,11 @@ struct StorageManager: View {
             }
         }
         .navigationTitle("管理空间")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .navigationBarBackButtonHidden(removing)
         .toolbar {
             if !inventory.copies.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .appAction) {
                     Button(all ? "取消全选" : "全选") { selection = all ? [] : inventory.copies }
                         .accessibilityIdentifier("selectEveryCopy")
                 }

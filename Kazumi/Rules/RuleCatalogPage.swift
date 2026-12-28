@@ -15,7 +15,12 @@ struct RuleCatalogPage: View {
     @State private var address = ""
     @State private var error: String?
     @State private var revision = UUID()
+    #if os(macOS)
+    private var installer: CatalogInstaller { app.ruleSetup.catalog }
+    #else
     @State private var installer = CatalogInstaller()
+    #endif
+    @State private var ownedPlan: UUID?
     @State private var confirmation: CatalogPlan?
     @State private var selected: CatalogRule?
     @State private var ticket = UUID()
@@ -26,7 +31,7 @@ struct RuleCatalogPage: View {
     }
     private var store: RuleStore { app.ruleStore }
     private var repositoryName: String {
-        #if DEBUG && targetEnvironment(simulator)
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if CatalogFixture.active { return "本机测试仓库" }
         #endif
         return source.isEmpty ? "KazumiRules" : URL(string: source)?.host() ?? "自定义"
@@ -87,31 +92,39 @@ struct RuleCatalogPage: View {
                 }
             }
         }
+        #if os(macOS)
+        .disabled(app.ruleSetup.busy)
+        #endif
         .searchable(text: $query, prompt: "搜索规则名称")
         .navigationTitle("规则仓库")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .navigationDestination(item: $selected) { item in
             if let repository { CatalogInstall(item: item, repository: repository) }
         }
         .task(id: revision) { if repository == nil || loading { await load() } }
         .refreshable { await load() }
-        .onDisappear { installer.cancel() }
+        .onChange(of: installer.busy) { _, busy in
+            if !busy && repository == nil && loading { revision = UUID() }
+        }
+        .onDisappear {
+            if let ownedPlan, installer.active?.id == ownedPlan { installer.cancel() }
+        }
         .toolbar {
             if installer.busy {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .appAction) {
                     Button("取消") { installer.cancel() }
                         .disabled(installer.cancelling).accessibilityIdentifier("cancelCatalog")
                 }
             } else if returnToSource && !store.enabled.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .appAction) {
                     Button("返回选源") { dismiss() }
                         .accessibilityIdentifier("catalogReturnToSource")
                 }
             }
         }
         .alert("仓库根地址", isPresented: $config) {
-            TextField("留空使用官方仓库", text: $address).autocorrectionDisabled().textInputAutocapitalization(.never)
-                .keyboardType(.URL)
+            TextField("留空使用官方仓库", text: $address).autocorrectionDisabled().preserveCase()
+                .inputKeyboard(.url)
             Button("取消", role: .cancel) {}
             Button("保存") {
                 do {
@@ -210,7 +223,12 @@ struct RuleCatalogPage: View {
 
     private func start(_ plan: CatalogPlan, repository: any RuleCatalogProviding) {
         guard store.loadError == nil, !loading else { return }
-        installer.run(plan, repository: repository, store: store)
+        #if os(macOS)
+        guard !app.ruleSetup.busy else { return }
+        #endif
+        if installer.run(plan, repository: repository, store: store) != nil {
+            ownedPlan = plan.id
+        }
     }
 
     private func load() async {
@@ -223,7 +241,7 @@ struct RuleCatalogPage: View {
         installer.clearResult()
         do {
             let provider: any RuleCatalogProviding
-            #if DEBUG && targetEnvironment(simulator)
+            #if DEBUG && (targetEnvironment(simulator) || os(macOS))
             if CatalogFixture.active { provider = CatalogFixture() } else { provider = try RuleRepository(source) }
             #else
             provider = try RuleRepository(source)
@@ -272,7 +290,7 @@ private struct CatalogRow: View {
                         Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                     }
                     Text(version + (item.antiCrawlerEnabled == true ? " · 可能要求网站验证" : ""))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
                     if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -295,11 +313,12 @@ private struct CatalogRow: View {
                 Button {
                     apply(kind)
                 } label: {
-                    Text(failure == nil ? kind.rawValue : "重试").font(.subheadline.weight(.semibold))
-                        .frame(minWidth: 41, minHeight: 24)
+                    Text(failure == nil ? kind.rawValue : "重试").font(.system(size: 13, weight: .semibold))
+                        .frame(minWidth: 50, minHeight: 24).contentShape(Rectangle())
                 }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                 .disabled(installer.busy)
+                .help("只" + kind.rawValue + " " + item.name)
                 .accessibilityLabel((failure == nil ? kind.rawValue : "重试") + " " + item.name)
                 .accessibilityIdentifier("catalogApply-\(item.id)")
             }

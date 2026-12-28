@@ -3,7 +3,10 @@ import SwiftUI
 
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var size
+    #if os(macOS)
+    @Environment(MacWorkspace.self) private var workspace
+    #endif
+    @Environment(\.wideLayout) private var wideLayout
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var filter = "全部"
     @State private var newGroup = ""
@@ -12,7 +15,7 @@ struct LibraryView: View {
     @State private var nameSort = false
 
     var body: some View {
-        let inset: CGFloat = size == .regular ? 28 : 20
+        let inset: CGFloat = wideLayout ? 28 : 20
         let items = app.library.collected
         let personal = app.library.entries.values.filter {
             $0.show.isPersonal && (!$0.files.isEmpty || !$0.links.isEmpty)
@@ -28,7 +31,7 @@ struct LibraryView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
                 let shortcuts =
-                    typeSize.isAccessibilitySize && size == .compact
+                    typeSize.isAccessibilitySize && !wideLayout
                     ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                 shortcuts {
                     shortcut(
@@ -38,7 +41,12 @@ struct LibraryView: View {
                         "本地媒体", symbol: "arrow.down.circle",
                         count: app.library.entries.values.filter { !$0.files.isEmpty || !$0.links.isEmpty }.count,
                         destination: .storage)
-                }.frame(maxWidth: size == .regular ? 650 : .infinity, alignment: .leading)
+                }
+                #if os(macOS)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                #else
+                .frame(maxWidth: wideLayout ? 650 : .infinity, alignment: .leading)
+                #endif
                     .padding(.horizontal, inset)
                 if !app.downloads.jobs.isEmpty {
                     NavigationLink(value: Destination.storage) {
@@ -49,7 +57,7 @@ struct LibraryView: View {
                 if !personal.isEmpty {
                     PosterShelf(
                         title: "我的视频", shows: personal,
-                        width: typeSize.isAccessibilitySize ? 230 : size == .regular ? 157 : 127, inset: inset)
+                        width: typeSize.isAccessibilitySize ? 230 : wideLayout ? 157 : 127, inset: inset)
                 }
                 if !app.library.groups.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
@@ -73,7 +81,7 @@ struct LibraryView: View {
                                             }
                                             Spacer()
                                         }.padding(12).frame(width: 206).background(
-                                            Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 19))
+                                            Color.tileBackground, in: .rect(cornerRadius: 19))
                                     }
                                     .buttonStyle(.plain)
                                     .contextMenu {
@@ -84,6 +92,9 @@ struct LibraryView: View {
                                 }
                             }
                         }.scrollIndicators(.hidden).contentMargins(.horizontal, inset, for: .scrollContent)
+                        #if os(macOS)
+                        .macPaging(itemWidth: 206, spacing: 12, inset: inset, label: "片单")
+                        #endif
                     }
                 }
                 VStack(alignment: .leading, spacing: 10) {
@@ -102,6 +113,9 @@ struct LibraryView: View {
                             )
                             .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                         }
+                        #if os(macOS)
+                        .menuStyle(.button).buttonStyle(MacMenuTarget()).menuIndicator(.hidden).fixedSize()
+                        #endif
                         .accessibilityLabel("片单与排序").accessibilityIdentifier("libraryOptions")
                     }.padding(.horizontal, inset)
                     ScrollView(.horizontal) {
@@ -113,11 +127,11 @@ struct LibraryView: View {
                                     Text(value).font(.subheadline.weight(.semibold))
                                         .padding(.horizontal, 16).padding(.vertical, 7).frame(minHeight: 36)
                                         .foregroundStyle(
-                                            value == filter ? Color(uiColor: .systemBackground) : .primary
+                                            value == filter ? Color.pageBackground : .primary
                                         )
                                         .background(
                                             value == filter
-                                                ? Color.primary : Color(uiColor: .secondarySystemBackground),
+                                                ? Color.primary : Color.tileBackground,
                                             in: Capsule()
                                         )
                                         .frame(minHeight: 44).contentShape(Rectangle())
@@ -130,15 +144,27 @@ struct LibraryView: View {
                     ContentUnavailableView {
                         Label(items.isEmpty ? "还没有收藏的番剧" : "没有符合条件的番剧", systemImage: "bookmark")
                     } description: {
+                        #if os(macOS)
+                        Text(items.isEmpty ? "点按海报上的加号加入想看，或右键点按海报加入片单。" : "换一个追番状态看看。")
+                        #else
                         Text(items.isEmpty ? "轻点作品上的加号加入想看，或长按海报添加到片单。" : "换一个追番状态看看。")
+                        #endif
                     } actions: {
                         if items.isEmpty {
                             Button("浏览番剧") { app.tab = .home }.buttonStyle(.borderedProminent)
+                            #if os(macOS)
+                            Button("打开视频") { workspace.choosingFiles = true }.disabled(!workspace.canOpen)
+                            #else
                             Button("打开视频") { app.sheet = .open }
+                            #endif
                         } else {
                             Button("查看全部") { filter = "全部" }
                         }
-                    }.padding(.top, 30)
+                    }
+                    #if os(macOS)
+                    .frame(maxWidth: .infinity)
+                    #endif
+                    .padding(.top, 30)
                 } else {
                     PosterWall(shows: visible.map(\.show)) { show in
                         let e = app.library.entries[show.id]
@@ -149,7 +175,9 @@ struct LibraryView: View {
             }.padding(.top, 8).padding(.bottom, 30)
         }
         .navigationTitle("媒体库")
+        #if os(iOS)
         .toolbar { AppToolbar() }
+        #endif
         .alert("新建片单", isPresented: $creating) {
             TextField("片单名称", text: $newGroup)
             Button("取消", role: .cancel) { newGroup = "" }
@@ -162,7 +190,11 @@ struct LibraryView: View {
             }.disabled(
                 newGroup.trimmed.isEmpty || newGroup.count > 50 || app.library.groups.contains(newGroup.trimmed))
         } message: {
+            #if os(macOS)
+            Text("右键点按海报，选择“加入片单”。")
+            #else
             Text("长按海报可将作品放入片单。")
+            #endif
         }
         .confirmationDialog(
             "删除片单？作品的追番状态与历史会保留。",
@@ -177,7 +209,7 @@ struct LibraryView: View {
 
     private func shortcut(_ title: String, symbol: String, count: Int, destination: Destination) -> some View {
         NavigationLink(value: destination) {
-            if typeSize.isAccessibilitySize && size == .compact {
+            if typeSize.isAccessibilitySize && !wideLayout {
                 HStack(spacing: 10) {
                     Image(systemName: symbol).font(.title3).dynamicTypeSize(...DynamicTypeSize.accessibility2)
                         .foregroundStyle(.tint)
@@ -186,7 +218,7 @@ struct LibraryView: View {
                     Text(String(count)).font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary)
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }
-                .padding(17).background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 21))
+                .padding(17).background(Color.tileBackground, in: .rect(cornerRadius: 21))
             } else {
                 VStack(alignment: .leading, spacing: 17) {
                     HStack {
@@ -199,7 +231,7 @@ struct LibraryView: View {
                         Spacer()
                         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                     }
-                }.padding(17).background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 21))
+                }.padding(17).background(Color.tileBackground, in: .rect(cornerRadius: 21))
             }
         }.buttonStyle(.plain).accessibilityIdentifier(destination == .history ? "history" : "storage")
     }
@@ -231,7 +263,7 @@ struct HistoryView: View {
                             Image(systemName: "play.circle.fill").font(.title).frame(width: 44, height: 44)
                         }.buttonStyle(.borderless).accessibilityLabel("继续观看\(entry.show.title)")
                     }
-                    .swipeActions {
+                    .rowActions {
                         Button("移除", role: .destructive) { app.edit(entry.show) { $0.progress = [:] } }
                     }
                 }
@@ -240,7 +272,7 @@ struct HistoryView: View {
         .overlay { if app.library.history.isEmpty { ContentUnavailableView("暂无观看历史", systemImage: "clock") } }
         .navigationTitle("观看历史")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .appAction) {
                 Button("清空", systemImage: "trash") { clearing = true }.disabled(app.library.history.isEmpty)
             }
         }
@@ -319,7 +351,7 @@ struct MediaStorageView: View {
                                 }
                             }
                             .accessibilityIdentifier("localFile-\(entry.id)-\(number)")
-                            .swipeActions {
+                            .rowActions {
                                 Button("删除", role: .destructive) {
                                     deletion = MediaCopy(showID: entry.id, episode: number, file: file)
                                 }
@@ -337,7 +369,7 @@ struct MediaStorageView: View {
                             } label: {
                                 Label("第 \(number) 集  ·  " + (link.host() ?? "播放网址"), systemImage: "link")
                             }
-                            .swipeActions {
+                            .rowActions {
                                 Button("移除网址", role: .destructive) {
                                     app.edit(entry.show) { $0.links[number] = nil }
                                 }
