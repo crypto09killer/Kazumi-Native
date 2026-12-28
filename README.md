@@ -9,7 +9,7 @@
 
 <p align="center">
   <strong>为 iPhone、iPad、Mac、Windows、Android 和 HarmonyOS 打造的原生动漫播放器</strong><br>
-  发现新番，整季导入，接着上次的进度看。
+  独立维护的非官方客户端 · <a href="#apple-原生客户端">预览 Apple 原生界面并参与维护</a>
 </p>
 
 <p align="center">
@@ -36,6 +36,22 @@
 <p align="center">
   <a href="使用说明.md"><strong>使用说明</strong></a> · <a href="Documentation/Review.md#应用界面">看原图</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="NOTICE.md">项目声明</a>
 </p>
+
+## Apple 原生客户端
+
+Kazumi Native 是参考 [Kazumi](https://github.com/Predidit/Kazumi) 独立开发和维护的非官方客户端。这里招募 **iOS、iPadOS 和 macOS** 的测试者与开发者。版本发布、功能取舍和问题跟进均由本仓库负责。
+
+| 界面预览 | 原生交互 | 验证情况 |
+| --- | --- | --- |
+| [iPhone](Documentation/Screenshots/Phone-Detail.jpg) | SwiftUI 单列选集，竖屏浏览每集简介 | 维护者已在 iPhone 真机试用，未反馈明显问题 |
+| [iPad](Documentation/Screenshots/Pad-Detail.jpg) | 横屏可收起侧栏，并排浏览两列剧集 | 维护者已在 iPad 真机试用，未反馈明显问题 |
+| [Mac](Documentation/Screenshots/Mac-Detail.jpg) | SwiftUI 与 AppKit 配合，支持访达导入、系统菜单和快捷键 | [构建 7 的 110 项核心测试通过](https://github.com/styxyyc/Kazumi-Native/blob/macos/TEST_REPORT.md)，欢迎补充窗口和播放实测 |
+
+移动端试用未记录具体构建号。iOS / iPadOS 0.2.4（构建 8）提供未签名 IPA，Mac 0.2.4（构建 7）的 DMG 暂挂在 v0.2.3 发布页，采用临时签名，未经 Apple 公证。
+
+**参与维护**　欢迎帮忙复现选集或续播问题、改进不同窗口尺寸下的布局、补充规则兼容测试。请在[本仓库反馈](https://github.com/styxyyc/Kazumi-Native/issues)，附设备、系统、构建号、复现步骤和预期表现，截图请隐去账号和媒体地址。提交代码时，iOS / iPadOS 请选 `main`，macOS 请选 [`macos`](https://github.com/styxyyc/Kazumi-Native/tree/macos)。
+
+[移动端声明](NOTICE.md) · [移动端第三方归属](THIRD_PARTY_LICENSES.md) · [Mac 声明](https://github.com/styxyyc/Kazumi-Native/blob/macos/NOTICE.md) · [Mac 第三方归属](https://github.com/styxyyc/Kazumi-Native/blob/macos/THIRD_PARTY_LICENSES.md)
 
 ## 发现喜欢的番剧
 
