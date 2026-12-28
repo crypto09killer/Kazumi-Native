@@ -109,11 +109,11 @@ GitHub 自动生成的 Source code 对应移动版。Mac 请选择上方的 Mac 
 
 此预览版使用调试签名。下载后核对 SHA-256，在 Android 手机上打开 APK 安装。应用不内置站点规则，详见[规则说明](https://github.com/styxyyc/Kazumi-Native/blob/android-v0.2.0/docs/SOURCES-020.md)。
 
-### HarmonyOS · 7.0.0.130
+### HarmonyOS 7 · API 26
 
 [下载 0.1.0 未签名 HAP](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap.sha256) · [版本说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.0) · [源码与构建指南](https://github.com/styxyyc/Kazumi-Native/tree/harmonyos)
 
-目标为 Pura 90 Pro Max（SCA-AL00）和 MatePad Pro 12.2 英寸 2025 款（MRDI-W10）。两款设备共用此包，**安装前需要自行签名**。已完成主机测试和 SDK 界面预览，两款真机仍待验证。
+手机和平板共用一个未签名 HAP，**安装前需要自行签名**。已完成主机测试和 SDK 界面预览，真机安装与播放仍待验证。
 
 [手机首页](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/screenshots/Phone-Home.jpg)使用底部导航，[平板详情](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/screenshots/Pad-Detail.jpg)使用双列选集。可从「＋」打开自己的文件或 HTTPS 媒体直链，也可[配置视频源](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/SOURCES.md)。查看[与 iOS 的差异](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/IOS.md)及[验收记录](https://github.com/styxyyc/Kazumi-Native/blob/harmonyos/docs/TEST_REPORT.md)。
 
