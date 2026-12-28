@@ -1,6 +1,6 @@
 # Kazumi Native 开发指南
 
-[项目首页](README.md) · [用户安装说明](使用说明.md#安装到设备) · [开发交接](HANDOFF.md) · [测试报告](TEST_REPORT.md)
+[项目首页](README.md) · [用户安装说明](使用说明.md#安装到设备) · [贡献指南](CONTRIBUTING.md) · [测试报告](TEST_REPORT.md)
 
 以下内容供修改源码和运行测试的开发者使用。安装时可直接[下载 0.2.4 构建 8 的 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa)，重签后侧载。
 
@@ -78,7 +78,7 @@ python3 Scripts/CheckDocumentation.py
 
 | 任务 | 从这里开始 |
 | --- | --- |
-| 了解项目和下一步 | [AGENTS.md](AGENTS.md) · [交接记录](HANDOFF.md) · [开发路线](PROJECT_ROADMAP.md) · [待办](TASKS.md) |
+| 了解项目和下一步 | [AGENTS.md](AGENTS.md) · [交接记录](Documentation/Archive/HANDOFF.md) · [开发路线](Documentation/Archive/PROJECT_ROADMAP.md) · [待办](Documentation/Archive/TASKS.md) |
 | 修改播放器或规则 | [架构](ARCHITECTURE.md) · [规则引擎](RULE_ENGINE.md) · [MKV](Documentation/Matroska.md) · [播放复测](Documentation/PlaybackChecks.md) |
 | 调整界面 | [设计规范](DESIGN_SYSTEM.md) · [图标源文件与界面对照](Documentation/Review.md#主屏图标) |
-| 追查已知问题 | [功能对照](FEATURE_PARITY.md) · [决策](DECISIONS.md) · [进度](PROGRESS.md) · [变更](CHANGELOG.md) |
+| 追查已知问题 | [功能对照](FEATURE_PARITY.md) · [决策](DECISIONS.md) · [进度](Documentation/Archive/PROGRESS.md) · [变更](CHANGELOG.md) |

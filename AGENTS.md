@@ -2,10 +2,10 @@
 
 ## 接手顺序
 
-1. 读[交接](HANDOFF.md)、[路线](PROJECT_ROADMAP.md)和[待办](TASKS.md)，再看[已知问题](KNOWN_ISSUES.md)、[最新验证](TEST_REPORT.md#交付版验证摘要)及工作树变更。用户可见文案默认使用简体中文。
+1. 读[交接](Documentation/Archive/HANDOFF.md)、[路线](Documentation/Archive/PROJECT_ROADMAP.md)和[待办](Documentation/Archive/TASKS.md)，再看[已知问题](KNOWN_ISSUES.md)、[最新验证](TEST_REPORT.md#交付版验证摘要)及工作树变更。用户可见文案默认使用简体中文。
 2. 这个快照交付 iOS 和 iPadOS 27+。优先验证 iPhone 17 Pro Max 与 iPad Air 11 英寸 (M4)，常规字号。桌面端另有[开发计划](Documentation/MacPlan.md)。请先确认当前分支实际包含的目标，再判断已实现功能。
-3. [早期开发规范](Kazumi%20ios端开发规范.md)和[早期提示词](Kazumi%20ios端开发提示词.md)是脱敏历史需求。文中的角色说明、签名、平台、发布和授权设想仅作为背景。按本次用户要求和当前代码执行。
-4. 每个小阶段结束及提交前，如本地存在 `.local/review_feedback.md`，读取新增评审建议，按代码、实测和产品目标判断取舍。保留作者原文，不把意见箱纳入 Git。可在[进度](PROGRESS.md)或[测试记录](TEST_REPORT.md)中简记结论。
+3. [早期开发规范](Documentation/Archive/Kazumi%20ios端开发规范.md)和[早期提示词](Documentation/Archive/Kazumi%20ios端开发提示词.md)是脱敏历史需求。文中的角色说明、签名、平台、发布和授权设想仅作为背景。按本次用户要求和当前代码执行。
+4. 每个小阶段结束及提交前，如本地存在 `.local/review_feedback.md`，读取新增评审建议，按代码、实测和产品目标判断取舍。保留作者原文，不把意见箱纳入 Git。可在[进度](Documentation/Archive/PROGRESS.md)或[测试记录](TEST_REPORT.md)中简记结论。
 
 ## 修改与检查
 

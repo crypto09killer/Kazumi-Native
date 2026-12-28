@@ -4,7 +4,7 @@
 
 ## macOS 开发顺序
 
-基线为移动端 0.1.0、Kazumi 2.5.1、KazumiRules `c825b5b` 和 [功能对照](FEATURE_PARITY.md)。现有 KazumiCore 已支持 Mac。播放器、资料缓存、媒体导入和进度管理还在应用目标中。按[桌面开发计划](Documentation/MacPlan.md)分步接入，每步用实际构建、操作和存储结果验收。沿用简体中文和暖霞琥珀图标。
+基线为移动端 0.1.0、Kazumi 2.5.1、KazumiRules `c825b5b` 和 [功能对照](../../FEATURE_PARITY.md)。现有 KazumiCore 已支持 Mac。播放器、资料缓存、媒体导入和进度管理还在应用目标中。按[桌面开发计划](../../Documentation/MacPlan.md)分步接入，每步用实际构建、操作和存储结果验收。沿用简体中文和暖霞琥珀图标。
 
 ## 体验验收顺序
 
