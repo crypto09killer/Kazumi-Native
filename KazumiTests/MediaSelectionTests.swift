@@ -917,4 +917,84 @@ final class MediaSelectionTests: XCTestCase {
         XCTAssertNil(session.issue)
     }
 }
+
+@MainActor
+final class ProgressiveStatisticsTests: XCTestCase {
+    func testOnlyProgressivePublicURLsAndExactLocalFixtures() throws {
+        for address in ["https://media.example.org/file.MP4", "https://media.example.org/movie.mov",
+            "https://media.example.org/clip.m4v", "http://127.0.0.1:18374/Dusk.mp4"]
+        {
+            let url = try XCTUnwrap(URL(string: address))
+            XCTAssertTrue(ProgressiveStatistics.permitsSample(url, recovering: false), address)
+            XCTAssertFalse(ProgressiveStatistics.permitsSample(url, recovering: true), address)
+        }
+        for address in ["https://media.example.org/master.m3u8", "https://media.example.org/movie",
+            "https://media.example.org/file.mp4?signature=example", "https://media.example.org/file.mp4#part",
+            "https://viewer@media.example.org/file.mp4", "https://192.168.0.10/file.mp4",
+            "http://media.example.org/file.mp4", "file:///movie.mp4", "http://127.0.0.1:18374/other.mp4",
+            "http://127.0.0.1:18375/Dusk.mp4", "http://127.0.0.1:18374/Dusk.mp4?token=example"]
+        {
+            let url = try XCTUnwrap(URL(string: address))
+            XCTAssertFalse(ProgressiveStatistics.permitsSample(url, recovering: false), address)
+        }
+    }
+
+    func testPromptLogIsUsedOnce() async {
+        var calls = 0
+        let result = await ProgressiveStatistics.read(log: { 42 }) { value in
+            calls += 1
+            XCTAssertEqual(value, 42)
+            return (1_000_000, 400_000)
+        }
+        XCTAssertEqual(result.download, 1_000_000)
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testLateLogCannotReplaceSample() async {
+        // Awaiting an independent task mimics a framework read that ignores cancellation.
+        let pending = Task {
+            try? await Task.sleep(for: .seconds(3))
+            return 42
+        }
+        defer { pending.cancel() }
+        var calls = 0
+        let result = await ProgressiveStatistics.read(log: { await pending.value }) { value in
+            calls += 1
+            XCTAssertNil(value)
+            return (2_000_000, 400_000)
+        }
+        pending.cancel()
+        _ = await pending.value
+        XCTAssertEqual(result.download, 2_000_000)
+        XCTAssertEqual(result.media, 400_000)
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testSlowSampleFallsBackToUnknownRates() async {
+        let pending = Task {
+            try? await Task.sleep(for: .seconds(3))
+            return 42
+        }
+        defer { pending.cancel() }
+        let result = await ProgressiveStatistics.read(log: { await pending.value }) { _ in
+            try? await Task.sleep(for: .seconds(3))
+            return (1_000_000, 400_000)
+        }
+        XCTAssertNil(result.download)
+        XCTAssertNil(result.media)
+    }
+
+    func testCancellationStopsBeforeSampling() async {
+        let lookup = Task {
+            await ProgressiveStatistics.read(log: { 42 }) { _ in
+                XCTFail("取消后不得发起取样")
+                return (nil, nil)
+            }
+        }
+        lookup.cancel()
+        let result = await lookup.value
+        XCTAssertNil(result.download)
+        XCTAssertNil(result.media)
+    }
+}
 #endif

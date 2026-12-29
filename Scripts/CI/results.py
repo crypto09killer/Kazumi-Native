@@ -19,6 +19,7 @@ MOBILE = tuple(f"KazumiTests/{name}" for name in SHARED) + (
     "KazumiTests/HomeIconTests/testCompiledIconDeclarationsAndPreviews",
     "KazumiTests/HomeIconTests/testLaunchAssetsContainOnlyTheFoldAndTheLightFadesBeforeThePage",
     "KazumiTests/StorageTests",
+    "KazumiTests/ProgressiveStatisticsTests",
     "KazumiTests/RuleStoreTests/testStandbyRespectsNetworkAndPowerAndPersistsIndependently",
     "KazumiTests/MediaSelectionTests/testStaleStandbyRetriesItsExactRoadOnceAheadOfUnprovenSites",
     "KazumiTests/MediaSelectionTests/testClosingDuringPreviewDiscardsLateResults",
