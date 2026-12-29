@@ -84,13 +84,18 @@ actor EndpointHealth {
         return Permit(key: key, circuit: record.circuit, probe: record.probe)
     }
 
+    // Unlike reachability, a server limit applies even when a handover or a
+    // winning hedge has already made the attempt ineligible to publish data.
+    func recordLimit(_ failure: NetworkFailure, service: Service) {
+        guard failure.kind == .rateLimit, let delay = failure.retryAfter else { return }
+        let now = clock.now()
+        limits[service] = max(limits[service] ?? now, now + delay)
+    }
+
     func finish(_ permit: Permit, _ outcome: Outcome, service: Service) {
+        if case .failed(let failure) = outcome { recordLimit(failure, service: service) }
         let key = permit.key
         guard current(key) else { return }
-        if case .failed(let failure) = outcome, let delay = failure.retryAfter, failure.kind == .rateLimit {
-            let now = clock.now()
-            limits[service] = max(limits[service] ?? now, now + delay)
-        }
         guard var record = records[key], record.circuit == permit.circuit, record.probe == permit.probe else {
             return
         }

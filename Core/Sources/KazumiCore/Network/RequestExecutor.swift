@@ -111,7 +111,11 @@ struct RequestExecutor: Sendable {
                             try slice.check()
                             sender.yield(.result(index, .success(value)))
                         } catch {
-                            sender.yield(.result(index, .failure(.classify(error, proxy: proxy))))
+                            let failure = NetworkFailure.classify(error, proxy: proxy)
+                            if failure.kind == .rateLimit {
+                                await health.recordLimit(failure, service: service)
+                            }
+                            sender.yield(.result(index, .failure(failure)))
                         }
                     }
                     let timer = Task {

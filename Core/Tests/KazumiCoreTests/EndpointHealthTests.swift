@@ -87,4 +87,17 @@ import Testing
         clock.advance(.seconds(1))
         #expect(try await health.acquire(other, service: .artwork) != nil)
     }
+
+    @Test func handoverInFlightRetainsOnlyTheServerLimit() async throws {
+        let permit = try #require(await health.acquire(key, service: .artwork))
+        router.resetHealth()
+        await health.finish(permit, .failed(.http(429, retryAfter: "27")), service: .artwork)
+        let new = EndpointHealth.Key(router.snapshot, .artwork, "mirror.example.org")
+        await #expect(throws: NetworkFailure(.rateLimit, status: 429, retryAfter: .seconds(27))) {
+            try await health.acquire(new, service: .artwork)
+        }
+        #expect(await health.success(new) == nil)
+        clock.advance(.seconds(27))
+        #expect(try await health.acquire(new, service: .artwork) != nil)
+    }
 }
