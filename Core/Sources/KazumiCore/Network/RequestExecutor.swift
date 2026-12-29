@@ -9,6 +9,7 @@ struct ValidatedResponse<Value: Sendable>: Sendable {
 /// The executor never copies URL parameters, headers or a body between candidates.
 struct RequestCandidate<Value: Sendable>: Sendable {
     let host: String
+    var gate: RequestGate? = nil
     let load: @Sendable (NetworkSnapshot, RequestBudget) async throws -> ValidatedResponse<Value>
 }
 
@@ -23,13 +24,14 @@ struct RequestExecutor: Sendable {
 
     private enum Event<Value: Sendable>: Sendable {
         case result(Int, Result<ValidatedResponse<Value>, NetworkFailure>)
-        case hedge, invalidated
+        case started(Int), hedge, invalidated
     }
 
     private struct Attempt {
         let permit: EndpointHealth.Permit
         let work: Task<Void, Never>
         let timer: Task<Void, Never>
+        var started: Bool
 
         func cancel() {
             work.cancel()
@@ -107,7 +109,20 @@ struct RequestExecutor: Sendable {
                         do {
                             try slice.check()
                             guard routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
-                            let value = try await entry.candidate.load(snapshot, slice)
+                            let value: ValidatedResponse<Value>
+                            if let gate = entry.candidate.gate {
+                                value = try await gate.perform {
+                                    try slice.check()
+                                    guard routing.snapshot.epoch == snapshot.epoch else {
+                                        throw CancellationError()
+                                    }
+                                    try await health.validate(permit, service: service)
+                                    sender.yield(.started(index))
+                                    return try await entry.candidate.load(snapshot, slice)
+                                }
+                            } else {
+                                value = try await entry.candidate.load(snapshot, slice)
+                            }
                             try slice.check()
                             sender.yield(.result(index, .success(value)))
                         } catch {
@@ -124,7 +139,8 @@ struct RequestExecutor: Sendable {
                             sender.yield(.result(index, .failure(NetworkFailure(.connect, proxy: proxy))))
                         } catch {}
                     }
-                    active[index] = Attempt(permit: permit, work: work, timer: timer)
+                    active[index] = Attempt(
+                        permit: permit, work: work, timer: timer, started: entry.candidate.gate == nil)
                     if hedge == nil, !serial, next < queue.count, let hedgeAfter {
                         let start = budget.clock.now() + hedgeAfter
                         hedge = Task {
@@ -141,6 +157,7 @@ struct RequestExecutor: Sendable {
                 guard routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
                 switch event {
                 case .invalidated: throw CancellationError()
+                case .started(let index): active[index]?.started = true
                 case .hedge:
                     capacity = 2
                 case let .result(index, result):
@@ -162,7 +179,8 @@ struct RequestExecutor: Sendable {
                         guard routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
                         return response.value
                     case .failure(let failure):
-                        await health.finish(attempt.permit, .failed(failure), service: service)
+                        await health.finish(
+                            attempt.permit, attempt.started ? .failed(failure) : .ignored, service: service)
                         if failure.kind == .cancelled { throw CancellationError() }
                         guard failure.permitsAlternate else { throw failure }
                         lastFailure = failure

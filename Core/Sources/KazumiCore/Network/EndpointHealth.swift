@@ -84,6 +84,15 @@ actor EndpointHealth {
         return Permit(key: key, circuit: record.circuit, probe: record.probe)
     }
 
+    func validate(_ permit: Permit, service: Service) throws {
+        guard current(permit.key) else { throw CancellationError() }
+        try checkLimit(service)
+        guard let record = records[permit.key], record.circuit == permit.circuit, record.probe == permit.probe
+        else {
+            throw NetworkFailure(.connect)
+        }
+    }
+
     // Unlike reachability, a server limit applies even when a handover or a
     // winning hedge has already made the attempt ineligible to publish data.
     func recordLimit(_ failure: NetworkFailure, service: Service) {
