@@ -119,6 +119,56 @@ import Testing
         }
     }
 
+    @Test func onlyTheSelectedRulePageCanGrantCDNReferences() async throws {
+        let json = #"""
+            {"name":"Relay","baseURL":"https://provider.example.org/","referer":"https://provider.example.org/",
+            "searchURL":"https://provider.example.org/search?q=@keyword","searchList":"//li","searchName":"//a",
+            "searchResult":"//a","chapterRoads":"//ul","chapterResult":"//li/a","useWebview":true}
+            """#
+        let rule = try #require(SourceRule.importing(json).first)
+        let page = rule.base.appending(path: "play/1")
+        let token = PlaybackToken(showID: 3, episode: 1)
+        let system = CatalogRouting()
+        let cdn = try WebAddress.checked("https://master.example.org/entry.m3u8")
+        let grant = try #require(
+            try HLSGrant.selected(page: page, media: cdn, rule: rule, snapshot: system.snapshot, token: token))
+        let playlist = vod.replacingOccurrences(of: "2.ts", with: "https://segments.example.org/2.ts")
+        let fixture = Fixture([
+            "/entry.m3u8": .init(data: Data(playlist.utf8), status: 200),
+            "/2.ts": .init(data: Data(), status: 302, location: "https://outside.example.org/other.ts"),
+        ])
+        let origin = HLSOrigin(grant: grant, routing: system, client: fixture)
+        let (body, base) = try await origin.fetch(HLSResource(cdn))
+        var rows = [HLSResource]()
+        _ = try HLSManifest.rewrite(body, parent: HLSResource(cdn), base: base, grant: grant) { item in
+            rows.append(item)
+            return "/local"
+        }
+        let segment = try #require(rows.last)
+        #expect(segment.url.host() == "segments.example.org" && !segment.siteContext)
+        await #expect(throws: PlaybackFailure.self) { try await origin.fetch(segment) }
+        let requests = fixture.requests.withLock { $0 }
+        #expect(requests.count == 2)
+        for request in requests {
+            #expect(request.value(forHTTPHeaderField: "Referer") == rule.referrer)
+            #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        }
+        for raw in [
+            "http://media.example.org/a", "https://localhost/a", "https://127.1/a", "https://192.168.1.1/a",
+            "https://user@media.example.org/a", "https://media.example.org/a#part",
+        ] {
+            let unsafe = try #require(URL(string: raw))
+            #expect(!grant.permits(unsafe))
+            let invalid = vod.replacingOccurrences(of: "2.ts", with: raw)
+            #expect(throws: PlaybackFailure.self) {
+                try HLSManifest.rewrite(Data(invalid.utf8), parent: HLSResource(cdn), base: cdn, grant: grant) {
+                    _ in "/local"
+                }
+            }
+        }
+    }
+
     @Test func unexpectedProxyOrRedirectStopsBeforeFurtherRequests() async throws {
         let route = try explicit()
         let media = HLSResource(try WebAddress.checked(root))

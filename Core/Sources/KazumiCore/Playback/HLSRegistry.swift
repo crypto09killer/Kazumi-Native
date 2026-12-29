@@ -67,7 +67,7 @@ actor HLSRegistry {
 
     private func publish(_ data: Data, at path: String, parent: HLSResource, base: URL) throws -> Data {
         var staged = [HLSResource: String]()
-        let local = try HLSManifest.rewrite(data, parent: parent, base: base) { item in
+        let local = try HLSManifest.rewrite(data, parent: parent, base: base, grant: origin.grant) { item in
             if let existing = paths[item] ?? staged[item] { return existing }
             guard paths.count + staged.count < 12288 else { throw PlaybackFailure(.manifest, .init(.manifest)) }
             let id = prefix + UUID().uuidString.lowercased() + "." + item.suffix

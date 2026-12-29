@@ -8,6 +8,10 @@ import Synchronization
 /// The trusted upstream is replaced, but the player, listener, HTTP framing,
 /// playlist parser and all AVFoundation selection/seek operations are real.
 private final class OwnedHLS: HLSFetching {
+    static let master = "master.example.org"
+    static let video = "video.example.org"
+    static let parts = "segments.example.org"
+
     let read: @Sendable (String) async throws -> Data
     let visited = Mutex<Set<String>>([])
     let closed = Mutex(false)
@@ -15,19 +19,38 @@ private final class OwnedHLS: HLSFetching {
     init(_ read: @escaping @Sendable (String) async throws -> Data) { self.read = read }
 
     func send(_ request: URLRequest, limit: Int) async throws -> HLSResponse {
-        guard !closed.withLock({ $0 }), let url = request.url, url.host() == PlaybackFixture.host,
+        guard !closed.withLock({ $0 }), let url = request.url, url.host() == Self.expectedHost(for: url),
             request.httpMethod == "GET", url.scheme == "https", url.path == "/" + url.lastPathComponent,
             request.value(forHTTPHeaderField: "Referer") == "https://" + PlaybackFixture.host + "/",
-            request.value(forHTTPHeaderField: "Origin") == "https://" + PlaybackFixture.host,
+            request.value(forHTTPHeaderField: "Origin") == nil,
             request.value(forHTTPHeaderField: "User-Agent") == "KazumiFixture/1.0",
             request.value(forHTTPHeaderField: "Authorization") == nil,
             request.value(forHTTPHeaderField: "Cookie") == nil,
             ["m3u8", "mp4", "m4s", "vtt"].contains(url.pathExtension)
         else { throw PlaybackProbeFailure("测试来源收到错误的地址或请求头") }
-        let data = try await read(url.lastPathComponent)
+        var data = try await read(url.lastPathComponent)
+        if url.lastPathComponent == "Tracks.m3u8" {
+            let text = String(decoding: data, as: UTF8.self)
+                .replacingOccurrences(of: "Dusk.m3u8", with: "https://" + Self.video + "/Dusk.m3u8")
+            data = Data(text.utf8)
+        } else if url.lastPathComponent == "Dusk.m3u8" {
+            let text = String(decoding: data, as: UTF8.self)
+                .components(separatedBy: "\n")
+                .map { $0.hasSuffix(".m4s") ? "https://" + Self.parts + "/" + $0 : $0 }
+                .joined(separator: "\n")
+            data = Data(text.utf8)
+        }
         guard data.count <= limit else { throw MediaError.tooLarge }
         _ = visited.withLock { $0.insert(url.lastPathComponent) }
-        return HLSResponse(data: data, status: 200)
+        // Simulate only the upstream HTTPS transport and its proxy observation.
+        return HLSResponse(data: data, status: 200, proxyObserved: true)
+    }
+
+    private static func expectedHost(for url: URL) -> String {
+        let file = url.lastPathComponent
+        if file == "Dusk.m3u8" || file == "init.mp4" { return video }
+        if file.hasSuffix(".m4s"), file.first?.isNumber == true { return parts }
+        return master
     }
 
     func stop() { closed.withLock { $0 = true } }
@@ -37,13 +60,36 @@ extension PlaybackLab {
     func relayPlayback(read: @escaping @Sendable (String) async throws -> Data) async throws {
         var fields = try PlaybackFixture.makeRule("本机分轨").raw.object
         let base = "https://" + PlaybackFixture.host + "/"
+        fields["useWebview"] = .bool(true)
         fields["referer"] = .string(base)
         fields["userAgent"] = .string("KazumiFixture/1.0")
         let rule = try SourceRule(.object(fields))
         try app.ruleStore.install([rule])
-        let url = try WebAddress.checked(base + "Tracks.m3u8")
+        let page = try WebAddress.checked(base + "play/1")
+        let url = try WebAddress.checked("https://" + OwnedHLS.master + "/Tracks.m3u8")
+        let previous = CatalogRouting.shared.route
+        let resolve = app.resolveTrack
+        let proxy = try CatalogProxy(kind: .http, host: "127.0.0.1", port: 18374)
+        CatalogRouting.shared.select(.proxy(proxy))
+        defer {
+            app.resolveTrack = resolve
+            CatalogRouting.shared.select(previous)
+        }
+        app.resolveTrack = { track in
+            if track.url.isFileURL { return track.url }
+            guard track.url == page, track.rule == rule else { throw MediaError.badAddress }
+            return url
+        }
+        guard
+            let cookie = HTTPCookie(properties: [
+                .domain: PlaybackFixture.host, .path: "/", .name: "fixture", .value: "site", .secure: "TRUE",
+            ])
+        else { throw PlaybackProbeFailure("未能创建站内验证状态") }
+        let count = try await RuleConnections.shared.acceptVerification(
+            [cookie], for: rule, at: page, epoch: CatalogRouting.shared.snapshot.transportEpoch)
+        try Self.check(count == 1, "未写入站内验证状态")
         let tracks = [
-            PlayTrack(number: 1, name: "测试分轨", url: url, rule: rule, provider: rule.name),
+            PlayTrack(number: 1, name: "测试分轨", url: page, rule: rule, provider: rule.name),
             PlayTrack(number: 2, name: "本地文件", url: sample, rule: nil, provider: "本机"),
         ]
         let queue = Playlist(request: PlayRequest(show), tracks: tracks, initial: 0)
@@ -52,6 +98,9 @@ extension PlaybackLab {
         let session = PlaybackSession(
             queue: queue,
             openRelay: { grant in
+                guard grant.snapshot.route == .proxy(proxy) else {
+                    throw PlaybackProbeFailure("回环未使用指定代理策略")
+                }
                 let client = fixture.closed.withLock { $0 } ? replacement : fixture
                 return try await PlaybackRelay.open(
                     origin: HLSOrigin(grant: grant, routing: .shared, client: client))
@@ -166,7 +215,7 @@ extension PlaybackLab {
             app.network.playback !== diagnostics
                 && app.network.playback?.summary.allSatisfy { $0.target == .local && !$0.proxyObserved } == true,
             "上一集的诊断记录污染本地播放")
-        print("KAZUMI_RELAY decoded=\(frame) audio=2 text=2 scoped=1 retired=1")
+        print("KAZUMI_RELAY decoded=\(frame) audio=2 text=2 scoped=1 cdn=1 simulated_proxy=1 retired=1")
     }
 }
 #endif

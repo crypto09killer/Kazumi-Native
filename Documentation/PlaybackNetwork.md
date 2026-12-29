@@ -26,8 +26,9 @@
 
 ## 受控回环
 
-- [HLSGrant](../Core/Sources/KazumiCore/Playback/HLSOrigin.swift) 仅授权用户当前所选同源 HTTPS 点播。跟随系统时，仅在同源清单需要规则声明的同源 Referer 时启用。指定代理还要求每次上游请求实际观察到代理，证据缺失就停止。未改动系统 TLS 校验。
+- [HLSGrant](../Core/Sources/KazumiCore/Playback/HLSOrigin.swift) 仅授权当前所选的 HTTPS 点播。主站的本集播放页可指定独立的公开 HTTPS 媒体站，清单可逐项列出其他公开 HTTPS 子清单和分片。跨站仅开放标准 HTTPS 端口。个人链接不获得跨站权限。跟随系统时，仅在清单需要规则声明的本站 Referer 时启用。指定代理还要求每次上游请求实际观察到代理，证据缺失就停止。未改动系统 TLS 校验。
 - [PlaybackRelay](../Core/Sources/KazumiCore/Playback/PlaybackRelay.swift) 只绑定 IPv4 回环随机端口，同时限制本机接口、对端、Host 和路径。每次播放使用随机路径，只接受登记过的 GET / HEAD 和单段 Range。不能提交任意上游地址。本机请求头不会转交原站。最多同时保留六条连接。Mac 需要[沙盒监听权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.server)，必须另用签名构建核验。
+- 只有规则主站内的连续同源请求能使用站内 Cookie。发往独立媒体站的请求仅使用规则指定的 User-Agent 和本站 Referer。若 Referer 带查询参数，跨站只发送站点根地址。媒体站再指回主站时也不恢复凭据。地址检查拒绝非 HTTPS、内网和回环字面地址、本地域名、嵌入账号和片段标识。域名最终解析到的地址受系统或指定代理控制，需在受控网络复核。
 - 主清单、变体、初始化段、分片、音轨与字幕逐项验源。每跳重建必要请求头，最多两次同源跳转，以最终地址展开相对路径。[清单解析](../Core/Sources/KazumiCore/Playback/HLSManifest.swift)依据 [RFC 8216](https://www.rfc-editor.org/rfc/rfc8216.html) 的受限点播子集。校验后丢弃旧版 ALLOW-CACHE，保留 DISCONTINUITY。按内容判断 TS、分段 MP4 和 WebVTT。使用内存临时表与 no-store 响应。
-- 排队、重定向、传输和重试合计每个清单 9 秒、其他资源 12 秒。连接中断或无 Retry-After 的 502 / 503 / 504 只允许同址重试一次。禁止跨站转发、密钥与加密媒体、任意扩展标签和未核实的非 GET 回放。未获授权的跨站 CDN、直播、转封和自动删段均未启用。使用回环时关闭外部播放和投屏。切集、换源、退出、失败、结束或网络代次变更会撤销本机路由。
+- 排队、重定向、传输和重试合计每个清单 9 秒、其他资源 12 秒。连接中断或无 Retry-After 的 502 / 503 / 504 只允许同址重试一次。禁止跨站重定向、密钥与加密媒体、任意扩展标签和未核实的非 GET 回放。未登记的 CDN 路径、直播、转封和自动删段均未启用。使用回环时关闭外部播放和投屏。切集、换源、退出、失败、结束或网络代次变更会撤销本机路由。
 - 诊断和问题反馈请只保留阶段、计数、耗时与错误类型。避免拷贝媒体链接、路径令牌、原站请求头和设备网络标识。
