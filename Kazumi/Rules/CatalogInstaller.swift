@@ -7,7 +7,13 @@ protocol RuleCatalogProviding: Sendable {
     func catalog() async throws -> RuleCatalogIndex
     func download(_ item: CatalogRule) async throws -> SourceRule
 }
-extension RuleRepository: RuleCatalogProviding {}
+extension RuleRepository: RuleCatalogProviding {
+    @MainActor static func configured(_ source: String, refresh: Bool = false) throws -> RuleRepository {
+        try RuleRepository(
+            source, allowMirrors: UserDefaults.kazumi.bool(forKey: "allowReviewedRuleMirrors"),
+            store: LocalFiles.ruleIndex, refresh: refresh)
+    }
+}
 
 /// Freeze the candidates and the exact local versions seen when the user chose this action.
 /// A later edit to a local rule must win over an in-flight download from an older screen.
@@ -50,6 +56,7 @@ struct CatalogResult {
     var failed: [String: String] = [:]
     var paused = Set<String>()
     var remaining = 0
+    var networkChanged = false
     var single = false
     var displaySummary: Bool {
         !single || !paused.isEmpty || remaining > 0 || skipped > 0 || !failed.isEmpty
@@ -57,6 +64,7 @@ struct CatalogResult {
     var summary: String {
         var parts = ["成功 \(installed)", "跳过 \(skipped)", "失败 \(failed.count)"]
         if remaining > 0 { parts.append("未处理 \(remaining)") }
+        if networkChanged { parts.append("网络已更改，请重试未处理的规则") }
         return parts.joined(separator: " · ")
     }
 }
@@ -70,6 +78,8 @@ final class CatalogInstaller {
     private(set) var cancelling = false
     @ObservationIgnored private var work: Task<Void, Never>?
 
+    private let routing: CatalogRouting
+    init(routing: CatalogRouting = .shared) { self.routing = routing }
     var busy: Bool { active != nil }
 
     func clearResult() {
@@ -79,13 +89,16 @@ final class CatalogInstaller {
     @discardableResult
     func run(_ plan: CatalogPlan, repository: any RuleCatalogProviding, store: RuleStore) -> Task<Void, Never>? {
         guard !busy, !plan.items.isEmpty, plan.base == repository.base else { return nil }
+        // Confirmation can stay open across a handover. Only downloads belong
+        // to an epoch, not the frozen list of rules the user selected.
+        let epoch = routing.snapshot.epoch
         active = plan
         processed = 0
         result = nil
         cancelling = false
         let task = Task { [weak self] in
             guard let self else { return }
-            await self.process(plan, repository: repository, store: store)
+            await self.process(plan, repository: repository, store: store, epoch: epoch)
             self.downloading.removeAll()
             self.active = nil
             self.cancelling = false
@@ -106,11 +119,13 @@ final class CatalogInstaller {
         let value: Result<SourceRule, MediaError>
     }
 
-    private func process(_ plan: CatalogPlan, repository: any RuleCatalogProviding, store: RuleStore) async {
+    private func process(
+        _ plan: CatalogPlan, repository: any RuleCatalogProviding, store: RuleStore, epoch: NetworkEpoch
+    ) async {
         var report = CatalogResult(skipped: plan.skipped, single: plan.single)
         var saved = 0
         var remaining = plan.items[...]
-        while !remaining.isEmpty && !Task.isCancelled {
+        while !remaining.isEmpty && !Task.isCancelled && epoch == routing.snapshot.epoch {
             let batch = remaining.prefix(3)
             remaining = remaining.dropFirst(batch.count)
             downloading = Set(batch.map(\.id))
@@ -141,7 +156,7 @@ final class CatalogInstaller {
                 }
             }
             // Persist completed groups atomically, preserving catalog order and existing priorities.
-            guard !Task.isCancelled else {
+            guard !Task.isCancelled, epoch == routing.snapshot.epoch else {
                 for entry in batch { report.failed[entry.id] = nil }
                 break
             }
@@ -170,6 +185,7 @@ final class CatalogInstaller {
             await Task.yield()
         }
         report.remaining = plan.items.count - saved
+        report.networkChanged = report.remaining > 0 && epoch != routing.snapshot.epoch
         result = report
     }
 }

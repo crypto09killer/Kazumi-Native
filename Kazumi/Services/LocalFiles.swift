@@ -69,6 +69,7 @@ enum LocalFiles {
         return URL.cachesDirectory
     }()
     static let discovery = cache.appending(path: "catalog-v1.json")
+    static let ruleIndex = RuleSnapshotStore(file: cache.appending(path: "rule-index-v1.json"))
 
     static func location(_ file: SavedFile) -> URL? {
         if let relative = file.assetPath {

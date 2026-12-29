@@ -276,11 +276,11 @@ struct NetworkSettings: View {
             Section {
                 Picker("图片加载", selection: $mode) {
                     Text("自动").tag("automatic")
-                    Text("仅直连").tag("direct")
+                    Text("仅原图").tag("direct")
                     Text("优先加速").tag("relay")
                 }
             } footer: {
-                Text("自动模式在直连不可用时，将 Bangumi 公开图片路径发送给 wsrv.nl 加载。仅直连会关闭图片加速。两种方式都遵循公开内容代理设置。")
+                Text("“自动”和“优先加速”可能将 Bangumi 公开图片路径发送给 wsrv.nl。“仅原图”关闭图片加速。三种模式都遵循公开内容代理设置。")
             }
             CacheSection()
         }
@@ -369,7 +369,8 @@ private struct CacheSection: View {
     private func catalogBytes() async throws -> Int64 {
         let pages = try await CatalogCache.shared.diskUsage()
         let home = try await app.discovery.diskUsage()
-        return pages + home
+        let rules = await LocalFiles.ruleIndex.bytes()
+        return pages + home + rules
     }
 
     private func refresh() async {
@@ -389,6 +390,7 @@ private struct CacheSection: View {
         await app.services.artwork?.clear()
         await app.services.comments?.clear()
         let catalogCleared = await CatalogCache.shared.clear()
+        do { try await LocalFiles.ruleIndex.clear() } catch { notice = "规则索引缓存清除失败，请稍后重试。" }
         await RuleConnections.shared.clear()
         await HTTPClient.shared.cache.clearAndAwaitDiskUsage()
         do { try await app.discovery.clearDiskCache() } catch { notice = readableError(error) }

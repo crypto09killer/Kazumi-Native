@@ -35,14 +35,19 @@ final class MacRuleSetup {
                     if CatalogFixture.active {
                         repository = CatalogFixture()
                     } else {
-                        repository = try RuleRepository(source)
+                        repository = try RuleRepository.configured(source)
                     }
                     #else
-                    repository = try RuleRepository(source)
+                    repository = try RuleRepository.configured(source)
                     #endif
                 }
                 let index = try await repository.catalog()
                 try Task.checkCancellation()
+                if let failure = index.refreshFailure {
+                    canRetry = true
+                    message = "规则索引未更新，已保留缓存。" + readableError(failure)
+                    return
+                }
                 let plan = CatalogPlan(.install, from: index.rules, base: repository.base, installed: existing)
                 guard !index.rules.isEmpty else { throw MediaError.message("仓库暂无可安装的规则") }
                 guard !plan.items.isEmpty else {
@@ -53,7 +58,7 @@ final class MacRuleSetup {
                 await job.value
                 guard let result = installer.result else { return }
                 canRetry = result.remaining > 0 || !result.failed.isEmpty
-                var summary = result.remaining > 0 ? "已取消，" : ""
+                var summary = result.networkChanged ? "网络已更改，请重试。" : (result.remaining > 0 ? "已取消，" : "")
                 summary += "已安装 \(result.installed) 条"
                 if result.skipped > 0 { summary += "，保留 \(result.skipped) 条" }
                 if !result.failed.isEmpty { summary += "，失败 \(result.failed.count) 条" }
@@ -79,6 +84,7 @@ struct MacInstallRulesButton: View {
     @Environment(AppModel.self) private var app
     @AppStorage("ruleRepository") private var source = ""
     @State private var customSource: String?
+    @AppStorage("allowReviewedRuleMirrors") private var allowMirrors = false
     var compact = false
 
     var body: some View {
@@ -117,6 +123,15 @@ struct MacInstallRulesButton: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("关闭安装结果").help("关闭安装结果")
+                    }
+                }
+                if app.ruleStore.rules.isEmpty && (source.trimmed.isEmpty || source == RuleRepository.official) {
+                    Toggle("允许已核验的规则备用入口", isOn: $allowMirrors)
+                        .font(.caption).disabled(setup.catalog.busy)
+                        .help("允许向 GitCode 和 jsDelivr 请求公开索引和文件名。仅接受与本版应用核验摘要相符的版本。")
+                    if !compact || setup.canRetry {
+                        Text("GitCode 和 jsDelivr 只用于已核验的公开规则。新版规则可能暂时仅原仓库可用。")
+                            .foregroundStyle(.secondary).font(.caption)
                     }
                 }
                 if !compact || app.ruleStore.rules.isEmpty || (setup.message != nil && setup.canRetry) {
