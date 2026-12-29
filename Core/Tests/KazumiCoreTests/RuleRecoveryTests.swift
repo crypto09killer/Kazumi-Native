@@ -41,6 +41,51 @@ private actor RuleFixture {
 }
 
 @Suite struct RuleRecoveryTests {
+    @Test func indexContinuesOnNewOnlinePathWithoutPublishingOldResponse() async throws {
+        let routing = CatalogRouting()
+        routing.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        let server = RuleFixture()
+        await server.set(.raw, index: .success(index))
+        let client = HTTPClient(routing: routing) { request, snapshot in
+            let data = try await server.send(request, snapshot)
+            if snapshot.path?.interfaces == [.wifi] {
+                routing.observe(.init(status: .satisfied, interfaces: [.cellular], expensive: true))
+                return HTTPPayload(data: Data(#"[{"name":"Test","version":"0.9"}]"#.utf8))
+            }
+            return data
+        }
+        let repo = try RuleRepository(http: client, publication: pin)
+        let result = try await repo.catalog()
+        #expect(result.rules.first?.version == "1.0")
+        #expect(await server.calls == Array(repeating: RuleEndpoint.raw.root + "index.json", count: 2))
+    }
+
+    @Test func handoverSharesAttemptLimitAndDoesNotRestartProbes() async throws {
+        for diagnostic in [false, true] {
+            let routing = CatalogRouting()
+            routing.observe(.init(status: .satisfied, interfaces: [.wifi], constrained: true))
+            let server = RuleFixture()
+            await server.set(.gitCode, index: .success(index))
+            let client = HTTPClient(routing: routing) { request, snapshot in
+                let data = try await server.send(request, snapshot)
+                routing.observe(.init(status: .satisfied, interfaces: [.cellular], expensive: true))
+                return data
+            }
+            let first = RuleEndpoint.raw.root + "index.json"
+            let second = RuleEndpoint.gitCode.root + "index.json"
+            if diagnostic {
+                await #expect(throws: CancellationError.self) {
+                    try await PublicNetworkProbes(http: client).rules("", mode: .automatic)
+                }
+                #expect(await server.calls == [first, second])
+            } else {
+                let repo = try RuleRepository(http: client, publication: pin)
+                await #expect(throws: NetworkFailure(.connect)) { try await repo.catalog() }
+                #expect(await server.calls == [first, second, first])
+            }
+        }
+    }
+
     @Test func pinnedSourceFollowsNewPublicationsWithoutSharingCustomPaths() async throws {
         for (mode, endpoint) in [
             (RuleSourceMode.ghProxy, RuleEndpoint.ghProxy), (.ghFast, .ghFast),

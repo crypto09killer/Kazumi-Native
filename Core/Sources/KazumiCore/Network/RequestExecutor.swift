@@ -47,6 +47,24 @@ struct RequestExecutor: Sendable {
         hedgeAfter: Duration? = nil, preferFirst: Bool = false,
         lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
     ) async throws -> Value {
+        var attempts = Attempts()
+        return try await run(
+            candidates, original: original, category: category, service: service, snapshot: snapshot,
+            budget: budget, attempts: &attempts, hedgeAfter: hedgeAfter, preferFirst: preferFirst, lowPower: lowPower)
+    }
+
+    // A handover may discard the active requests. It must not refill their slots.
+    struct Attempts {
+        fileprivate var remaining = 3
+        var available: Bool { remaining > 0 }
+    }
+
+    func run<Value: Sendable>(
+        _ candidates: [RequestCandidate<Value>], original: URLRequest, category: RequestCategory,
+        service: EndpointHealth.Service, snapshot: NetworkSnapshot, budget: RequestBudget, attempts: inout Attempts,
+        hedgeAfter: Duration? = nil, preferFirst: Bool = false,
+        lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
+    ) async throws -> Value {
         try budget.check()
         guard let origin = original.url, WebAddress.allowed(origin), !candidates.isEmpty,
             candidates.count <= ([.ruleIndex, .ruleFile].contains(category) ? RuleEndpoint.allCases.count : 3),
@@ -97,23 +115,21 @@ struct RequestExecutor: Sendable {
 
         var capacity = 1
         var next = 0
-        // A longer candidate list increases coverage across requests, not
-        // the maximum traffic of any one operation. Open circuits cost no slot.
-        var attemptsLeft = min(3, queue.count)
         var lastFailure = NetworkFailure(.connect, proxy: proxy)
         var iterator = events.makeAsyncIterator()
         do {
             while true {
                 try Task.checkCancellation()
                 guard snapshot.epoch == routing.snapshot.epoch else { throw CancellationError() }
-                while active.count < capacity && attemptsLeft > 0 && next < queue.count && budget.remaining > .zero
+                while active.count < capacity && attempts.available && next < queue.count && budget.remaining > .zero
                 {
                     let index = next
                     next += 1
                     let entry = queue[index]
                     guard let permit = try await health.acquire(entry.key, service: service) else { continue }
-                    let slots = min(attemptsLeft, queue.count - index)
-                    attemptsLeft -= 1
+                    // Reserve a slot only after the endpoint passes the circuit breaker.
+                    let slots = min(attempts.remaining, queue.count - index)
+                    attempts.remaining -= 1
                     let left = budget.remaining
                     // Leave at least one slot and a slice of time for the third endpoint.
                     let duration: Duration
@@ -159,7 +175,7 @@ struct RequestExecutor: Sendable {
                     }
                     active[index] = Attempt(
                         permit: permit, work: work, timer: timer, started: entry.candidate.gate == nil)
-                    if hedge == nil, !serial, attemptsLeft > 0, next < queue.count, let hedgeAfter {
+                    if hedge == nil, !serial, attempts.available, next < queue.count, let hedgeAfter {
                         let start = budget.clock.now() + hedgeAfter
                         hedge = Task {
                             do {

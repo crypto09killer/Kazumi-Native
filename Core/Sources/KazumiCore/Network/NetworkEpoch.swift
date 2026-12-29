@@ -63,6 +63,13 @@ public struct NetworkSnapshot: Equatable, Sendable {
     /// Provider verification and active media depend on the actual route,
     /// not on which public metadata or rule service the user just selected.
     public var transportEpoch: NetworkEpoch { epoch.transport }
+
+    func isOnlineHandover(from previous: Self) -> Bool {
+        previous.path?.status == .satisfied && path?.status == .satisfied && path != previous.path
+            && epoch.generation == previous.epoch.generation &+ 1
+            && epoch.configurationVersion == previous.epoch.configurationVersion
+            && epoch.sourceVersion == previous.epoch.sourceVersion
+    }
 }
 
 /// Route and epoch are always captured together, including by synchronous HTTP callers.

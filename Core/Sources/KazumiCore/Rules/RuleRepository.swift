@@ -63,8 +63,15 @@ public struct RuleRepository: Sendable {
     }
 
     public func catalog() async throws -> RuleCatalogIndex {
+        try await catalog(pinnedTo: nil)
+    }
+
+    // Diagnostics describe one path. A user opening the default catalogue may
+    // continue an interrupted read on the next online path under the same policy.
+    func catalog(pinnedTo epoch: NetworkEpoch?) async throws -> RuleCatalogIndex {
         let budget = RequestBudget(.seconds(10))
-        let snapshot = http.routing.snapshot
+        var snapshot = http.routing.snapshot
+        if let epoch, epoch != snapshot.epoch { throw CancellationError() }
         guard !isDefault || snapshot.ruleMode == initialSelection else { throw CancellationError() }
         guard isDefault else {
             let data = try await custom("index.json", snapshot: snapshot, budget: budget)
@@ -95,10 +102,24 @@ public struct RuleRepository: Sendable {
                     return ValidatedResponse(value: (value, index))
                 }
             }
-            let (value, result) = try await http.executor.run(
-                candidates, original: original,
-                category: .ruleIndex, service: .rules, snapshot: snapshot, budget: budget,
-                hedgeAfter: .milliseconds(700))
+            var attempts = RequestExecutor.Attempts()
+            func read(_ path: NetworkSnapshot) async throws -> (RuleSnapshot, RuleCatalogIndex) {
+                try await http.executor.run(
+                    candidates, original: original, category: .ruleIndex, service: .rules,
+                    snapshot: path, budget: budget, attempts: &attempts, hedgeAfter: .milliseconds(700))
+            }
+
+            let (value, result): (RuleSnapshot, RuleCatalogIndex)
+            do {
+                (value, result) = try await read(snapshot)
+            } catch is CancellationError {
+                try Task.checkCancellation()
+                let current = http.routing.snapshot
+                guard epoch == nil, attempts.available, current.isOnlineHandover(from: snapshot)
+                else { throw CancellationError() }
+                snapshot = current
+                (value, result) = try await read(current)
+            }
             if let ticket {
                 do {
                     try await store?.store(value, ticket: ticket, routing: http.routing, epoch: snapshot.epoch)
