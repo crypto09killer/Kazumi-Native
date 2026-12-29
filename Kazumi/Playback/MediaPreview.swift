@@ -89,7 +89,7 @@ struct MediaPreview {
             player: player, item: item, layer: layer, point: point, target: target,
             deadline: began + target.budget)
         let startup = (displayed - began) / .seconds(1)
-        let rates = await rates(for: item, url: url, userAgent: userAgent)
+        let rates = await rates(for: item, url: url, userAgent: userAgent, recovering: target.recovering)
         try Task.checkCancellation()
         guard item.status == .readyToPlay else { throw MediaError.unexpectedData }
         keep = true
@@ -201,11 +201,18 @@ struct MediaPreview {
     }
 
     private static func rates(
-        for item: AVPlayerItem, url: URL, userAgent: String?
+        for item: AVPlayerItem, url: URL, userAgent: String?, recovering: Bool
     ) async
         -> (download: Double?, media: Double?)
     {
         guard !url.isFileURL else { return (nil, nil) }
+        #if os(iOS) && compiler(>=6.4)
+        if #available(iOS 27, *), ProgressiveStatistics.permitsSample(url, recovering: recovering) {
+            return await ProgressiveStatistics.read(
+                log: { await item.accessLog },
+                measure: { await rates(from: $0, item: item, url: url, userAgent: userAgent) })
+        }
+        #endif
         let log: AVPlayerItemAccessLog?
         // Xcode 26's SDK only declares the synchronous accessor.
         #if compiler(>=6.4)
@@ -217,6 +224,12 @@ struct MediaPreview {
         #else
         log = item.accessLog()
         #endif
+        return await rates(from: log, item: item, url: url, userAgent: userAgent)
+    }
+
+    private static func rates(
+        from log: AVPlayerItemAccessLog?, item: AVPlayerItem, url: URL, userAgent: String?
+    ) async -> (download: Double?, media: Double?) {
         // After a seek/variant change the last entry may have no media bytes
         // yet. Prefer the newest entry with an actual transfer measurement.
         let event =
@@ -257,6 +270,67 @@ struct MediaPreview {
         return (download, media)
     }
 }
+
+#if os(iOS)
+/// Slow AVFoundation log reads must not disqualify a decoded progressive clip.
+/// Stop waiting for the log before starting a single bounded fallback sample.
+@MainActor
+enum ProgressiveStatistics {
+    typealias Rates = (download: Double?, media: Double?)
+
+    static func permitsSample(_ url: URL, recovering: Bool) -> Bool {
+        guard !recovering, ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()),
+            url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
+        else { return false }
+        #if DEBUG && targetEnvironment(simulator)
+        if url.scheme == "http", url.host() == "127.0.0.1", url.port == 18374,
+            ["/Dusk.mp4", "/Slow.mp4", "/Paced.mp4"].contains(url.path)
+        { return true }
+        #endif
+        return WebAddress.allowed(url)
+    }
+
+    static func read<Log: Sendable>(
+        log: @escaping @MainActor () async -> Log?,
+        measure: @escaping @MainActor (Log?) async -> Rates
+    ) async -> Rates {
+        let start = ContinuousClock.now
+        // A timely nil is still a completed log read. Preserve the original measurement budget.
+        if let snapshot = await bounded(until: start + .milliseconds(150), log) {
+            guard !Task.isCancelled else { return (nil, nil) }
+            return await measure(snapshot)
+        }
+        // The whole fallback fits inside the 550 ms startup comparison window.
+        return await bounded(until: start + .milliseconds(410), { await measure(nil) }) ?? (nil, nil)
+    }
+
+    // A task group would still join an uncooperative framework call on exit.
+    // Finishing the stream also discards any result arriving after cancellation.
+    private static func bounded<Value: Sendable>(
+        until deadline: ContinuousClock.Instant, _ operation: @escaping @MainActor () async -> Value
+    ) async -> Value? {
+        guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
+        let (stream, result) = AsyncStream<Value>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let work = Task {
+            guard !Task.isCancelled else { return }
+            let value = await operation()
+            if !Task.isCancelled, ContinuousClock.now < deadline { result.yield(value) }
+            result.finish()
+        }
+        let timer = Task {
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            result.finish()
+        }
+        defer {
+            work.cancel()
+            timer.cancel()
+            result.finish()
+        }
+        var values = stream.makeAsyncIterator()
+        return await values.next()
+    }
+}
+#endif
 
 /// No cookies, redirects or disk cache. Only count actual body bytes from a
 /// partial media response. Cancel immediately if the host ignores Range.
