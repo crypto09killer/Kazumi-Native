@@ -90,12 +90,31 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
     public var canExecute: Bool {
         guard WebAddress.allowed(base), !isExample else { return false }
         let search = apiSearch ? searchConfig["request"]["url"].text : raw["searchURL"].text
-        let urls = [search] + (apiChapter ? [chapterConfig["request"]["url"].text] : [])
-        return urls.allSatisfy { candidate in
-            guard let url = URL(string: candidate), WebAddress.allowed(url) else { return false }
-            return url.host?.lowercased().hasSuffix(".invalid") == false
-        }
+        let post = apiSearch ? searchConfig["request"]["method"].text.uppercased() == "POST" : raw["usePost"].flag
+        guard let endpoint = endpointURL(search), WebAddress.allowed(endpoint),
+            endpoint.host?.lowercased().hasSuffix(".invalid") == false,
+            !post || WebAddress.sameOrigin(base, endpoint)
+        else { return false }
+        guard apiChapter else { return true }
+        guard let chapter = endpointURL(chapterConfig["request"]["url"].text) else { return false }
+        return WebAddress.allowed(chapter) && chapter.host?.lowercased().hasSuffix(".invalid") == false
     }
+
+    /// Treat the configured site prefix as a directory, including when the
+    /// publisher omitted its final slash. Keep the raw JSON intact for export.
+    private var directory: URL {
+        base.hasDirectoryPath || !base.pathExtension.isEmpty
+            ? base : base.appendingPathComponent("", isDirectory: true)
+    }
+
+    func endpointURL(_ input: String) -> URL? {
+        guard let raw = input.nonEmpty, !raw.contains("\\"), raw.utf8.count < 16384,
+            let url = URL(string: raw, relativeTo: directory)?.absoluteURL,
+            url.user == nil, url.password == nil, url.fragment == nil
+        else { return nil }
+        return url
+    }
+
     public var useWebView: Bool { raw["useWebview"] != .bool(false) }
     public var userAgent: String? { raw["userAgent"].text.nonEmpty }
     public var referrer: String? { raw["referer"].text.nonEmpty }
@@ -105,7 +124,7 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
             raw["searchURL"], raw["searchApiConfig"]["request"]["url"], raw["searchApiConfig"]["sourceTemplate"],
             raw["chapterApiConfig"]["request"]["url"], raw["chapterApiConfig"]["episodePage"]["url"],
         ] {
-            if let host = URL(string: item.text)?.host() { hosts.insert(host) }
+            if let host = endpointURL(item.text)?.host() { hosts.insert(host) }
         }
         return hosts.sorted()
     }
@@ -161,7 +180,7 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
                 throw MediaError.message("详情模板需要使用 @source。")
             }
         } else {
-            guard let searchEndpoint = URL(string: raw["searchURL"].text.trimmed),
+            guard let searchEndpoint = endpointURL(raw["searchURL"].text),
                 searchEndpoint.host()?.nonEmpty != nil,
                 ["http", "https"].contains(searchEndpoint.scheme?.lowercased())
             else {
@@ -198,7 +217,7 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
     }
 
     private func validateRequest(_ req: JSONValue) throws {
-        guard let path = req["url"].text.nonEmpty, let url = URL(string: path), url.host()?.nonEmpty != nil,
+        guard let path = req["url"].text.nonEmpty, let url = endpointURL(path), url.host()?.nonEmpty != nil,
             ["http", "https"].contains(url.scheme?.lowercased()),
             ["", "GET", "POST"].contains(req["method"].text.uppercased()),
             ["", "none", "json", "form"].contains(req["bodyType"].text.lowercased())
@@ -356,14 +375,16 @@ extension SourceRule {
             with: "[contains(@$1,$2)]", options: .regularExpression)
     }
 
-    func resolve(_ value: String) throws -> URL {
-        guard !value.trimmed.isEmpty, value.utf8.count < 16_384 else { throw MediaError.badAddress }
+    func resolve(_ raw: String, relativeTo page: URL? = nil) throws -> URL {
+        guard let value = raw.nonEmpty, !value.hasPrefix("#"), !value.contains("\\"),
+            value.utf8.count < 16_384
+        else { throw MediaError.badAddress }
         if var c = URLComponents(string: value), c.scheme == "http", c.host == base.host(), c.port == base.port,
             base.scheme == "https"
         {
             c.scheme = "https"
             return try WebAddress.checked(c.string ?? "")
         }
-        return try WebAddress.checked(value, relativeTo: base)
+        return try WebAddress.checked(value, relativeTo: page ?? directory)
     }
 }

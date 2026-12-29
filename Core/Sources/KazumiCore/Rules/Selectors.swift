@@ -2,6 +2,52 @@ import CXPath
 import CoreFoundation
 import Foundation
 
+/// Encode the supplied characters before percent-escaping bytes. Applying
+/// UTF-8 percent escaping to a GBK string corrupts the form on the wire.
+enum RuleTextEncoding {
+    case utf8, gbk, gb18030
+
+    init(_ value: String) {
+        switch value.trimmed.lowercased().replacingOccurrences(of: "-", with: "") {
+        case "gbk", "gb2312", "cp936": self = .gbk
+        case "gb18030": self = .gb18030
+        default: self = .utf8
+        }
+    }
+
+    var encoding: String.Encoding {
+        if self == .utf8 { return .utf8 }
+        let code: CFStringEncodings = self == .gbk ? .GBK_95 : .GB_18030_2000
+        return String.Encoding(
+            rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(code.rawValue)))
+    }
+
+    func escaped(_ keyword: String) throws -> String {
+        if self == .utf8 { return keyword.queryEncoded }
+        guard let bytes = keyword.data(using: encoding, allowLossyConversion: false) else {
+            throw MediaError.message("搜索词含有该站点编码不支持的字符。")
+        }
+        let digits = Array("0123456789ABCDEF".utf8)
+        var output = [UInt8]()
+        for byte in bytes {
+            switch byte {
+            case 48...57, 65...90, 97...122, 45, 46, 95, 126: output.append(byte)
+            default: output += [37, digits[Int(byte >> 4)], digits[Int(byte & 15)]]
+            }
+        }
+        return String(decoding: output, as: UTF8.self)
+    }
+}
+
+extension SourceRule {
+    var textEncoding: RuleTextEncoding {
+        let name =
+            raw["searchEncoding"].text.nonEmpty ?? raw["charset"].text.nonEmpty
+            ?? raw["encoding"].text.nonEmpty ?? raw["searchCharset"].text
+        return RuleTextEncoding(name)
+    }
+}
+
 /// A node may only be used while its owning HTML document is in scope.
 final class HTMLDocument {
     private let doc: OpaquePointer
@@ -9,26 +55,26 @@ final class HTMLDocument {
 
     /// Prefer valid UTF-8, including pages with a stale legacy meta tag.
     /// Convert only declared Chinese encodings. Never guess a site from bytes.
-    static func normalized(_ data: Data) throws -> Data {
+    static func normalized(_ data: Data, declared: RuleTextEncoding = .utf8) throws -> Data {
         let header = String(decoding: data.prefix(4096), as: UTF8.self).lowercased()
         guard
-            header.range(
-                of: #"<meta\b[^>]*\bcharset\s*=\s*["']?\s*(?:gbk|gb2312|gb18030)\b"#, options: .regularExpression)
-                != nil,
+            declared != .utf8
+                || header.range(
+                    of: #"<meta\b[^>]*\bcharset\s*=\s*["']?\s*(?:gbk|gb2312|gb18030)\b"#,
+                    options: .regularExpression)
+                    != nil,
             String(data: data, encoding: .utf8) == nil
         else { return data }
-        let chinese = String.Encoding(
-            rawValue: CFStringConvertEncodingToNSStringEncoding(
-                CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+        let chinese = RuleTextEncoding.gb18030.encoding
         guard let value = String(data: data, encoding: chinese), value.utf8.count <= 6 << 20 else {
             throw MediaError.unexpectedData
         }
         return Data(value.utf8)
     }
 
-    init(_ data: Data) throws {
+    init(_ data: Data, declared: RuleTextEncoding = .utf8) throws {
         guard data.count <= 6 << 20 else { throw MediaError.tooLarge }
-        utf8 = try Self.normalized(data)
+        utf8 = try Self.normalized(data, declared: declared)
         guard let handle = utf8.withUnsafeBytes({ kz_open($0.baseAddress, $0.count) }) else {
             throw MediaError.message("无法读取网页，请检查响应格式。")
         }
@@ -48,23 +94,46 @@ final class HTMLDocument {
         let path =
             node == nil
             ? expression
-            : expression.replacingOccurrences(of: #"(^|\|)\s*//"#, with: "$1.//", options: .regularExpression)
+            : scoped(expression)
         guard let list = kz_query(doc, node, path) else { throw MediaError.message("XPath 未能返回节点列表。") }
         defer { kz_release(list) }
         let n = min(Int(kz_count(list)), limit)
         return (0..<n).compactMap { kz_at(list, Int32($0)) }
     }
 
-    func value(_ expression: String, in node: OpaquePointer, attribute: String? = nil) throws -> String {
-        let path = expression.replacingOccurrences(
+    private func scoped(_ expression: String) -> String {
+        expression.replacingOccurrences(
             of: #"(^|[|(,])\s*//"#, with: "$1.//", options: .regularExpression)
+    }
+
+    func value(_ expression: String, in node: OpaquePointer, attribute: String? = nil) throws -> String {
+        let path = scoped(expression)
         var raw: UnsafeMutablePointer<CChar>?
         guard kz_value(doc, node, path, attribute, &raw) != 0 else {
             throw MediaError.message("XPath 未能返回节点或字符串。")
         }
-        guard let raw else { return "" }
-        defer { kz_free(raw) }
-        return String(cString: raw).trimmed
+        let first = raw.map { String(cString: $0).trimmed } ?? ""
+        if let raw { kz_free(raw) }
+        if !first.isEmpty && !(attribute == "href" && first.hasPrefix("#")) { return first }
+        // A scalar XPath is final. For a node list skip empty placeholders
+        // within this row, never borrowing a field from the next search hit.
+        guard let nodes = try? query(expression, in: node, limit: 50) else { return "" }
+        for candidate in nodes {
+            if attribute == "href" {
+                if let href = link(candidate) { return href }
+            } else if let name = text(candidate).nonEmpty ?? text(candidate, attribute: "title").nonEmpty
+                ?? text(candidate, attribute: "aria-label").nonEmpty
+            {
+                return name
+            }
+        }
+        return ""
+    }
+
+    func link(_ node: OpaquePointer) -> String? {
+        guard let owner = kz_link_element(node) else { return nil }
+        if let value = text(node, attribute: "href").nonEmpty, !value.hasPrefix("#") { return value }
+        return text(owner, attribute: "data-href").nonEmpty ?? text(owner, attribute: "data-url").nonEmpty
     }
 
     func episodeLabel(_ node: OpaquePointer) -> String {

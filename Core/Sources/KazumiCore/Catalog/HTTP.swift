@@ -41,6 +41,12 @@ public enum WebAddress {
     }
 
     public static func adding(_ query: [String: String], to url: URL) throws -> URL {
+        try adding(query, to: url) { $0.queryEncoded }
+    }
+
+    static func adding(
+        _ query: [String: String], to url: URL, escape: (String) throws -> String
+    ) throws -> URL {
         guard !query.isEmpty else { return url }
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else {
             throw MediaError.badAddress
@@ -48,11 +54,10 @@ public enum WebAddress {
         let old = (parts.percentEncodedQueryItems ?? []).filter {
             !query.keys.contains($0.name.removingPercentEncoding ?? $0.name)
         }
-        parts.percentEncodedQueryItems =
-            old
-            + query.keys.sorted().map {
-                URLQueryItem(name: $0.queryEncoded, value: query[$0]?.queryEncoded)
-            }
+        let items = try query.sorted(by: { $0.key < $1.key }).map { key, value in
+            URLQueryItem(name: try escape(key), value: try escape(value))
+        }
+        parts.percentEncodedQueryItems = old + items
         guard let result = parts.url else { throw MediaError.badAddress }
         return result
     }
