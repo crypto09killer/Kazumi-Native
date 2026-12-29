@@ -60,6 +60,41 @@ final class SourceSelection {
         self.clock = clock
     }
 
+    private(set) var failure: PlaybackFailure?
+
+    private func record(_ error: Error, at stage: PlaybackStage) {
+        let issue = PlaybackFailure(stage, error: error)
+        guard !Task.isCancelled, issue.reason.kind != .cancelled, failure?.blocksAutomaticRetry != true else {
+            return
+        }
+        failure = issue
+    }
+
+    /// A temporary address can expire while its episode page is still valid.
+    /// Only re-open that exact page, spending at most five seconds of the fault.
+    func refresh(_ seed: Playlist) async -> Candidate? {
+        guard target.recovering else { return nil }
+        let until = clock.now + .seconds(5)
+        return await withTaskGroup(of: Candidate?.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { await self.measure(seed, slot: -1, seed: seed.id, transferable: false) }
+            group.addTask { [clock] in
+                try? await clock.sleep(until: until)
+                return nil
+            }
+            return await group.next() ?? nil
+        }
+    }
+
+    var currentStage: PlaybackStage {
+        switch stages.values.max(by: { $0.rawValue < $1.rawValue }) {
+        case .matching: .matching
+        case .loading: .preparing
+        case .seeking: .firstFrame
+        default: .page
+        }
+    }
+
     /// Use exactly the same numbering checks for alternate roads as for a
     /// first match. Never infer an episode by its position in another list.
     private func alternatives(_ seed: Playlist) -> [Playlist] {
@@ -103,8 +138,12 @@ final class SourceSelection {
         if work.isDecoding(track) { deferredWarm = queue; return nil }
         attempted.insert(route)
         let began = ContinuousClock.now
-        guard let url = try? await work.resolve(track, using: resolve), !Task.isCancelled,
-            search.permits(rule), !excluded.contains(url), !seen.contains(url)
+        let url: URL
+        do { url = try await work.resolve(track, using: resolve) } catch {
+            if work.valid { record(error, at: .page) }
+            return nil
+        }
+        guard work.valid, !Task.isCancelled, search.permits(rule), !excluded.contains(url), !seen.contains(url)
         else { return nil }
         guard work.claim(track) else { deferredWarm = queue; return nil }
         seen.insert(url)
@@ -112,16 +151,21 @@ final class SourceSelection {
         stages[slot] = .loading
         let decode: @MainActor () async -> Candidate? = { [weak self, target, search, work] in
             defer { work.release(track) }
-            guard
-                let preview = try? await work.decoders.perform({ @MainActor [weak self] in
+            let preview: MediaPreview
+            do {
+                preview = try await work.decoders.perform({ @MainActor [weak self] in
                     try await MediaPreview.prepare(
                         url: url, userAgent: rule.userAgent, target: target, began: began,
                         onReady: { [weak self] in
                             self?.stages[slot] = .seeking
                             if target.recovering { self?.interruptedSeek = queue }
                         })
-                }), work.valid, !Task.isCancelled, search.permits(rule)
-            else { return nil }
+                })
+            } catch {
+                if work.valid { self?.record(error, at: .firstFrame) }
+                return nil
+            }
+            guard work.valid, !Task.isCancelled, search.permits(rule) else { return nil }
             if self?.interruptedSeek?.id == queue.id { self?.interruptedSeek = nil }
             if target.recovering, !preview.canTakeOver(target) { return nil }
             return Candidate(queue: queue, preview: preview)
@@ -161,7 +205,7 @@ final class SourceSelection {
             }
             return nil
         }
-        guard winner == nil, !Task.isCancelled, clock.now < cutoff,
+        guard winner == nil, !Task.isCancelled, failure?.blocksAutomaticRetry != true, clock.now < cutoff,
             let queue = eligibleRetry(deferredWarm, for: seed)
         else { return winner }
         // The busy decoder finally failed. Only this deferred page can reopen,
@@ -195,9 +239,12 @@ final class SourceSelection {
         guard let rule = track.rule, search.permits(rule) else { return nil }
         let claimed = pending && work.claim(track)
         defer { if claimed { work.release(track) } }
-        guard let preview = try? await candidate.preview.aligned(to: target),
-            work.valid, !Task.isCancelled, search.permits(rule)
-        else { return nil }
+        let preview: MediaPreview
+        do { preview = try await candidate.preview.aligned(to: target) } catch {
+            if work.valid { record(error, at: .firstFrame) }
+            return nil
+        }
+        guard work.valid, !Task.isCancelled, search.permits(rule) else { return nil }
         return Candidate(queue: candidate.queue, preview: preview)
     }
 
@@ -278,6 +325,7 @@ final class SourceSelection {
             var best: Candidate?
             while true {
                 try Task.checkCancellation()
+                if failure?.blocksAutomaticRetry == true { return best }
                 let free = best == nil ? capacity : max(1, capacity - 1)
                 // Reserve the right to measure a pending chapter lookup.
                 // A long list of failing roads can otherwise spend its entire
@@ -335,6 +383,7 @@ final class SourceSelection {
                 switch event {
                 case .match(let result):
                     matching -= 1
+                    if result == nil, let reason = search.lastFailure { record(reason, at: .matching) }
                     if let result {
                         primary.append(result)
                         spare.append(contentsOf: alternatives(result))
@@ -433,6 +482,9 @@ final class SourceSelection {
                             return (0, .deadline)
                         }
                         continue
+                    }
+                    if best == nil && failure == nil {
+                        record(URLError(.timedOut), at: currentStage)
                     }
                     // Keep at most one decoder that has already obtained the
                     // video. Do not extend the winner's wait or restart a

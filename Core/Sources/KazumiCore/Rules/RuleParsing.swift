@@ -27,7 +27,7 @@ extension SourceRule {
             case 3: blocked = false  // No untrusted regular expressions or challenge scripts.
             default: blocked = !detect.isEmpty ? try !html.query(detect, limit: 1).isEmpty : false
             }
-            if blocked { throw MediaError.message("此站点要求网页验证，请更换来源。") }
+            if blocked { throw NetworkFailure(.verify) }
         }
         let rows = try html.query(selector("searchList"), limit: 500)
         let title = selector("searchName"), link = selector("searchResult")

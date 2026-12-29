@@ -43,6 +43,8 @@ final class PlaybackLookup {
     }
     @ObservationIgnored private var pendingMatches: [String: Pending] = [:]
     private var failure: String?
+    private(set) var lastFailure: PlaybackFailure?
+    let startupBudget: RequestBudget?
     private(set) var currentRule: SourceRule?
     var status: String {
         guard let currentRule else { return "" }
@@ -93,6 +95,7 @@ final class PlaybackLookup {
     func selected(_ rule: SourceRule) {
         remaining.removeAll { $0.id == rule.id }
         currentRule = rule
+        lastFailure = nil
         failure = nil
     }
 
@@ -108,6 +111,9 @@ final class PlaybackLookup {
         lastSuccessful: @autoclosure () -> String?, timeout: Duration = .seconds(6)
     ) {
         self.request = request
+        startupBudget =
+            request.action == .play && request.show.id > 0 && store.automaticMatching
+            ? RequestBudget(.seconds(25)) : nil
         self.store = store
         let enabled = store.enabled
         let bound = enabled.first { $0.id == binding?.ruleID }
@@ -125,11 +131,12 @@ final class PlaybackLookup {
         preferredRuleID = priority
         remaining = ordered[...]
         count = ordered.count
-        // Keep the existing timeout policy for an explicitly bound source
-        // when there is no alternative, including manual downloads.
+        let single = bound != nil && count == 1
         self.transport =
-            bound != nil && count == 1
-            ? transport : TimedRuleTransport(base: transport, timeout: timeout)
+            single && startupBudget == nil
+            ? transport
+            : TimedRuleTransport(
+                base: transport, timeout: single ? .seconds(25) : timeout, budget: startupBudget)
     }
 
     /// Start presenting the player as soon as one episode is identified.
@@ -139,6 +146,12 @@ final class PlaybackLookup {
         defer { if Task.isCancelled { cancelPending() } }
         let canTransfer = request.action == .play && request.show.id > 0 && store.automaticMatching && count > 1
         while let first = remaining.popFirst() {
+            if let budget = startupBudget, budget.remaining == .zero {
+                cancelPending()
+                lastFailure = PlaybackFailure(.matching, NetworkFailure(.connect))
+                failure = lastFailure?.localizedDescription
+                return nil
+            }
             try Task.checkCancellation()
             currentRule = first
             let batch = [first] + Array(remaining.prefix(2))
@@ -160,7 +173,13 @@ final class PlaybackLookup {
             }
             try Task.checkCancellation()
             remaining = (pending + remaining)[...]
+            if winner == nil, lastFailure?.blocksAutomaticRetry == true {
+                cancelPending()
+                failure = lastFailure?.localizedDescription
+                return nil
+            }
             if var winner {
+                lastFailure = nil
                 if winner.binding?.requiresExplicitNumbers != true { cancelPending() }
                 failure = nil
                 if hasNext || !suggestions.isEmpty || winner.binding?.requiresExplicitNumbers == true {
@@ -262,7 +281,9 @@ final class PlaybackLookup {
             return queue
         } catch {
             try Task.checkCancellation()
-            failure = readableError(error)
+            let cause = PlaybackFailure(.matching, error: error)
+            if lastFailure?.blocksAutomaticRetry != true { lastFailure = cause }
+            failure = cause.localizedDescription
         }
         return nil
     }
@@ -271,12 +292,23 @@ final class PlaybackLookup {
 private struct TimedRuleTransport: RuleTransport {
     let base: any RuleTransport
     let timeout: Duration
+    let budget: RequestBudget?
 
     func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
-        try await withThrowingTaskGroup(of: Data.self) { group in
-            group.addTask { try await base.load(request, for: rule) }
+        try budget?.check()
+        let delay = min(timeout, budget?.remaining ?? timeout)
+        let fetch = Task<Result<Data, Error>, Never> {
+            do { return .success(try await base.load(request, for: rule)) } catch { return .failure(error) }
+        }
+        defer { fetch.cancel() }
+        return try await withThrowingTaskGroup(of: Data.self) { group in
             group.addTask {
-                try await Task.sleep(for: timeout)
+                guard let result = await fetch.valueUntilCancelled() else { throw CancellationError() }
+                try budget?.check()
+                return try result.get()
+            }
+            group.addTask {
+                try await Task.sleep(for: delay)
                 throw URLError(.timedOut)
             }
             defer { group.cancelAll() }

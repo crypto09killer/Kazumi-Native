@@ -53,7 +53,7 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
                 timeout = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(18))
                     guard !Task.isCancelled else { return }
-                    self?.complete(.failure(MediaError.message("页面未提供可播放的视频地址。请尝试另一条线路或使用媒体直链。")))
+                    self?.complete(.failure(PlaybackFailure(.page, NetworkFailure(.pageTimeout))))
                 }
             }
         } onCancel: {
@@ -113,6 +113,28 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     }
 
     func webView(
+        _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse
+    ) async -> WKNavigationResponsePolicy {
+        guard let response = navigationResponse.response as? HTTPURLResponse else { return .allow }
+        guard let url = response.url, WebAddress.allowed(url) else { return .cancel }
+        guard (200...299).contains(response.statusCode) else {
+            if navigationResponse.isForMainFrame {
+                let reason = NetworkFailure.http(
+                    response.statusCode, retryAfter: response.value(forHTTPHeaderField: "Retry-After"))
+                complete(.failure(PlaybackFailure(.page, reason)))
+            }
+            return .cancel
+        }
+        let mime = response.mimeType?.lowercased() ?? ""
+        if ["application/vnd.apple.mpegurl", "application/x-mpegurl", "video/mp4", "video/quicktime"].contains(mime)
+        {
+            complete(.success(url))
+            return .cancel
+        }
+        return .allow
+    }
+
+    func webView(
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error
     ) {
         guard let navigation, navigation === initialNavigation else { return }
@@ -134,6 +156,10 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         webView?.stopLoading()
         webView = nil
         initialNavigation = nil
-        continuation.resume(with: result)
+        continuation.resume(
+            with: result.mapError { error in
+                if error is CancellationError { return error }
+                return PlaybackFailure(.page, error: error)
+            })
     }
 }

@@ -30,7 +30,7 @@ public struct NetworkFailure: LocalizedError, Sendable, Equatable {
         return formatter.date(from: value)
     }
 
-    static func http(_ code: Int, retryAfter: String? = nil, now: Date = Date()) -> Self {
+    public static func http(_ code: Int, retryAfter: String? = nil, now: Date = Date()) -> Self {
         switch code {
         case 401, 403: return Self(.auth, status: code)
         case 407: return Self(.policy, status: code, proxy: true)

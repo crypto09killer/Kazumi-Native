@@ -15,6 +15,7 @@ extension PlaybackLab {
         binding.roadName = nil
         let spare = try Playlist.provider(seed.request, rule: rule, match: binding, roads: seed.roads)
         try await sharedPage(spare.tracks[spare.initial])
+        try await refreshAddress(seed, target: target)
         let retired = PlaybackRetirement()
         try await compareWarm(seed, spare, target, early: true, retired: retired)
         try await retired.drain()
@@ -22,6 +23,29 @@ extension PlaybackLab {
         try await retired.drain()
         try await checkCutoff(seed, target: target, warming: true)
         try await checkCutoff(seed, target: target, warming: false)
+    }
+
+    private func refreshAddress(_ seed: Playlist, target: MediaPreview.Target) async throws {
+        let original = seed.tracks[seed.initial]
+        var attempts: [PlayTrack] = []
+        let race = SourceSelection(
+            search: lookup(),
+            resolve: { [sample] track in
+                attempts.append(track)
+                return sample
+            }, target: target, excluding: [original.url], blocked: [])
+        let fresh = await race.refresh(seed)
+        try Self.check(
+            attempts == [original] && fresh?.queue.id == seed.id && fresh?.preview.canTakeOver(target) == true,
+            "原线路刷新误换集或未在停顿处解码")
+        let denied = SourceSelection(
+            search: lookup(), resolve: { _ in throw MediaError.status(403) },
+            target: target, excluding: [original.url], blocked: [])
+        let blocked = await denied.refresh(seed)
+        try Self.check(
+            blocked == nil && denied.failure?.stage == .page && denied.failure?.blocksAutomaticRetry == true,
+            "原站拒绝后仍认可该地址")
+        print("KAZUMI_RACE refresh=passed")
     }
 
     private func compareWarm(

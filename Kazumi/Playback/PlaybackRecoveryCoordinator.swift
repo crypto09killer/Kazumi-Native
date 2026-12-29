@@ -17,6 +17,9 @@ final class PlaybackRecoveryCoordinator {
 
     let clock: PlaybackClock
     private(set) var recovering = false
+    private(set) var failure: PlaybackFailure?
+    @ObservationIgnored private(set) var refreshedAddress = false
+    @ObservationIgnored private var lastAttempt: PlaybackFailure?
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var recovery: Task<Void, Never>?
     @ObservationIgnored private var pathTask: Task<Void, Never>?
@@ -70,9 +73,16 @@ final class PlaybackRecoveryCoordinator {
         watchdog?.cancel()
         cancel()
         policy.reset()
+        clearFault()
+        renew(CatalogRouting.shared.snapshot)
+    }
+
+    private func clearFault() {
         blockedURLs.removeAll()
         blockedRoutes.removeAll()
-        renew(CatalogRouting.shared.snapshot)
+        refreshedAddress = false
+        lastAttempt = nil
+        failure = nil
     }
 
     private func renew(_ snapshot: NetworkSnapshot) {
@@ -131,7 +141,10 @@ final class PlaybackRecoveryCoordinator {
         cancel()
     }
 
-    func committedSeek() { policy.reset() }
+    func committedSeek() {
+        policy.reset()
+        clearFault()
+    }
 
     func plan(
         for session: PlaybackSession, lookup: PlaybackLookup,
@@ -167,9 +180,14 @@ final class PlaybackRecoveryCoordinator {
         recovering: Bool, keepStandby: Bool
     ) {
         if recovering {
+            refreshedAddress = candidate.queue.id == plan.seed.id
             if let url = session.resolvedURL { blockedURLs.insert(url) }
-            if let route = SourceSelection.Route(session.queue.binding) { blockedRoutes.insert(route) }
-            policy.adopted(switched: true, at: clock.now)
+            if !refreshedAddress, let route = SourceSelection.Route(session.queue.binding) {
+                blockedRoutes.insert(route)
+            }
+            failure = nil
+            lastAttempt = nil
+            policy.adopted(switched: !refreshedAddress, at: clock.now)
             watchdog?.cancel()
             renew(CatalogRouting.shared.snapshot)
         }
@@ -219,7 +237,7 @@ final class PlaybackRecoveryCoordinator {
         }
         let point = session.mediaPosition
         #if os(iOS)
-        let prepare = session.mayPrepareStandby
+        let prepare = session.mayPrepareStandby && session.canAutoSelect
         if prepare {
             standby.validate(now: now) { session.permitsRule($0) }
         } else {
@@ -230,9 +248,14 @@ final class PlaybackRecoveryCoordinator {
         #else
         let prepared = false
         #endif
+        let hadFault = policy.deadline != nil
         let action = policy.observe(
             position: point, stalled: session.stalled, failed: session.engine.problem != nil,
             prepared: prepared, now: now)
+        if hadFault && policy.deadline == nil { clearFault() }
+        if failure != nil {
+            if !session.stalled && session.engine.playing { failure = nil } else { return }
+        }
         switch action {
         case .playing:
             if recovery != nil { cancelHandoff(); return }
@@ -241,14 +264,18 @@ final class PlaybackRecoveryCoordinator {
             #endif
         case .waiting: return
         case .exhausted:
-            if recovery != nil {
-                cancelHandoff()
-                session.flash("自动恢复已达上限，请重试或手动换源")
-            }
+            cancelHandoff()
+            exhausted(session)
         case .attempt(let deadline):
             guard recovery == nil, let plan = session.selectionPlan(recovering: true) else { return }
             recover(session, plan: plan, notBefore: deadline)
         }
+    }
+
+    private func exhausted(_ session: PlaybackSession) {
+        failure = lastAttempt ?? session.engine.failure ?? PlaybackFailure(.progress, .init(.stall))
+        session.controls = true
+        session.flash("自动恢复已停止，请重试或手动选择来源")
     }
 
     private func recover(_ session: PlaybackSession, plan: Plan, notBefore: PlaybackClock.Instant) {
@@ -258,11 +285,26 @@ final class PlaybackRecoveryCoordinator {
         let retry = standby.takeRetry(now: clock.now)
         let attempted = triedRoutes
         #endif
+        let refresh = session.canRefreshAddress && policy.takeRefresh(at: clock.now)
         recovering = true
         recovery = Task { [weak self, weak session, clock] in
             #if os(iOS)
-            let alternative = await plan.race.recover(
-                seed: plan.seed, warm: warm, busy: busy, avoiding: attempted, retry: retry)
+            defer { warm?.cancel() }
+            #endif
+            var alternative: SourceSelection.Candidate?
+            if refresh { alternative = await plan.race.refresh(plan.seed) }
+            if alternative == nil && plan.race.failure?.blocksAutomaticRetry != true
+                && self?.policy.allowsAttempt(at: clock.now) == true && session?.canAutoSelect == true
+                && !Task.isCancelled
+            {
+                #if os(iOS)
+                alternative = await plan.race.recover(
+                    seed: plan.seed, warm: warm, busy: busy, avoiding: attempted, retry: retry)
+                #else
+                alternative = try? await plan.race.best(seed: plan.seed)
+                #endif
+            }
+            #if os(iOS)
             if let alternative, !Task.isCancelled {
                 if let self, let session, self.accepts(plan, in: session), session.mayPrepareStandby,
                     session.mayRecover
@@ -271,17 +313,18 @@ final class PlaybackRecoveryCoordinator {
                 }
                 do { try await clock.sleep(until: notBefore) } catch { return }
             }
-            #else
-            let alternative = try? await plan.race.best(seed: plan.seed)
             #endif
             guard let self, let session, self.accepts(plan, in: session) else { return }
             self.recovery = nil
             self.recovering = false
             guard session.mayRecover, session.stalled, self.policy.allowsAttempt(at: clock.now) else { return }
             if let alternative, session.usePreview(alternative, plan: plan, recovering: true) { return }
+            self.lastAttempt = plan.race.failure
             self.policy.failed(at: clock.now)
-            if !self.policy.allowsAttempt(at: clock.now) {
-                session.flash("暂时没有更流畅的线路，可手动切换视频源")
+            if self.lastAttempt?.blocksAutomaticRetry == true || !self.policy.allowsAttempt(at: clock.now)
+                || !session.canAutoSelect
+            {
+                self.exhausted(session)
             }
         }
     }

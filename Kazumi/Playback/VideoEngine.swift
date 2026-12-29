@@ -27,6 +27,7 @@ final class AppleEngine: VideoEngine {
     private(set) var ready = false
     private(set) var ended = false
     private(set) var problem: String?
+    private(set) var failure: PlaybackFailure?
     private(set) var buffered: Double = 0
     private(set) var audio: [String] = []
     private(set) var subtitles: [String] = []
@@ -169,7 +170,8 @@ final class AppleEngine: VideoEngine {
             { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.generation == key else { return }
-                    self.fail("媒体传输中断，请检查网络或更换线路。")
+                    guard let item = self.player.currentItem else { return }
+                    self.reportFailure(item, at: .segment, key: key)
                 }
             })
         timer = player.addPeriodicTimeObserver(
@@ -203,8 +205,7 @@ final class AppleEngine: VideoEngine {
             resolution.inspect(player: player)
             onReady?()
         case .failed:
-            let code = (item.error as NSError?)?.code
-            fail("系统无法播放该媒体。请检查格式、网络或更换来源。" + (code.map { "（\($0)）" } ?? ""))
+            reportFailure(item, at: .preparing, key: key)
         default: break
         }
     }
@@ -227,8 +228,20 @@ final class AppleEngine: VideoEngine {
         if item.presentationSize != .zero { videoSize = item.presentationSize }
         onTick?()
     }
-    private func fail(_ message: String) {
-        problem = message + (requiresReferrer ? " 该规则指定了 Referer，系统播放器无法保证传递该请求头。" : ""); buffering = false;
+    private func reportFailure(_ item: AVPlayerItem, at stage: PlaybackStage, key: UUID) {
+        Task { [weak self] in
+            let cause = await PlaybackFailure.media(item, at: stage)
+            guard let self, self.generation == key, self.player.currentItem === item,
+                self.failure == nil
+            else { return }
+            self.fail(cause)
+        }
+    }
+
+    private func fail(_ cause: PlaybackFailure) {
+        failure = cause
+        problem = cause.localizedDescription + (requiresReferrer ? " 该规则指定了 Referer，系统播放器无法保证传递该请求头。" : "");
+        buffering = false;
         playing = false; wasPlaying = false
         player.pause()
         onPlaybackChange?()
@@ -348,6 +361,7 @@ final class AppleEngine: VideoEngine {
         audio = []; subtitles = []; audioIndex = nil; subtitleIndex = nil
         suspendedSubtitle = nil; canDisableSubtitles = false
         ready = false; playing = false; ended = false; problem = nil
+        failure = nil
         wasPlaying = false; hasNetworkStream = false
         duration = 0; position = 0; buffered = 0; buffering = false; videoSize = .zero
     }

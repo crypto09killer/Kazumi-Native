@@ -15,6 +15,15 @@ public struct RequestBudget: Sendable {
         self.init(duration, clock: NetworkClock())
     }
 
+    public init(_ duration: Duration, timer: PlaybackClock) {
+        self.init(duration, clock: NetworkClock(now: { timer.now }, sleep: { try await timer.sleep(until: $0) }))
+    }
+
+    public func waitUntilExpired() async throws {
+        try await clock.sleep(deadline)
+        try Task.checkCancellation()
+    }
+
     init(_ duration: Duration, clock: NetworkClock) {
         self.clock = clock
         deadline = clock.now() + duration
@@ -25,13 +34,13 @@ public struct RequestBudget: Sendable {
         self.deadline = deadline
     }
 
-    func limited(to duration: Duration) -> Self {
+    public func limited(to duration: Duration) -> Self {
         Self(deadline: min(deadline, clock.now() + duration), clock: clock)
     }
 
-    var remaining: Duration { max(.zero, clock.now().duration(to: deadline)) }
+    public var remaining: Duration { max(.zero, clock.now().duration(to: deadline)) }
 
-    func check() throws {
+    public func check() throws {
         try Task.checkCancellation()
         guard clock.now() < deadline else { throw URLError(.timedOut) }
     }
