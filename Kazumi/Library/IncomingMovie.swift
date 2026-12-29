@@ -46,6 +46,9 @@ final class IncomingMovie: Sendable, Identifiable, Transferable {
             "Kazumi-Drop-" + UUID().uuidString, isDirectory: true)
         let name = source.lastPathComponent
         guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { throw MediaError.badAddress }
+        // FileRepresentation access expires on return. Reject an unusable video before
+        // staging. Any side-track decision still belongs to the regular import panel.
+        if source.pathExtension.lowercased() == "mkv" { _ = try LocalFiles.inspectMovie(source) }
         let target = folder.appendingPathComponent(name)
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)
         do {
