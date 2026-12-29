@@ -34,7 +34,6 @@ final class PlaybackSession {
     var standby: PlaybackStandby { coordinator.standby }
     #endif
     @ObservationIgnored private var automaticSource = false
-    @ObservationIgnored private var pendingConnection = false
     private(set) var openingFailure: PlaybackFailure?
     var failure: PlaybackFailure? { openingFailure ?? coordinator.failure ?? engine.failure }
     var problem: String? { (openingFailure ?? coordinator.failure)?.localizedDescription }
@@ -101,7 +100,7 @@ final class PlaybackSession {
         }
         return "正在解析视频"
     }
-    var recoveryPosition: Double { engine.ready ? engine.position : pendingResume }
+    var recoveryPosition: Double { engine.hasTimeline ? engine.position : pendingResume }
     var waitingID: UUID? {
         guard !locked, !showingSheet, !picture.active, !renderer.active, seeking == nil, issue == nil,
             resolving || (engine.buffering && (!engine.ready || engine.intendsPlayback))
@@ -328,7 +327,6 @@ final class PlaybackSession {
         intent.open(playing: startPlaying, sheet: showingSheet)
         startup.cancel()
         awaitingFrame = false
-        pendingConnection = false
         coordinator.startEpisode()
         sourcePerformance = nil
         trackGeneration = UUID()
@@ -554,7 +552,7 @@ final class PlaybackSession {
         guard
             let mark = checkpoints.checkpoint(
                 for: playbackToken, elapsed: elapsed, duration: duration, completed: done,
-                diagnostic: queue.isTest, ready: engine.ready || renderer.active,
+                diagnostic: queue.isTest, ready: engine.hasTimeline || renderer.active,
                 closed: closed, finished: finished, previous: entry?.progress[track.number])
         else { return }
         model?.edit(show) { $0.record(mark) }
@@ -593,7 +591,7 @@ final class PlaybackSession {
     func jump(_ seconds: Double) {
         guard !closed, seconds.isFinite, abs(seconds) < 1_000_000 else { return }
         if renderer.active { renderer.seek(to: renderer.position + seconds); return }
-        guard engine.ready else { return }
+        guard engine.hasTimeline else { return }
         seek(to: engine.position + seconds)
         flash((seconds > 0 ? "+" : "−") + String(Int(abs(seconds))) + " 秒")
     }
@@ -601,7 +599,7 @@ final class PlaybackSession {
     func seek(to time: Double) {
         guard !closed, time.isFinite else { return }
         if renderer.active { renderer.seek(to: time); return }
-        guard engine.ready, renderer.stage != .loading else { return }
+        guard engine.hasTimeline, renderer.stage != .loading else { return }
         coordinator.prepareForSeek(self)
         coordinator.committedSeek()
         if finished { finished = false; showNext = false }
@@ -615,7 +613,7 @@ final class PlaybackSession {
     func scrubbing(_ active: Bool) {
         guard !closed, !renderer.active else { return }
         if active {
-            guard engine.ready, engine.duration > 0 else { return }
+            guard engine.hasTimeline, engine.duration > 0 else { return }
             coordinator.prepareForSeek(self)
             intent.hold(.scrub, true)
             fastForward(false)
@@ -624,15 +622,14 @@ final class PlaybackSession {
             timers.keepVisible()
         } else {
             guard let time = seeking else { return }
-            if pendingConnection { pendingResume = time }
             coordinator.committedSeek()
             finished = false; showNext = false
             engine.seek(time)
             seeking = nil
             intent.hold(.scrub, false)
+            save()
             applyIntent()
             together.localChange(seek: true)
-            save()
             updateSystem()
             armDismissal()
         }
@@ -745,7 +742,9 @@ final class PlaybackSession {
     func timer(minutes: Int?) { timers.setSleep(minutes, in: self) }
 
     private(set) var lastInfuseAttemptFailed = false
-    var allowsExport: Bool { !engine.usesRelay && !pendingConnection && CatalogRouting.shared.route == .system }
+    var allowsExport: Bool {
+        !engine.usesRelay && !engine.waitingForConnection && CatalogRouting.shared.route == .system
+    }
 
     func external(includeSubtitle: Bool = false) async {
         guard allowsExport, !renderer.active, !renderer.preparing else { return }
@@ -829,23 +828,22 @@ extension PlaybackSession {
         let snapshot = CatalogRouting.shared.snapshot
         let requiresNewAsset =
             engine.usesRelay || (configurationChanged && snapshot.route != .system && resolvedURL != nil)
-        guard requiresNewAsset || pendingConnection || (resolving && !engine.ready) else { return }
+        guard requiresNewAsset || engine.waitingForConnection || (resolving && !engine.ready) else { return }
         if engine.ready {
             save()
-            pendingResume = seeking ?? engine.position
+            pendingResume = engine.position
         }
         if requiresNewAsset && (finished || !intent.shouldPlay || snapshot.path?.status == .unsatisfied) {
             startup.cancel()
             coordinator.stopMonitoring()
-            engine.stop()
+            engine.suspendForConnection()
             resolvedURL = nil
             resolving = false
             comparingSources = false
-            pendingConnection = true
             if snapshot.path?.status == .unsatisfied { openingFailure = .init(.segment, .init(.offline)) }
             return
         }
-        if pendingConnection {
+        if engine.waitingForConnection {
             guard !finished else { return }
             _ = resumeConnection()
             return
@@ -856,12 +854,12 @@ extension PlaybackSession {
     }
 
     private func resumeConnection() -> Bool {
-        guard pendingConnection, intent.shouldPlay, !closed, !renderer.active else { return false }
+        guard engine.waitingForConnection, intent.shouldPlay, !closed, !renderer.active else { return false }
         guard CatalogRouting.shared.snapshot.path?.status != .unsatisfied else {
             openingFailure = .init(.segment, .init(.offline))
             return true
         }
-        open(index, resume: finished ? 0 : pendingResume, keepChoice: true)
+        open(index, resume: finished ? 0 : recoveryPosition, keepChoice: true)
         return true
     }
 

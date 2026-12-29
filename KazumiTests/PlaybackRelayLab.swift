@@ -48,10 +48,13 @@ extension PlaybackLab {
         ]
         let queue = Playlist(request: PlayRequest(show), tracks: tracks, initial: 0)
         let fixture = OwnedHLS(read)
+        let replacement = OwnedHLS(read)
         let session = PlaybackSession(
             queue: queue,
             openRelay: { grant in
-                try await PlaybackRelay.open(origin: HLSOrigin(grant: grant, routing: .shared, client: fixture))
+                let client = fixture.closed.withLock { $0 } ? replacement : fixture
+                return try await PlaybackRelay.open(
+                    origin: HLSOrigin(grant: grant, routing: .shared, client: client))
             })
         let engine = session.engine
         engine.player.isMuted = true
@@ -111,11 +114,53 @@ extension PlaybackLab {
         try Self.check(
             rows.contains { $0.step == .playback(.audio) && $0.result == .notObserved },
             "静音样片不能确认声音")
+        session.scrubbing(true)
+        let confirmed = engine.position
+        let length = engine.duration
+        session.seeking = 4
+        session.networkChanged(configurationChanged: false)
+        session.play(false)
+        session.cancelScrubbing()
+        try Self.check(
+            fixture.closed.withLock { $0 } && !engine.ready && engine.player.currentItem == nil
+                && engine.duration == length && session.recoveryPosition == confirmed && !session.allowsExport,
+            "切网后取消拖动改变了续播点或未注销旧回环")
+
+        session.scrubbing(true)
+        session.seeking = 4
+        session.scrubbing(false)
+        try Self.check(
+            session.recoveryPosition == 4 && app.library.entries[show.id]?.progress[1]?.elapsed == 4
+                && !engine.isSeeking && !engine.intendsPlayback && engine.player.currentItem == nil,
+            "暂停期间的定位未保存或触发了播放")
+        session.play(true)
+        try Self.check(session.recoveryPosition == 4, "打开新回环时丢失了定位")
+        var firstReady: Double?
+        var firstSettled: Double?
+        var firstPlaying: Double?
+        do {
+            try await Self.wait("新回环未从确认的位置续播", timeout: .seconds(12)) {
+                guard engine.usesRelay, engine.ready else { return false }
+                if firstReady == nil { firstReady = engine.position }
+                guard !engine.isSeeking else { return false }
+                if firstSettled == nil { firstSettled = engine.position }
+                guard engine.playing else { return false }
+                if firstPlaying == nil { firstPlaying = engine.position }
+                return abs(engine.position - 4) < 1.5
+            }
+        } catch {
+            print(
+                "KAZUMI_REOPEN ready=\(firstReady ?? -1) settled=\(firstSettled ?? -1) playing=\(firstPlaying ?? -1)"
+                    + " position=\(engine.position) media=\(engine.player.currentTime().seconds)"
+                    + " seek=\(engine.isSeeking) status=\(engine.player.timeControlStatus.rawValue)"
+                    + " failure=\(session.failure?.reason.kind.rawValue ?? "-")")
+            throw error
+        }
         let old = session.playbackToken
         session.select(1, fromBeginning: true)
         try await Self.wait("切集后本地文件未播放") { session.engine.playing && session.track.number == 2 }
         try Self.check(
-            !session.accepts(old) && !engine.usesRelay && fixture.closed.withLock { $0 },
+            !session.accepts(old) && !engine.usesRelay && replacement.closed.withLock { $0 },
             "旧回环未随切集注销")
         try Self.check(
             app.network.playback !== diagnostics

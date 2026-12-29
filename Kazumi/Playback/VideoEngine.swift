@@ -25,6 +25,8 @@ final class AppleEngine: VideoEngine {
     private(set) var playing = false
     private(set) var buffering = false
     private(set) var ready = false
+    private(set) var waitingForConnection = false
+    var hasTimeline: Bool { ready || (waitingForConnection && duration > 0) }
     private(set) var ended = false
     private(set) var problem: String?
     private(set) var failure: PlaybackFailure?
@@ -328,6 +330,8 @@ final class AppleEngine: VideoEngine {
         ended = false
         let time = max(0, duration > 0 ? min(duration, value) : value)
         position = time
+        // A suspended item has no AVPlayer seek to finish. Reopen at this point on resume.
+        guard !waitingForConnection else { return }
         let tolerance = CMTime(seconds: 0.1, preferredTimescale: 600)
         // Keep an old periodic tick from replacing the new position during a seek.
         let token = UUID()
@@ -407,7 +411,12 @@ final class AppleEngine: VideoEngine {
 
     isolated deinit { stop() }
 
-    func stop() {
+    func stop() { detach(waitingForConnection: false) }
+
+    /// Retire the entire transport, retaining only the confirmed timeline for paused seeks.
+    func suspendForConnection() { detach(waitingForConnection: true) }
+
+    private func detach(waitingForConnection: Bool) {
         generation = UUID()
         closeRelay()
         relay = nil
@@ -425,9 +434,14 @@ final class AppleEngine: VideoEngine {
         audio = []; subtitles = []; audioIndex = nil; subtitleIndex = nil
         suspendedSubtitle = nil; canDisableSubtitles = false
         requiresReferrer = false
+        self.waitingForConnection = waitingForConnection
+        if !waitingForConnection || !ready {
+            duration = 0
+            position = 0
+        }
         ready = false; playing = false; ended = false; problem = nil
         failure = nil
         wasPlaying = false; hasNetworkStream = false
-        duration = 0; position = 0; buffered = 0; buffering = false; videoSize = .zero
+        buffered = 0; buffering = false; videoSize = .zero
     }
 }

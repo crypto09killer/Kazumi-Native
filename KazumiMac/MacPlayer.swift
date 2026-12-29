@@ -331,7 +331,7 @@ private struct MacPlayer: View {
                     if !editing || session.seeking == nil { session.scrubbing(editing) }
                 }
             )
-            .disabled(!engine.ready || total <= 0)
+            .disabled(!engine.hasTimeline || total <= 0)
             .accessibilityLabel("播放进度")
             .accessibilityValue(MediaTime.string(time) + " / " + MediaTime.string(total))
             .accessibilityIdentifier("mediaProgress")
