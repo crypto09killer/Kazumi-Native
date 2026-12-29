@@ -19,7 +19,7 @@ iPhone、iPad 和 Mac 在同一个 [Xcode 工程](Kazumi.xcodeproj)中开发，�
 
 ## 提交修改
 
-1. 一个完整小目标使用一个独立分支，向 `main` 开一个 PR。等 `Apple CI Gate` 通过并合入后再从最新的 `main` 开下一个分支，不堆叠相互依赖的 PR。涉及数据格式或跨平台行为时，建议先开 Issue 讨论兼容性。
-2. 所有平台在 Mac 上先运行 `xcrun swift test --package-path Core --scratch-path .builds/core --jobs 2`。首次构建应用前执行 `python3 Scripts/PrepareAssets.py`。修改共享代码时请同时验证移动端与 Mac。
+1. 一个完整小目标使用一个独立分支，向 `main` 开一个 PR。等 [Documentation and validation](Documentation/CI.md) 通过并合入，再基于最新 `main` 提下一单。Swift 和三端在合入后异步检查，真实失败优先修复。涉及数据格式或跨平台行为时，建议先开 Issue 讨论兼容性。
+2. 根据影响范围验证。仅改文档或 CI 脚本时运行文档检查和 Python 单测。改动 Swift 核心时在 Mac 上运行 `xcrun swift test --package-path Core --scratch-path .builds/core --jobs 2`。首次构建应用前执行 `python3 Scripts/PrepareAssets.py`。修改共享代码时请同时验证移动端与 Mac。
 3. 说明改动原因、测试环境和未验证的场景。布局改动请附脱敏截图。文档修改可运行 `python3 Scripts/CheckDocumentation.py`。
 4. 提交前核对差异、[许可与归属](NOTICE.md)和[隐私说明](Documentation/Privacy.md)。使用 AI 辅助时请自行审阅并验证提交内容。

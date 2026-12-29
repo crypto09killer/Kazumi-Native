@@ -7,6 +7,12 @@
 3. [早期开发规范](Documentation/Archive/Kazumi%20ios端开发规范.md)和[早期提示词](Documentation/Archive/Kazumi%20ios端开发提示词.md)是脱敏历史需求。文中的角色说明、签名、平台、发布和授权设想仅作为背景。按本次用户要求和当前代码执行。
 4. 每个小阶段结束及提交前，如本地存在 `.local/review_feedback.md`，读取新增评审建议，按代码、实测和产品目标判断取舍。保留作者原文，不把意见箱纳入 Git。可在[进度](Documentation/Archive/PROGRESS.md)或[测试记录](TEST_REPORT.md)中简记结论。
 
+## 合入与发布
+
+- 一项目标用一个独立分支和一个 PR。等 [Linux 快检](Documentation/CI.md) `Documentation and validation` 通过再合入。等待时在独立本地分支推进无冲突工作，上一单合入后再基于新主线提下一单。
+- `main` 在合入后异步运行 Swift 与手机、平板、Mac 检查。若编译或测试实际失败，下一笔优先修复或回退。未分配运行器按未执行记录。
+- 正式发版前最多等待托管机分配 15 分钟。仅容量不足时按同一提交的本机标准验收结果放行，记录缺项。保留发布授权、签名、产物与升级回退要求。
+
 ## 修改与检查
 
 - 共享业务逻辑在 [Core](Core)，系统框架和交互在 [Kazumi](Kazumi)。改动前阅读[架构](ARCHITECTURE.md)、[设计约定](DESIGN_SYSTEM.md)及对应专题文档。
