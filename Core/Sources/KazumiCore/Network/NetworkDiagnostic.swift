@@ -72,10 +72,12 @@ public struct NetworkDiagnostic: Sendable, Equatable {
     public let status: Int?
     public let elapsedMilliseconds: Int?
     public let networkMilliseconds: Int?
+    public let attemptedTargets: [Target]
 
     public init(
         _ step: Step, target: Target, mode: Mode, result: Result, proxyObserved: Bool = false,
-        status: Int? = nil, elapsed: Duration? = nil, networkMilliseconds: Int? = nil
+        status: Int? = nil, elapsed: Duration? = nil, networkMilliseconds: Int? = nil,
+        attemptedTargets: [Target] = []
     ) {
         self.step = step
         self.target = target
@@ -85,6 +87,7 @@ public struct NetworkDiagnostic: Sendable, Equatable {
         self.status = status.flatMap { (100...599).contains($0) ? $0 : nil }
         self.elapsedMilliseconds = elapsed.map { Int(min(max($0, .zero), .seconds(86400)) / .milliseconds(1)) }
         self.networkMilliseconds = networkMilliseconds.flatMap { (0...86400000).contains($0) ? $0 : nil }
+        self.attemptedTargets = attemptedTargets
     }
 
     public var detail: String {
@@ -99,6 +102,9 @@ public struct NetworkDiagnostic: Sendable, Equatable {
                 components.append("用时 \(elapsedMilliseconds) 毫秒")
             }
         }
+        if attemptedTargets.count > 1 {
+            components.append("请求顺序 " + attemptedTargets.map(\.rawValue).joined(separator: " → "))
+        }
         return components.joined(separator: " · ")
     }
 
@@ -106,6 +112,7 @@ public struct NetworkDiagnostic: Sendable, Equatable {
 }
 
 public struct NetworkDiagnosticReport: Identifiable, Sendable {
+    public static let policyVersion = "1.1"
     public enum Platform: String, Sendable { case iOS, iPadOS, macOS }
     public let id: UUID
     public let text: String
@@ -127,7 +134,7 @@ public struct NetworkDiagnosticReport: Identifiable, Sendable {
             (1...8).contains(build.count) && build.utf8.allSatisfy { (48...57).contains($0) } ? build : "未知"
         let header = [
             "Kazumi 网络诊断 · " + id.uuidString.prefix(8),
-            "\(platform.rawValue) \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) · 版本 \(release)（\(number)） · 策略 1",
+            "\(platform.rawValue) \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) · 版本 \(release)（\(number)） · 策略 \(Self.policyVersion)",
         ]
         text = (header + rows.map(\.line)).joined(separator: "\n")
     }
@@ -191,12 +198,23 @@ final class DiagnosticMetrics: Sendable {
         return attempt
     }
 
-    func take(_ step: NetworkDiagnostic.Step, target: NetworkDiagnostic.Target?) -> Record? {
+    /// Keep the dispatch order, including failures. Never attribute a losing
+    /// request's proxy, status or timing to the winner or to the whole group.
+    func take(
+        _ step: NetworkDiagnostic.Step, target: NetworkDiagnostic.Target?
+    ) -> (
+        selected: Record?, order: [NetworkDiagnostic.Target]
+    ) {
         attempts.withLock { list in
             defer { list.removeAll() }
             let records = list.map(\.record).filter { $0.step == step }
-            if let target { return records.last { $0.target == target } }
-            return records.count == 1 ? records.first : nil
+            let selected: Record?
+            if let target {
+                selected = records.last { $0.target == target }
+            } else {
+                selected = records.count == 1 ? records.first : nil
+            }
+            return (selected, records.map(\.target))
         }
     }
 }

@@ -56,12 +56,12 @@ public struct PublicNetworkProbes: Sendable {
                 status = failure.status
             }
             try check()
-            let evidence = meter.take(step, target: selected)
+            let (evidence, order) = meter.take(step, target: selected)
             let row = Row(
                 step, target: selected ?? evidence?.target ?? .unknown,
                 mode: mode, result: result, proxyObserved: evidence?.proxy ?? false,
                 status: status ?? evidence?.status, elapsed: start.duration(to: .now),
-                networkMilliseconds: evidence?.milliseconds)
+                networkMilliseconds: evidence?.milliseconds, attemptedTargets: order)
             return (value, row)
         }
     }
