@@ -1,6 +1,8 @@
 #if DEBUG && targetEnvironment(simulator)
 import AVFoundation
 import KazumiCore
+import Metal
+import SwiftUI
 import XCTest
 @testable import Kazumi
 
@@ -14,6 +16,82 @@ final class MediaSelectionTests: XCTestCase {
         let url = try fixture("ready")
         let data = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 2)).0
         try XCTSkipUnless(data == Data("kazumi-local-v1".utf8), "需要本机 OfflineFixture 服务")
+    }
+
+    func testOnlineEnhancementFollowsTheNativeSurface() async throws {
+        try await requireFixture()
+        let unified = MTLCreateSystemDefaultDevice()?.hasUnifiedMemory == true
+        let url = try fixture("Master.m3u8")
+        let track = PlayTrack(number: 1, name: "样片", url: url, rule: nil, provider: "回环样片")
+        let session = PlaybackSession(queue: Playlist(request: PlayRequest(show), tracks: [track], initial: 0))
+        let engine = session.engine
+        engine.player.isMuted = true
+        let rotation = PlaybackRotation()
+        func surface() -> VideoSurface {
+            VideoSurface(
+                player: engine.player, video: engine.surface, fill: session.fill, picture: session.picture,
+                enhanceOnline: session.enhanceOnlineVideo, rotation: rotation, handleKey: nil)
+        }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = try XCTUnwrap(scenes.compactMap(\.keyWindow).first)
+        let host = UIHostingController(rootView: surface())
+        host.view.frame = CGRect(x: 0, y: 0, width: 800, height: 450)
+        window.addSubview(host.view)
+        defer {
+            host.view.removeFromSuperview()
+            session.picture.stop()
+            engine.stop()
+        }
+        engine.load(url)
+        try await PlaybackLab.wait("等待回环样片") { engine.ready && engine.playing }
+        let item = try XCTUnwrap(engine.player.currentItem)
+        let layer = engine.surface
+        let parent = try XCTUnwrap(layer.superlayer)
+        let view = try XCTUnwrap(parent.delegate as? VideoSurface.LayerView)
+        func extraOutputs() -> Int { item.outputs.filter { $0 is AVPlayerItemVideoOutput }.count }
+        let before = extraOutputs()
+        XCTAssertFalse(engine.resolution.enhanceOnline)
+        XCTAssertFalse(session.enhanceOnlineVideo)
+        XCTAssertFalse(view.subviews.contains { $0 is SDRVideoSurface })
+
+        engine.resolution.enhanceOnline = true
+        XCTAssertTrue(session.enhanceOnlineVideo)
+        session.fill.toggle()
+        host.rootView = surface()
+        try await PlaybackLab.wait("等待切换画幅") {
+            layer.videoGravity == (session.fill ? .resizeAspectFill : .resizeAspect)
+        }
+        func overlays() -> [SDRVideoSurface] { view.subviews.compactMap { $0 as? SDRVideoSurface } }
+        if unified {
+            try await PlaybackLab.wait("等待增强视图挂载") { !overlays().isEmpty }
+            XCTAssertEqual(overlays().count, 1)
+            XCTAssertLessThanOrEqual(extraOutputs(), before + 1)
+        } else {
+            XCTAssertTrue(overlays().isEmpty)
+            XCTAssertEqual(extraOutputs(), before)
+        }
+        print("HLS 统一内存", unified, "增强视图", overlays().count, "取帧输出增量", extraOutputs() - before)
+        XCTAssertTrue(engine.player.currentItem === item)
+        XCTAssertNil(item.videoComposition)
+
+        engine.resolution.enhanceOnline = false
+        host.rootView = surface()
+        try await PlaybackLab.wait("等待移除额外输出") {
+            overlays().isEmpty && extraOutputs() == before
+        }
+        XCTAssertTrue(layer.superlayer === parent)
+        XCTAssertTrue(engine.player.currentItem === item)
+
+        engine.resolution.enhanceOnline = true
+        host.rootView = surface()
+        if unified { try await PlaybackLab.wait("等待重新挂载") { !overlays().isEmpty } }
+        engine.load(try fixture("Dusk.mp4"))
+        host.rootView = surface()
+        try await PlaybackLab.wait("等待切换普通视频") {
+            engine.ready && engine.player.currentItem !== item && extraOutputs() == before && overlays().isEmpty
+        }
+        XCTAssertFalse(session.enhanceOnlineVideo)
+        XCTAssertTrue(engine.resolution.enhanceOnline)
     }
 
     func testFirstFrameAndMeasuredRateAtResumePoint() async throws {

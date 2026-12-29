@@ -23,12 +23,14 @@ struct MacVideoSurface: NSViewRepresentable {
     let session: PlaybackSession
     let player: AVPlayer
     let video: AVPlayerLayer
+    let enhanceOnline: Bool
     let action: (Key) -> Void
 
     typealias Key = MacPlayerKey
 
     final class Surface: NSView {
         let layers = MacVideoLayerHost()
+        let enhancement = SDRVideoMount()
         weak var workspace: MacWorkspace?
         var action: ((Key) -> Void)?
         private var monitor: Any?
@@ -90,12 +92,15 @@ struct MacVideoSurface: NSViewRepresentable {
         if let layer = view.layer, view.layers.display(video, player: player, in: layer, fill: session.fill) {
             session.picture.bind(to: video)
         }
+        view.enhancement.display(
+            in: view, video: video, source: enhanceOnline ? .hls : nil, picture: session.picture.controller)
         view.action = session.showingSheet || session.notice != nil || session.renderer.active ? nil : action
     }
 
     static func dismantleNSView(_ view: Surface, coordinator: ()) {
         view.removeMonitor()
         view.action = nil
+        view.enhancement.remove()
         view.layers.detach()
     }
 }

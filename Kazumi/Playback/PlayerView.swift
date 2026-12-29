@@ -33,7 +33,8 @@ struct PlayerView: View {
                 Color.black.ignoresSafeArea()
                 VideoSurface(
                     player: session.engine.player, video: session.engine.surface, fill: session.fill,
-                    picture: session.picture, rotation: rotation,
+                    picture: session.picture, enhanceOnline: !recovery && session.enhanceOnlineVideo,
+                    rotation: rotation,
                     handleKey: acceptKeys ? playbackKey : nil
                 )
                 .ignoresSafeArea()

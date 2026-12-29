@@ -11,7 +11,7 @@ final class SDRVideoMount {
     typealias Host = UIView
     #endif
 
-    private let overlay: SDRVideoOverlay
+    private var overlay: SDRVideoOverlay?
     private weak var host: Host?
     private weak var player: AVPlayer?
     private weak var video: AVPlayerLayer?
@@ -21,7 +21,7 @@ final class SDRVideoMount {
     private var pending: Task<Void, Never>?
     private var revision = 0
 
-    init(overlay: SDRVideoOverlay) {
+    init(overlay: SDRVideoOverlay? = nil) {
         self.overlay = overlay
     }
 
@@ -36,22 +36,45 @@ final class SDRVideoMount {
             let parent = video.superlayer, parent === host.layer
         else { remove(); return }
 
-        let fill = video.videoGravity == .resizeAspectFill
         if self.host === host, self.player === player, self.video === video,
             self.item === item, self.source == source, self.picture === picture
         {
-            overlay.fill = fill
+            overlay?.fill = video.videoGravity == .resizeAspectFill
             return
         }
 
+        let reusable = overlay
         remove()
-        overlay.fill = fill
         self.host = host
         self.player = player
         self.video = video
         self.item = item
         self.source = source
         self.picture = picture
+        if let reusable {
+            install(reusable)
+        } else {
+            // No GPU objects until the host requests an eligible item. A
+            // switch or teardown invalidates a late pipeline compilation.
+            let key = revision
+            pending = Task { [weak self] in
+                guard !Task.isCancelled else { return }
+                let result = await SDRVideoOverlay.make()
+                guard let self, revision == key, !Task.isCancelled else { return }
+                pending = nil
+                if let result { install(result) }
+            }
+        }
+    }
+
+    private func install(_ overlay: SDRVideoOverlay) {
+        guard let host, let video, let player, let item, let source,
+            video.player === player, player.currentItem === item, item.status == .readyToPlay,
+            item.videoComposition == nil, let parent = video.superlayer, parent === host.layer
+        else { remove(); return }
+        self.overlay = overlay
+        overlay.fill = video.videoGravity == .resizeAspectFill
+        let picture = self.picture
         let key = revision
         let view = overlay.view
         view.frame = host.bounds
@@ -87,8 +110,9 @@ final class SDRVideoMount {
         revision += 1
         pending?.cancel()
         pending = nil
-        overlay.detach()
-        overlay.view.removeFromSuperview()
+        overlay?.detach()
+        overlay?.view.removeFromSuperview()
+        overlay = nil
         host = nil
         player = nil
         video = nil

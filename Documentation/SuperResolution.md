@@ -12,7 +12,7 @@
 
 上游有片段和计算着色器两套实现，计算模式还会针对 Android 选择移动版。抽查 Restore CNN S 与 VL 的输出宽高指令和卷积依赖，其特征图从输入的 MAIN 尺寸继承，负责画面修复。原版还有播放器自身的画面显示缩放。本工程没有移入上游着色器、卷积权重或 mpv。
 
-## 本工程的选择
+## 本地文件的硬件超分
 
 - 以 [AVVideoCompositing](https://developer.apple.com/documentation/avfoundation/avvideocompositing) 接入现有 AVPlayerItem。开启时使用 [VideoToolbox 低延迟超分处理器](https://developer.apple.com/documentation/videotoolbox/vtlowlatencysuperresolutionscalerconfiguration) 提供的机器学习模型，按系统对当前尺寸返回的实际倍率选择大于 1、最多 2 倍的输出。保留原音轨、字幕、播放速度、时间轴和文件本身。参考 [Apple 关于机器学习视频效果的技术介绍](https://developer.apple.com/videos/play/wwdc2025/300/)。
 - [处理器](../Kazumi/Playback/ResolutionPipeline.swift)在独立 actor 中加载会话，准备好之后才替换原画合成路径。输入缓冲区有足够扩展边缘时直接使用，否则用 VTPixelTransferSession 传入满足模型要求的缓冲池。按请求顺序处理，输出池使用当前配置要求的宽高、像素格式和扩展边缘，保留原色彩附件。撤销操作后等待已取消的请求结束。
@@ -20,9 +20,9 @@
 - 范围限本机、无保护、单条视频轨、恒等变换、最高约 30 fps 的兼容 H.264 或 HEVC 视频。还需满足系统的视频合成与像素格式要求。网络流、HLS、带 HDR 或透明通道的内容、模拟器和系统未提供倍率的尺寸均沿用原画。SDK 直接在模拟器目标排除了这组类型。
 - Metal 可以针对动画迁移卷积、纹理采样、色彩转换与中间缓存，需要单独核对模型权重与开源许可、分辨率变化、帧时和功耗。普通 Core Image 缩放和锐化只能作为常规图像过滤。Apple 的低延迟模型适用于实时需求，其风格与上游 Anime4K 不同。没有声称两者画质一致，未触发额外大模型下载。
 
-## 低清 SDR 的独立 Metal 模块
+## 在线低清 SDR 画面增强
 
-[SDRVideoOverlay](../Kazumi/Playback/SDRUpscaling/SDRVideoOverlay.swift) 已有独立实现，尚未接到应用开关。播放层合流前，线上播放继续使用系统原画，现有本地 VideoToolbox 功能保持原样。
+播放 HLS 时，在三端的[播放选项](../Kazumi/Playback/PlaybackOptions.swift)打开“低清画面增强”。开关默认关闭，只在本次播放会话中保留。切集时再次判断当前画面能否放大。只改变显示效果，清晰度上限和本地 VideoToolbox 设置各自独立。
 
 ### 输入和显示
 
@@ -35,13 +35,13 @@
 - [计算着色器](../Kazumi/Playback/SDRUpscaling/SDRBicubicFilter.swift)使用 Catmull-Rom 双三次亮度重采样、双线性色度采样以及 BT.601 或 BT.709 矩阵。只在需要放大时绘制，单边倍率最多 2 倍，整幅输出最多 2560 × 1440 个像素。采用[同一套取景计算](../Core/Sources/KazumiCore/Playback/SDRScalePlan.swift)处理完整画面与居中裁切。
 - 这是空间重采样。当前没有神经网络推理、Anime4K 权重或第三方着色器。以后可实现 `SDRComputeFilter`，在同一命令缓冲区加入其他计算步骤。时钟、回退和提交仍由显示层管理。
 
-### 接线边界
+### 手机、平板与桌面播放器
 
-每个原生视频容器保留一个[挂载对象](../Kazumi/Playback/SDRUpscaling/SDRVideoMount.swift)。异步创建 `SDRVideoOverlay.make()` 成功后，把它传给 `SDRVideoMount(overlay:)`。原生视频层由宿主安装。外挂字幕、手势和控制栏仍位于整个视频容器之上。
+[手机和平板](../Kazumi/Playback/SystemPlayback.swift)与 [Mac](../KazumiMac/MacVideoSurface.swift) 的视频容器各保留一个[挂载对象](../Kazumi/Playback/SDRUpscaling/SDRVideoMount.swift)。只有开启增强且当前 HLS 媒体项就绪后，才按需异步创建 [Metal 视图](../Kazumi/Playback/SDRUpscaling/SDRVideoOverlay.swift)。它覆盖在原生视频层上方，外挂字幕、弹幕、手势和控制栏继续在其上显示。
 
 - 媒体项就绪后调用 `display(in:video:source:picture:)`，传入容器、当前 AVPlayerLayer、已确认的媒体类型和对应画中画控制器。裁切取自原生层。不能同时启用两条增强路径。
 - 换源、切集或替换视频层时停止旧的帧驱动，卸载额外输出。旧的异步准备结果不能覆盖新的绑定。相同媒体项的布局刷新只更新裁切。
-- 关闭时传入空媒体类型，离开宿主时调用 `remove()`。两者都只移除增强视图，保留原生视频层。
+- 关闭、切换普通视频、转向投屏或显示恢复界面时传入空媒体类型，撤销准备并释放增强资源。离开容器时调用 `remove()`。原生视频层的安装和移除仍由宿主管理。
 
 保持系统播放器[正常渲染](https://developer.apple.com/documentation/avfoundation/avplayeritemoutput/suppressesplayerrendering)。开启内嵌字幕、画中画或外接播放，或应用进入后台时，移除取帧输出并停止媒体时钟。只保留对当前媒体项和环境变化的观察。回到前台或关闭字幕后，重新检查其他限制、窗口和画面尺寸。所有条件都满足且新帧成功绘制后才显示增强画面。
 
@@ -49,7 +49,7 @@
 
 ### 已验证和待验证
 
-定向结果见[验证记录](../TEST_REPORT.md)。已验证本机回环 HLS 的分辨率变化，以及 Mac 离屏切换内嵌字幕后的取帧恢复。接线后再验证前后台、外接屏幕、画中画、字幕显示、真实网络下的动态码率与 HDR 变化。运行中原视频层仍在工作，需实测两条显示路径的总能耗。暂不对外宣称在线超分已可用。
+定向结果见[验证记录](../TEST_REPORT.md)。已验证本机回环 HLS 的分辨率变化，以及 Mac 离屏切换内嵌字幕后的取帧恢复。真机还需验证前后台、外接屏幕、画中画、字幕显示、真实网络下的动态码率与 HDR 变化。运行中原视频层仍在工作，需实测两条显示路径的总能耗。
 
 ## 复测
 

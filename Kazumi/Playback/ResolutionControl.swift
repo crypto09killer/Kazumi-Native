@@ -12,6 +12,8 @@ final class ResolutionControl {
     private(set) var unavailable: String?
     var notice: String?
     var enabled: Bool { state != .off }
+    // Per playback session. HLS never uses the local video composition.
+    var enhanceOnline = false
 
     @ObservationIgnored private weak var item: AVPlayerItem?
     @ObservationIgnored private weak var player: AVPlayer?

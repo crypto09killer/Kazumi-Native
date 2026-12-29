@@ -143,7 +143,18 @@ struct PlaybackOptions: View {
                     LabeledContent(
                         "当前画面", value: "\(Int(engine.videoSize.width)) × \(Int(engine.videoSize.height))")
                 }
-                if let plan = engine.resolution.plan {
+                if engine.hasNetworkStream {
+                    @Bindable var control = engine.resolution
+                    Toggle(isOn: $control.enhanceOnline) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("低清画面增强")
+                            Text("仅本次播放。放大 720p 及以下的在线 SDR 视频时生效，可能增加耗电。画中画和内嵌字幕使用原画。")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }.padding(.vertical, 4)
+                    }
+                    .accessibilityIdentifier("onlineVideoEnhancement")
+                } else if let plan = engine.resolution.plan {
                     ResolutionOption(plan: plan, control: engine.resolution)
                 }
                 NavigationLink {
