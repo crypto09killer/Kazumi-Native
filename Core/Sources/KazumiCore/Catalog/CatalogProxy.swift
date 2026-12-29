@@ -1,8 +1,8 @@
 import Foundation
 import Network
 
-/// An explicit endpoint for fetching public metadata, artwork, and provider HTTP responses.
-/// Kept independent from accounts, WebDAV, AVPlayer, and system-managed transfers.
+/// A strict route for public content and authorized provider sessions.
+/// Account and WebDAV credentials never enter this configuration.
 public struct CatalogProxy: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
         case https, http, socks5
@@ -41,7 +41,7 @@ public struct CatalogProxy: Codable, Equatable, Sendable {
             port: value.decode(UInt16.self, forKey: .port))
     }
 
-    func configuration() throws -> ProxyConfiguration {
+    public func configuration() throws -> ProxyConfiguration {
         guard let number = NWEndpoint.Port(rawValue: port) else { throw MediaError.badAddress }
         let remote = NWEndpoint.hostPort(host: NWEndpoint.Host(host), port: number)
         var configuration: ProxyConfiguration

@@ -239,6 +239,7 @@ final class KazumiUITests: XCTestCase {
         tap(app.buttons["catalogProxy"].firstMatch, "公开内容代理")
         let button = app.buttons["testProxy"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 8))
+        XCTAssertTrue(button.label.contains("测试公开时间表"))
         XCTAssertTrue(button.isEnabled)
         let custom = app.switches["proxyEnabled"].firstMatch
         XCTAssertTrue(custom.waitForExistence(timeout: 8))
@@ -260,6 +261,13 @@ final class KazumiUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue((row.label + String(describing: row.value)).contains("跟随系统"))
         capture("Network")
+        tap(app.buttons["networkDiagnostics"].firstMatch, "网络诊断")
+        let acceleration = app.buttons["diagnostic-bolt"].firstMatch
+        XCTAssertTrue(acceleration.waitForExistence(timeout: 5))
+        XCTAssertFalse(acceleration.isEnabled)
+        tap(app.buttons["diagnostic-play.rectangle"].firstMatch, "查看播放阶段")
+        XCTAssertTrue(app.staticTexts["暂无播放记录。请先打开一集视频。"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["previewNetworkReport"].firstMatch.isEnabled)
     }
 
     private func catalogWindow(_ key: String, _ args: [String] = []) -> XCUIApplication {

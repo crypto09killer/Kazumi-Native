@@ -272,6 +272,11 @@ struct NetworkSettings: View {
                 } label: {
                     LabeledContent("公开内容代理", value: app.network.label)
                 }.accessibilityIdentifier("catalogProxy")
+                NavigationLink {
+                    NetworkDiagnosticsView()
+                } label: {
+                    Label("网络诊断", systemImage: "stethoscope")
+                }.accessibilityIdentifier("networkDiagnostics")
             }
             Section {
                 Toggle("允许公开图片加速", isOn: settings.$permitted)
@@ -292,6 +297,16 @@ struct NetworkSettings: View {
                     settings.permitted
                         ? "“自动”参考近期加载结果，在原图慢或失败时可尝试 wsrv.nl。“优先加速”先试加速服务。“仅原图”不加速。图片请求遵循公开内容代理设置。"
                         : "当前只请求原图。开启后，wsrv.nl 可接收 Bangumi 公开图片地址，并记录连接的 IP 地址和访问时间，保留 7 天。不会发送搜索词或个人媒体。")
+            }
+            Section {
+                Toggle(
+                    "在线番剧资料与海报",
+                    isOn: Binding(
+                        get: { app.network.catalogEnabled }, set: { app.network.setCatalogEnabled($0) })
+                )
+                .accessibilityIdentifier("catalogOnline")
+            } footer: {
+                Text("关闭后停止请求公开目录、搜索、分集资料和海报，仍可使用有效缓存。本地文件、已下载视频、规则站点、播放、账号和其他服务不受此开关控制。")
             }
             CacheSection()
         }

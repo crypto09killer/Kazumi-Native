@@ -227,7 +227,7 @@ actor ArtworkCache {
         inFlight[key] = Flight(id: id, job: job, request: request, owner: owner)
     }
 
-    private static func decode(_ bytes: Data, _ pixels: Int) -> CGImage? {
+    static func decode(_ bytes: Data, _ pixels: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(
             source, 0,
@@ -257,6 +257,7 @@ actor ArtworkCache {
     }
 
     private func canPrefetch(_ path: NetworkPathFingerprint?) -> Bool {
+        guard routing.snapshot.catalogEnabled else { return false }
         guard let path else { return fetch != nil }
         if path.status != .satisfied || path.constrained || path.metered { return false }
         return fetch != nil || !ProcessInfo.processInfo.isLowPowerModeEnabled

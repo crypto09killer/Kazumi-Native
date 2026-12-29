@@ -164,6 +164,27 @@ private actor InterruptedChart {
 }
 
 extension DiscoveryTests {
+    func testCatalogPermissionPreservesVisibleDaysAndStopsRefresh() async {
+        let server = DiscoveryServer()
+        let routes = CatalogRouting()
+        routes.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        let feed = Discovery(cache: nil, observePath: false, routing: routes, fetch: server.fetch)
+        await feed.load([.calendar])
+        routes.setCatalogEnabled(false)
+        await feed.load([.calendar, .ranking], refresh: true)
+        let calendar = await server.count(.calendar)
+        let ranking = await server.count(.ranking)
+        XCTAssertEqual(calendar, 1)
+        XCTAssertEqual(ranking, 0)
+        XCTAssertTrue(feed.items.hasContent(.calendar))
+        XCTAssertFalse(feed.canPrefetchCovers)
+        XCTAssertNotNil(feed.issue([.ranking]))
+        routes.setCatalogEnabled(true)
+        await feed.load([.ranking])
+        XCTAssertTrue(feed.items.hasContent(.ranking))
+        XCTAssertNil(feed.issue([.ranking]))
+    }
+
     func testOnlineHandoverRecoversFailedSectionOnly() async throws {
         let server = DiscoveryServer()
         let routes = CatalogRouting()

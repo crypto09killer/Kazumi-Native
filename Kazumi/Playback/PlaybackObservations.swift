@@ -1,0 +1,71 @@
+import Foundation
+import KazumiCore
+
+/// A single memory-only summary. It owns no media, player, URL, catalogue
+/// object, episode identifier or callback. A new attempt creates a new object.
+@MainActor final class PlaybackObservations {
+    private typealias Row = NetworkDiagnostic
+    private var rows: [PlaybackStage: Row] = [:]
+    private let start = ContinuousClock.now
+    private let mode: Row.Mode
+    private var target: Row.Target
+    private var firstPosition: Double?
+    private var finishedObserving = false
+
+    init(local: Bool, matched: Bool, route: CatalogRoute = CatalogRouting.shared.route) {
+        mode = local ? .local : .init(route)
+        target = local ? .local : .player
+        if matched { reached(.matching) }
+    }
+
+    func reached(_ stage: PlaybackStage) {
+        guard rows[stage] == nil else { return }
+        rows[stage] = record(stage, .observed)
+    }
+
+    func acceptedRelay() {
+        target = .relay
+        reached(.manifest)
+    }
+
+    func fail(_ failure: PlaybackFailure?) {
+        guard let failure, failure.reason.kind != .cancelled else { return }
+        rows[failure.stage] = record(failure.stage, .failed(failure.reason.kind), status: failure.reason.status)
+    }
+
+    func update(_ engine: AppleEngine) {
+        guard !finishedObserving, engine.playing, !engine.isSeeking, engine.position.isFinite,
+            engine.surface.isReadyForDisplay
+        else { return }
+        if target == .relay { reached(.segment) }
+        reached(.decode)
+        reached(.firstFrame)
+        if let firstPosition {
+            if engine.position > firstPosition + 0.01 {
+                reached(.progress)
+                finishedObserving = true
+            } else if engine.position < firstPosition {
+                self.firstPosition = engine.position
+            }
+        } else {
+            firstPosition = engine.position
+        }
+    }
+
+    private func record(_ stage: PlaybackStage, _ result: Row.Result, status: Int? = nil) -> Row {
+        // Only a validated upstream relay transfer provides proxy evidence.
+        // An audible signal cannot be inferred from a track or player rate.
+        let verified =
+            target == .relay && mode == .proxy && result == .observed
+            && (stage == .manifest || stage == .segment)
+        return Row(
+            .playback(stage), target: target, mode: mode, result: result, proxyObserved: verified,
+            status: status, elapsed: start.duration(to: .now))
+    }
+
+    var summary: [NetworkDiagnostic] {
+        PlaybackStage.allCases.map { stage in
+            rows[stage] ?? Row(.playback(stage), target: target, mode: mode, result: .notObserved)
+        }
+    }
+}

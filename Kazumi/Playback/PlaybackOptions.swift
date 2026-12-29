@@ -65,7 +65,7 @@ struct PlaybackOptions: View {
                         }.accessibilityIdentifier("switchRoad")
                     }
                     NavigationLink {
-                        SourcePicker(request: session.request) { fresh in
+                        SourcePicker(request: session.request, playback: session) { fresh in
                             dismiss(); session.replace(fresh)
                         }
                     } label: {
@@ -79,7 +79,7 @@ struct PlaybackOptions: View {
                         }
                         .accessibilityIdentifier("playerDownloads")
                     }
-                    if let url = session.resolvedURL, !url.isFileURL,
+                    if session.allowsExport, let url = session.resolvedURL, !url.isFileURL,
                         app.library.entries[session.show.id]?.files[session.track.number] == nil
                     {
                         if let job = app.downloads.job(showID: session.show.id, number: session.track.number),
@@ -187,7 +187,7 @@ struct PlaybackOptions: View {
                         }
                     }
                 }
-                if session.resolvedURL?.isFileURL == false {
+                if session.allowsExport, session.resolvedURL?.isFileURL == false {
                     Button(
                         session.lastInfuseAttemptFailed ? "重试打开 Infuse" : "在 Infuse 中播放",
                         systemImage: "arrow.up.forward.app"
@@ -208,7 +208,7 @@ struct PlaybackOptions: View {
                     }
                 }
             } footer: {
-                if session.resolvedURL?.isFileURL == false {
+                if session.allowsExport, session.resolvedURL?.isFileURL == false {
                     Text(
                         session.lastInfuseAttemptFailed
                             ? "上次未能打开 Infuse，请确认已经安装。" : "外部播放会把视频网址、标题和当前进度交给已安装的 Infuse。")

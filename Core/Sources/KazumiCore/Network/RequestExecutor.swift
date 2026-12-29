@@ -53,6 +53,9 @@ struct RequestExecutor: Sendable {
             (candidates.count == 1 && candidates.first?.host == origin.host)
                 || category.allowsAlternates(for: original)
         else { throw NetworkFailure(.policy) }
+        if !snapshot.catalogEnabled && [.publicCatalog, .publicEpisodes, .search, .artwork].contains(category) {
+            throw NetworkFailure(.policy)
+        }
         guard snapshot.route != .invalid else { throw NetworkFailure(.policy, proxy: true) }
         guard snapshot.path?.status != .unsatisfied else { throw NetworkFailure(.offline) }
         let proxy = snapshot.route != .system

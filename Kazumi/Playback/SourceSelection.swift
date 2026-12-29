@@ -33,24 +33,67 @@ final class SourceSelection {
     /// Do not repeat an 18 second web resolution if that same page already
     /// timed out during the race. A decoded runner-up can remain paused.
     private(set) var resolvedSeed = false
+    private(set) var relaySeedURL: URL?
     private(set) var runnerUp: Candidate?
     private(set) var interruptedSeek: Playlist?
     private(set) var attempted: Set<Route> = []
     private let search: PlaybackLookup
     private let resolve: @MainActor (PlayTrack) async throws -> URL
     private let target: MediaPreview.Target
-    private var seen: Set<URL>
+    private let work: PlaybackSourceWork
+    private let excluded: Set<URL>
+    private var seen = Set<URL>()
+    private var deferredWarm: Playlist?
     private let blocked: Set<Route>
+    private let clock: PlaybackClock
 
     init(
         search: PlaybackLookup, resolve: @escaping @MainActor (PlayTrack) async throws -> URL,
-        target: MediaPreview.Target, excluding: Set<URL>, blocked: Set<Route>
+        target: MediaPreview.Target, excluding: Set<URL>, blocked: Set<Route>,
+        clock: PlaybackClock = .init(), work: PlaybackSourceWork = .init()
     ) {
         self.search = search
         self.resolve = resolve
         self.target = target
-        self.seen = excluding
+        self.excluded = excluding
+        self.work = work
         self.blocked = blocked
+        self.clock = clock
+    }
+
+    private(set) var failure: PlaybackFailure?
+
+    private func record(_ error: Error, at stage: PlaybackStage) {
+        let issue = PlaybackFailure(stage, error: error)
+        guard !Task.isCancelled, issue.reason.kind != .cancelled, failure?.blocksAutomaticRetry != true else {
+            return
+        }
+        failure = issue
+    }
+
+    /// A temporary address can expire while its episode page is still valid.
+    /// Only re-open that exact page, spending at most five seconds of the fault.
+    func refresh(_ seed: Playlist) async -> Candidate? {
+        guard target.recovering else { return nil }
+        let until = clock.now + .seconds(5)
+        return await withTaskGroup(of: Candidate?.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { await self.measure(seed, slot: -1, seed: seed.id, transferable: false) }
+            group.addTask { [clock] in
+                try? await clock.sleep(until: until)
+                return nil
+            }
+            return await group.next() ?? nil
+        }
+    }
+
+    var currentStage: PlaybackStage {
+        switch stages.values.max(by: { $0.rawValue < $1.rawValue }) {
+        case .matching: .matching
+        case .loading: .preparing
+        case .seeking: .firstFrame
+        default: .page
+        }
     }
 
     /// Use exactly the same numbering checks for alternate roads as for a
@@ -93,23 +136,46 @@ final class SourceSelection {
         guard !Task.isCancelled, let rule = track.rule, search.permits(rule),
             let route = Route(queue.binding), !blocked.contains(route)
         else { return nil }
+        if work.isDecoding(track) { deferredWarm = queue; return nil }
         attempted.insert(route)
         let began = ContinuousClock.now
-        guard let url = try? await resolve(track), !Task.isCancelled, search.permits(rule),
-            seen.insert(url).inserted
+        let url: URL
+        do { url = try await work.resolve(track, using: resolve) } catch {
+            if work.valid { record(error, at: .page) }
+            return nil
+        }
+        guard work.valid, !Task.isCancelled, search.permits(rule), !excluded.contains(url), !seen.contains(url)
         else { return nil }
+        // A relay may only be opened for the selected item. Do not send a
+        // speculative direct request when the site requires scoped headers.
+        if rule.referrer != nil && ["m3u8", "m3u"].contains(url.pathExtension.lowercased()) {
+            if queue.id == seed && !target.recovering {
+                relaySeedURL = url
+                resolvedSeed = true
+            }
+            return nil
+        }
+        guard work.claim(track) else { deferredWarm = queue; return nil }
+        seen.insert(url)
         if queue.id == seed { resolvedSeed = true }
         stages[slot] = .loading
-        let decode: @MainActor () async -> Candidate? = { [weak self, target, search] in
-            guard
-                let preview = try? await MediaPreview.prepare(
-                    url: url, userAgent: rule.userAgent, target: target, began: began,
-                    onReady: { [weak self] in
-                        self?.stages[slot] = .seeking
-                        if target.recovering { self?.interruptedSeek = queue }
-                    }),
-                !Task.isCancelled, search.permits(rule)
-            else { return nil }
+        let decode: @MainActor () async -> Candidate? = { [weak self, target, search, work] in
+            defer { work.release(track) }
+            let preview: MediaPreview
+            do {
+                preview = try await work.decoders.perform({ @MainActor [weak self] in
+                    try await MediaPreview.prepare(
+                        url: url, userAgent: rule.userAgent, target: target, began: began,
+                        onReady: { [weak self] in
+                            self?.stages[slot] = .seeking
+                            if target.recovering { self?.interruptedSeek = queue }
+                        })
+                })
+            } catch {
+                if work.valid { self?.record(error, at: .firstFrame) }
+                return nil
+            }
+            guard work.valid, !Task.isCancelled, search.permits(rule) else { return nil }
             if self?.interruptedSeek?.id == queue.id { self?.interruptedSeek = nil }
             if target.recovering, !preview.canTakeOver(target) { return nil }
             return Candidate(queue: queue, preview: preview)
@@ -131,12 +197,14 @@ final class SourceSelection {
         seed: Playlist, warm: PlaybackStandby.Work?, busy: Bool, avoiding: Set<Route>, retry: Playlist?
     ) async -> Candidate? {
         guard let warm else { return try? await best(seed: seed, avoiding: avoiding, retry: retry) }
-        return await withTaskGroup(of: Candidate?.self) { group in
+        let clock = self.clock
+        let cutoff = clock.now + target.budget
+        let winner = await withTaskGroup(of: Candidate?.self, returning: Candidate?.self) { group in
             defer { group.cancelAll() }
-            group.addTask { await self.align(warm) }
+            group.addTask { await self.align(warm, seed: seed, pending: busy) }
             group.addTask {
                 do {
-                    try await Task.sleep(for: .milliseconds(700))
+                    try await clock.sleep(for: .milliseconds(700))
                     // An unfinished warm-up can still own two slots.
                     return try await self.best(
                         seed: seed, avoiding: avoiding, slots: busy ? 1 : 2, retry: retry)
@@ -147,19 +215,46 @@ final class SourceSelection {
             }
             return nil
         }
+        guard winner == nil, !Task.isCancelled, failure?.blocksAutomaticRetry != true, clock.now < cutoff,
+            let queue = eligibleRetry(deferredWarm, for: seed)
+        else { return winner }
+        // The busy decoder finally failed. Only this deferred page can reopen,
+        // with the remaining time of the original recovery attempt.
+        return await withTaskGroup(of: Candidate?.self) { group in
+            defer { group.cancelAll() }
+            group.addTask {
+                await self.measure(queue, slot: 0, seed: seed.id, transferable: false)
+            }
+            group.addTask {
+                try? await clock.sleep(until: cutoff)
+                return nil
+            }
+            return await group.next() ?? nil
+        }
     }
 
-    private func align(_ warm: PlaybackStandby.Work) async -> Candidate? {
+    private func align(_ warm: PlaybackStandby.Work, seed: Playlist, pending: Bool) async -> Candidate? {
         let candidate = await withTaskCancellationHandler {
             await warm.value
         } onCancel: {
             warm.cancel()
         }
-        guard !Task.isCancelled, let candidate, let rule = candidate.queue.tracks[candidate.queue.initial].rule,
-            search.permits(rule), let route = Route(candidate.queue.binding),
-            !blocked.contains(route), !seen.contains(candidate.preview.url),
-            let preview = try? await candidate.preview.aligned(to: target)
+        guard !Task.isCancelled, work.valid, let candidate,
+            candidate.queue.show.id == seed.show.id,
+            candidate.queue.tracks[candidate.queue.initial].number == seed.tracks[seed.initial].number,
+            let route = Route(candidate.queue.binding), !blocked.contains(route),
+            !excluded.contains(candidate.preview.url)
         else { return nil }
+        let track = candidate.queue.tracks[candidate.queue.initial]
+        guard let rule = track.rule, search.permits(rule) else { return nil }
+        let claimed = pending && work.claim(track)
+        defer { if claimed { work.release(track) } }
+        let preview: MediaPreview
+        do { preview = try await candidate.preview.aligned(to: target) } catch {
+            if work.valid { record(error, at: .firstFrame) }
+            return nil
+        }
+        guard work.valid, !Task.isCancelled, search.permits(rule) else { return nil }
         return Candidate(queue: candidate.queue, preview: preview)
     }
 
@@ -212,16 +307,17 @@ final class SourceSelection {
         if !spare.isEmpty { primary.insert(spare.removeFirst(), at: 0) }
         #endif
 
-        let start = ContinuousClock.now
+        let clock = self.clock
+        let start = clock.now
         let end = start + (prefetch ? min(target.budget, .seconds(8)) : target.budget)
         let cutoff = start + target.budget
         return try await withThrowingTaskGroup(of: (Int, Event).self) { group in
             group.addTask {
-                try await Task.sleep(until: end, clock: .continuous)
+                try await clock.sleep(until: end)
                 return (0, .deadline)
             }
             group.addTask {
-                try await Task.sleep(for: .seconds(4))
+                try await clock.sleep(for: .seconds(4))
                 return (0, .rotate)
             }
             var pending: [Int: Task<Event, Never>] = [:]
@@ -239,6 +335,7 @@ final class SourceSelection {
             var best: Candidate?
             while true {
                 try Task.checkCancellation()
+                if failure?.blocksAutomaticRetry == true { return best }
                 let free = best == nil ? capacity : max(1, capacity - 1)
                 // Reserve the right to measure a pending chapter lookup.
                 // A long list of failing roads can otherwise spend its entire
@@ -296,6 +393,7 @@ final class SourceSelection {
                 switch event {
                 case .match(let result):
                     matching -= 1
+                    if result == nil, let reason = search.lastFailure { record(reason, at: .matching) }
                     if let result {
                         primary.append(result)
                         spare.append(contentsOf: alternatives(result))
@@ -325,7 +423,7 @@ final class SourceSelection {
                         if !comparing {
                             comparing = true
                             group.addTask {
-                                try await Task.sleep(for: .milliseconds(240))
+                                try await clock.sleep(for: .milliseconds(240))
                                 return (0, .deadline)
                             }
                         }
@@ -347,7 +445,7 @@ final class SourceSelection {
                             : .milliseconds(target.recovering ? 350 : 1400)
                         #endif
                         group.addTask {
-                            try await Task.sleep(for: grace)
+                            try await clock.sleep(for: grace)
                             return (0, .deadline)
                         }
                     }
@@ -380,7 +478,7 @@ final class SourceSelection {
                     // preparation window for the actual media. Let one
                     // active decoder finish within the normal seek budget.
                     // No more pages, matches or extra decoders may start.
-                    if prefetch, !finishingMedia, best == nil, ContinuousClock.now < cutoff,
+                    if prefetch, !finishingMedia, best == nil, clock.now < cutoff,
                         let key = pending.keys.filter({
                             pending[$0]?.isCancelled == false && (stages[$0] == .loading || stages[$0] == .seeking)
                         }).max(by: {
@@ -390,10 +488,13 @@ final class SourceSelection {
                         finishingMedia = true
                         for (id, work) in pending where id != key { work.cancel() }
                         group.addTask {
-                            try await Task.sleep(until: cutoff, clock: .continuous)
+                            try await clock.sleep(until: cutoff)
                             return (0, .deadline)
                         }
                         continue
+                    }
+                    if best == nil && failure == nil {
+                        record(URLError(.timedOut), at: currentStage)
                     }
                     // Keep at most one decoder that has already obtained the
                     // video. Do not extend the winner's wait or restart a

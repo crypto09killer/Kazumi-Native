@@ -6,6 +6,59 @@ private let fixture = #"""
     {"api":"5","name":"Test","version":"1.0","baseURL":"https://example.org/","searchURL":"https://example.org/s?q=@keyword&pg=1","searchList":"//li","searchName":"//a","searchResult":"//a","chapterRoads":"//ul","chapterResult":"//li/a | //a[@class='watch']","extra":{"future":true}}
     """#
 
+@Test func legacyChineseAndStringSelectorsKeepRowsSeparate() throws {
+    var values = try JSONValue(data: Data(fixture.utf8)).object
+    values["searchName"] = .string("normalize-space(//a)")
+    values["searchResult"] = .string("string(//a/@href)")
+    let rule = try SourceRule(.object(values))
+    let html =
+        Data("<meta charset=gb2312><ul><li><a href='/a'>".utf8)
+        + Data([0xD6, 0xD0, 0xCE, 0xC4]) + Data("</a></li><li><a href='/b'> B </a></li></ul>".utf8)
+    let hits = try rule.parseSearch(html)
+    #expect(hits.map(\.title) == ["中文", "B"])
+    #expect(hits.map(\.source) == ["/a", "/b"])
+    let modern = Data("<meta charset='gbk'><ul><li><a href='/a'>夕阳</a></li></ul>".utf8)
+    #expect(try rule.parseSearch(modern).first?.title == "夕阳")
+    values["searchList"] = .string("string(//li)")
+    #expect(throws: MediaError.self) { try SourceRule(.object(values)).parseSearch(html) }
+}
+
+@Test func bothSearchAndChaptersReturnManualVerification() throws {
+    var values = try JSONValue(data: Data(fixture.utf8)).object
+    values["antiCrawlerConfig"] = .object([
+        "enabled": .bool(true), "captchaDetectValue": .string("//div[@id='verify']"),
+    ])
+    let rule = try SourceRule(.object(values))
+    let data = Data("<div id='verify'>请到原站确认</div>".utf8)
+    #expect(throws: NetworkFailure(.verify)) { try rule.parseSearch(data) }
+    #expect(throws: NetworkFailure(.verify)) { try rule.parseRoads(data, source: "/a") }
+}
+
+@Test func manualVerificationIsBoundToOneProviderAndOneOrigin() async throws {
+    let rule = try #require(SourceRule.importing(fixture).first)
+    let other = try #require(SourceRule.importing(fixture.replacingOccurrences(of: "Test", with: "Other")).first)
+    let pool = RuleConnections()
+    let epoch = CatalogRouting.shared.snapshot.epoch
+    let host = try #require(rule.base.host())
+    let cookies = [host, "." + host, "cdn." + host].enumerated().compactMap { index, domain in
+        HTTPCookie(properties: [
+            .domain: domain, .path: "/", .name: "fixture" + String(index), .value: "demo", .secure: "TRUE",
+        ])
+    }
+    let count = try await pool.acceptVerification(cookies, for: rule, at: rule.base, epoch: epoch)
+    #expect(count == 1)
+    let active = try await pool.cookies(for: rule, at: rule.base, epoch: epoch)
+    #expect(active.map(\.name) == ["fixture0"])
+    #expect(try await pool.cookies(for: other, at: other.base, epoch: epoch).isEmpty)
+    let cdn = try WebAddress.checked("https://cdn.example.org/stream")
+    #expect(try await pool.cookies(for: rule, at: cdn, epoch: epoch).isEmpty)
+    await #expect(throws: NetworkFailure(.policy)) {
+        try await pool.acceptVerification(cookies, for: rule, at: cdn, epoch: epoch)
+    }
+    await pool.clear()
+    #expect(try await pool.cookies(for: rule, at: rule.base, epoch: epoch).isEmpty)
+}
+
 @Test func shareRoundTrip() throws {
     let rule = try #require(SourceRule.importing(fixture).first)
     let link = rule.shareLink.replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")

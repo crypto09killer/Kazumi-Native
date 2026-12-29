@@ -41,6 +41,19 @@ private actor RuleFixture {
 }
 
 @Suite struct RuleRecoveryTests {
+    @Test func diagnosticChecksTheFileWithoutInstallingOrWritingASnapshot() async throws {
+        let server = RuleFixture()
+        await server.set(.raw, index: .success(index), file: .success(file))
+        let client = HTTPClient(routing: CatalogRouting()) { try await server.send($0, $1) }
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let store = RuleSnapshotStore(file: url)
+        let results = try await PublicNetworkProbes(http: client).rules("", allowMirrors: false, store: store)
+        #expect(results.map(\.result) == [.absent, .validated, .validated])
+        #expect(results.last?.target == .github)
+        #expect(await server.calls.count == 3)
+        #expect(await store.bytes() == 0)
+    }
+
     @Test func thirdEndpointRecoversAndProvidesTheSelectedFile() async throws {
         let server = RuleFixture()
         await server.set(.raw, index: .failure(.init(.connect)))
