@@ -33,6 +33,9 @@ struct MediaPreview {
         onReady: @MainActor () -> Void = {}
     ) async throws -> Self {
         try Task.checkCancellation()
+        guard PlaybackNetwork.allowsSystemPlayer(url, route: CatalogRouting.shared.route) else {
+            throw PlaybackFailure(.preparing, .init(.policy, proxy: true))
+        }
         let item = AppleEngine.mediaItem(url, userAgent: userAgent)
         item.preferredForwardBufferDuration = max(2, 1.5 * target.speed + 0.5)
         if target.heightLimit > 0 {
@@ -345,6 +348,7 @@ private final class MediaRangeSample: NSObject, URLSessionDataDelegate, Sendable
     private init(_ chunks: AsyncStream<Int>.Continuation) { self.chunks = chunks }
 
     static func measure(_ url: URL, userAgent: String?) async -> Double? {
+        guard CatalogRouting.shared.route == .system else { return nil }
         let (stream, continuation) = AsyncStream<Int>.makeStream()
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil

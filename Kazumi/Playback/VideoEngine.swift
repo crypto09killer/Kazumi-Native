@@ -93,6 +93,10 @@ final class AppleEngine: VideoEngine {
 
     func load(_ url: URL, userAgent: String? = nil, referer: String? = nil, resumeAt seconds: Double = 0) {
         stop()
+        guard PlaybackNetwork.allowsSystemPlayer(url, route: CatalogRouting.shared.route) else {
+            fail(.init(.preparing, .init(.policy, proxy: true)))
+            return
+        }
         attach(Self.mediaItem(url, userAgent: userAgent), url: url, referer: referer, resumeAt: seconds)
     }
 
@@ -100,7 +104,8 @@ final class AppleEngine: VideoEngine {
     /// never be attached to a second AVPlayer, even briefly.
     func adopt(_ preview: MediaPreview, referer: String?) -> Bool {
         let prepared = preview.player
-        guard preview.layer.isReadyForDisplay, preview.layer.player === prepared,
+        guard PlaybackNetwork.allowsSystemPlayer(preview.url, route: CatalogRouting.shared.route),
+            preview.layer.isReadyForDisplay, preview.layer.player === prepared,
             let item = prepared.currentItem, item.status == .readyToPlay, prepared !== player
         else {
             return false
@@ -126,6 +131,7 @@ final class AppleEngine: VideoEngine {
         generation = key
         // Apple's supported AVURLAsset options do not include arbitrary per-segment request headers.
         requiresReferrer = referer?.nonEmpty != nil
+        if !url.isFileURL { Self.configureBuffer(item, path: CatalogRouting.shared.snapshot.path) }
         hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
         #if DEBUG && os(macOS)
         player.allowsExternalPlayback = !LocalFiles.verifyingPlayback
@@ -181,6 +187,18 @@ final class AppleEngine: VideoEngine {
         }
         if player.currentItem !== item { player.replaceCurrentItem(with: item) }
         applyHeightLimit()
+    }
+
+    private static func configureBuffer(_ item: AVPlayerItem, path: NetworkPathFingerprint?) {
+        item.preferredForwardBufferDuration = PlaybackNetwork.forwardBuffer(
+            path, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+    }
+
+    func updateBuffer(_ path: NetworkPathFingerprint?) {
+        guard let item = player.currentItem, let asset = item.asset as? AVURLAsset, !asset.url.isFileURL else {
+            return
+        }
+        Self.configureBuffer(item, path: path)
     }
 
     private func changedStatus(key: UUID, resumeAt: Double) {
@@ -360,6 +378,7 @@ final class AppleEngine: VideoEngine {
         groups = [:]
         audio = []; subtitles = []; audioIndex = nil; subtitleIndex = nil
         suspendedSubtitle = nil; canDisableSubtitles = false
+        requiresReferrer = false
         ready = false; playing = false; ended = false; problem = nil
         failure = nil
         wasPlaying = false; hasNetworkStream = false

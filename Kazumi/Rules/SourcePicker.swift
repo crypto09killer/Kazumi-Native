@@ -262,6 +262,7 @@ struct RuleSearchPage: View {
     let choose: ((Playlist) -> Void)?
     @State private var input: String
     @State private var search = SourceSearch()
+    @State private var verificationRule: SourceRule?
     @State private var expanded = false
     @FocusState private var typing: Bool
 
@@ -325,6 +326,11 @@ struct RuleSearchPage: View {
         .scrollDismissesKeyboard(.interactively)
         .onAppear { search.open(input, providers: rules, transport: app.ruleTransport) }
         .onDisappear { search.cancel() }
+        .sheet(item: $verificationRule) { rule in
+            ProviderVerification(rule: rule) {
+                search.retry(only: rule.id, transport: app.ruleTransport)
+            }
+        }
     }
 
     @ViewBuilder private var progress: some View {
@@ -358,6 +364,10 @@ struct RuleSearchPage: View {
                 }
                 if item.issue != nil {
                     Spacer(minLength: 0)
+                    if item.verification {
+                        Button("原站验证") { verificationRule = item.provider }
+                            .buttonStyle(.borderless).disabled(search.running)
+                    }
                     Button("重试") { search.retry(only: item.id, transport: app.ruleTransport) }
                         .buttonStyle(.borderless).disabled(search.running)
                         .accessibilityLabel("重试" + item.provider.name)
@@ -387,11 +397,18 @@ private struct RoadPicker: View {
     @State private var issue: String?
     @State private var failure: String?
     @State private var revision = 0
+    @State private var requiresVerification = false
+    @State private var verifying = false
 
     var body: some View {
         Group {
             if let failure {
-                LoadProblem(message: failure) { revision += 1 }
+                VStack {
+                    LoadProblem(message: failure) { revision += 1 }
+                    if requiresVerification {
+                        Button("原站验证") { verifying = true }.padding()
+                    }
+                }
             } else if loading {
                 ProgressView("正在读取线路")
             } else if roads.indices.contains(selection) {
@@ -472,11 +489,22 @@ private struct RoadPicker: View {
         .inlineTitle()
         .task(id: revision) {
             if !roads.isEmpty { return }
-            loading = true; failure = nil
-            do { roads = try await rule.roads(source: hit.source, using: app.ruleTransport) } catch {
-                if !Task.isCancelled { failure = readableError(error) }
+            loading = true
+            failure = nil
+            requiresVerification = false
+            do {
+                let results = try await rule.roads(source: hit.source, using: app.ruleTransport)
+                guard !Task.isCancelled else { return }
+                roads = results
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = readableError(error)
+                requiresVerification = NetworkFailure.classify(error).kind == .verify
             }
             loading = false
+        }
+        .sheet(isPresented: $verifying) {
+            ProviderVerification(rule: rule) { revision += 1 }
         }
         .statusMessage($issue)
     }

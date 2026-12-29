@@ -34,6 +34,12 @@ public enum WebAddress {
         return true
     }
 
+    public static func sameOrigin(_ first: URL, _ second: URL) -> Bool {
+        allowed(first) && allowed(second)
+            && first.host(percentEncoded: false)?.lowercased() == second.host(percentEncoded: false)?.lowercased()
+            && (first.port ?? 443) == (second.port ?? 443)
+    }
+
     public static func adding(_ query: [String: String], to url: URL) throws -> URL {
         guard !query.isEmpty else { return url }
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else {
@@ -211,6 +217,15 @@ public final class HTTPClient: Sendable {
         }
         if controlled { return try managed.withLock { try prepare(&$0) } }
         return try current.withLock { try prepare(&$0) }
+    }
+
+    func ruleCookies(epoch: NetworkEpoch) throws -> HTTPCookieStorage {
+        let snapshot = routing.snapshot
+        guard snapshot.epoch == epoch else { throw CancellationError() }
+        guard temporaryCookies, !privateSession,
+            let jar = try connection(snapshot).session.configuration.httpCookieStorage
+        else { throw NetworkFailure(.policy) }
+        return jar
     }
 
     private func configuration(isolated: Bool) -> URLSessionConfiguration {

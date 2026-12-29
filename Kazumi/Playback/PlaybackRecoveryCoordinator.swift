@@ -61,10 +61,13 @@ final class PlaybackRecoveryCoordinator {
             for await _ in events {
                 guard !Task.isCancelled, let self, let session else { break }
                 let snapshot = routing.snapshot
+                session.engine.updateBuffer(snapshot.path)
                 guard self.work.epoch != snapshot.epoch else { continue }
+                let configurationChanged =
+                    self.work.epoch.configurationVersion != snapshot.epoch.configurationVersion
                 self.cancel()
                 self.renew(snapshot)
-                session.networkChanged()
+                session.networkChanged(configurationChanged: configurationChanged)
             }
         }
     }

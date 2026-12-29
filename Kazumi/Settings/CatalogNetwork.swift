@@ -148,7 +148,8 @@ struct CatalogProxySettings: View {
             }
             Section("适用范围") {
                 Label("公开番剧资料、海报和规则的网络请求", systemImage: "checkmark.circle")
-                Label("账号、同步、网页、视频播放和下载继续使用系统网络。", systemImage: "info.circle")
+                Label("视频页面使用按站点隔离的临时会话。账号、同步与个人媒体服务另按系统设置连接。", systemImage: "info.circle")
+                Label("指定代理下，不能验证出口的网络视频和系统下载会停用。已下载内容和本地文件仍可播放。", systemImage: "lock.shield")
                     .foregroundStyle(.secondary)
             }.font(.subheadline)
         }

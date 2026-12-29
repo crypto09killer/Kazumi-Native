@@ -63,6 +63,9 @@ public struct PlaybackFailure: LocalizedError, Sendable, Equatable {
     }
 
     public var errorDescription: String? {
-        "在“" + stage.rawValue + "”阶段遇到问题。" + reason.localizedDescription
+        if stage == .preparing && reason.kind == .policy && reason.proxy && reason.status == nil {
+            return "媒体准备已停止。此来源无法保证全程使用指定代理，请换源或播放本地内容。"
+        }
+        return "在“" + stage.rawValue + "”阶段遇到问题。" + reason.localizedDescription
     }
 }

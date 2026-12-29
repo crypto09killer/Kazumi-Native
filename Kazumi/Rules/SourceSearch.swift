@@ -10,6 +10,7 @@ final class SourceSearch {
         let provider: SourceRule
         var hits: [RuleHit] = []
         var issue: String?
+        var verification = false
         var completed = false
         var id: String { provider.id }
     }
@@ -75,7 +76,10 @@ final class SourceSearch {
                         var result = Result(provider: provider)
                         do {
                             result.hits = try await provider.search(keyword, using: transport)
-                        } catch { result.issue = readableError(error) }
+                        } catch {
+                            result.verification = NetworkFailure.classify(error).kind == .verify
+                            result.issue = readableError(error)
+                        }
                         result.completed = true
                         return result
                     }

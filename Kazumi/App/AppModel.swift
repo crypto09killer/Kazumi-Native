@@ -61,7 +61,7 @@ struct PlayTrack: Identifiable, Hashable, Sendable {
         guard !url.isFileURL else { return url }
         guard WebAddress.allowed(url) else { throw MediaError.badAddress }
         guard let rule, rule.useWebView, !PageResolver.direct(url) else { return url }
-        return try await PageResolver().resolve(url, userAgent: rule.userAgent, referer: rule.referrer)
+        return try await PageResolver().resolve(url, userAgent: rule.userAgent, referer: rule.referrer, rule: rule)
     }
 }
 
@@ -362,6 +362,10 @@ final class AppModel {
         cancelLookup()
         let item = library.entries[show.id] ?? LibraryEntry(show: show)
         var request = PlayRequest(show, number: episode ?? item.nextEpisode, episodes: episodes, action: action)
+        if action != .play && network.route != .system {
+            notice = PlaybackNetwork.downloadBoundary
+            return
+        }
         if action == .download && item.files[request.number] != nil {
             notice = "本集已有本地副本，请在媒体库中查看。"
             return

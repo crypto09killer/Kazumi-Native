@@ -42,6 +42,18 @@ final class PlaybackLookup {
         let task: Task<Playlist?, Never>
     }
     @ObservationIgnored private var pendingMatches: [String: Pending] = [:]
+    private var epoch = CatalogRouting.shared.snapshot.epoch
+    private func synchronizeEpoch() {
+        let current = CatalogRouting.shared.snapshot.epoch
+        guard current != epoch else { return }
+        epoch = current
+        cancelPending()
+        matched.removeAll()
+        suggestions.removeAll()
+        failure = nil
+        lastFailure = nil
+    }
+
     private var failure: String?
     private(set) var lastFailure: PlaybackFailure?
     let startupBudget: RequestBudget?
@@ -60,7 +72,9 @@ final class PlaybackLookup {
     /// Only carry verified catalogue rows within this exact playback request.
     /// Do not retain the originating lookup, cookies or resolved stream links.
     func reuseMatches(from other: PlaybackLookup) {
-        guard other !== self, request.show.id == other.request.show.id, request.number == other.request.number
+        synchronizeEpoch()
+        guard other.epoch == epoch, other !== self, request.show.id == other.request.show.id,
+            request.number == other.request.number
         else { return }
         for (id, work) in other.pendingMatches {
             if permits(work.rule) {
@@ -146,6 +160,8 @@ final class PlaybackLookup {
         defer { if Task.isCancelled { cancelPending() } }
         let canTransfer = request.action == .play && request.show.id > 0 && store.automaticMatching && count > 1
         while let first = remaining.popFirst() {
+            synchronizeEpoch()
+            let started = epoch
             if let budget = startupBudget, budget.remaining == .zero {
                 cancelPending()
                 lastFailure = PlaybackFailure(.matching, NetworkFailure(.connect))
@@ -172,6 +188,12 @@ final class PlaybackLookup {
                 return nil as Playlist?
             }
             try Task.checkCancellation()
+            if started != CatalogRouting.shared.snapshot.epoch {
+                synchronizeEpoch()
+                guard startupBudget != nil else { return nil }
+                remaining = (batch + remaining)[...]
+                continue
+            }
             remaining = (pending + remaining)[...]
             if winner == nil, lastFailure?.blocksAutomaticRetry == true {
                 cancelPending()
@@ -196,6 +218,8 @@ final class PlaybackLookup {
     /// restarting those requests in the next phase of the same episode.
     func attempt(_ rule: SourceRule, transferring: Bool = false) async throws -> Playlist? {
         try Task.checkCancellation()
+        synchronizeEpoch()
+        let started = epoch
         if !transferring && !hasPending(rule) { return try await fetch(rule) }
         if let cached = matched[rule.id], cached.tracks[cached.initial].rule == rule, permits(rule) {
             pendingMatches[rule.id] = nil
@@ -222,7 +246,9 @@ final class PlaybackLookup {
         }
         if pendingMatches[rule.id]?.id == work.id { pendingMatches[rule.id] = nil }
         try Task.checkCancellation()
-        guard let result, store.enabled.contains(rule), store.automaticMatching || saved?.ruleID == rule.id else {
+        guard started == CatalogRouting.shared.snapshot.epoch, let result, store.enabled.contains(rule),
+            store.automaticMatching || saved?.ruleID == rule.id
+        else {
             return nil
         }
         matched[rule.id] = result
@@ -230,9 +256,11 @@ final class PlaybackLookup {
     }
 
     private func fetch(_ rule: SourceRule) async throws -> Playlist? {
+        let started = epoch
         let binding = saved?.ruleID == rule.id ? saved : nil
         func allowed() -> Bool {
-            (binding != nil || store.automaticMatching) && store.enabled.contains(rule)
+            started == CatalogRouting.shared.snapshot.epoch && (binding != nil || store.automaticMatching)
+                && store.enabled.contains(rule)
         }
         guard allowed(), !Task.isCancelled else { return nil }
         if let cached = matched[rule.id], cached.tracks[cached.initial].rule == rule { return cached }
@@ -264,6 +292,8 @@ final class PlaybackLookup {
                     return nil
                 }
                 roads = try await rule.roads(source: hit.source, using: transport)
+                try Task.checkCancellation()
+                guard allowed() else { return nil }
                 guard
                     let confirmed = AutomaticSourceMatch.binding(
                         ruleID: rule.id, hit: hit, roads: roads, episode: request.number)
@@ -281,6 +311,7 @@ final class PlaybackLookup {
             return queue
         } catch {
             try Task.checkCancellation()
+            guard allowed() else { return nil }
             let cause = PlaybackFailure(.matching, error: error)
             if lastFailure?.blocksAutomaticRetry != true { lastFailure = cause }
             failure = cause.localizedDescription

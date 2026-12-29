@@ -146,7 +146,7 @@ final class PlaybackSession {
     var testingRenderer = false
     #endif
     var castURL: URL? {
-        guard !closed, !finished, engine.ready, issue == nil, !together.active, !picture.active,
+        guard allowsExport, !closed, !finished, engine.ready, issue == nil, !together.active, !picture.active,
             !engine.player.isExternalPlaybackActive
         else { return nil }
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
@@ -725,8 +725,10 @@ final class PlaybackSession {
     func timer(minutes: Int?) { timers.setSleep(minutes, in: self) }
 
     private(set) var lastInfuseAttemptFailed = false
+    var allowsExport: Bool { CatalogRouting.shared.route == .system }
+
     func external(includeSubtitle: Bool = false) async {
-        guard !renderer.active, !renderer.preparing else { return }
+        guard allowsExport, !renderer.active, !renderer.preparing else { return }
         guard let url = resolvedURL, !url.isFileURL, let model else {
             notice = "Infuse 需要可直接访问的网络视频地址。"
             return
@@ -801,8 +803,14 @@ final class PlaybackSession {
 extension PlaybackSession {
     typealias SelectionPlan = PlaybackRecoveryCoordinator.Plan
 
-    func networkChanged() {
+    func networkChanged(configurationChanged: Bool) {
         guard !closed, !track.url.isFileURL else { return }
+        queue.lookup?.cancelPending()
+        if configurationChanged && CatalogRouting.shared.route != .system && resolvedURL != nil {
+            save()
+            failOpening(.init(.preparing, .init(.policy, proxy: true)))
+            return
+        }
         if resolving && !engine.ready {
             open(
                 index, resume: openingPending ? nil : pendingResume, startPlaying: intent.requested,
@@ -814,7 +822,8 @@ extension PlaybackSession {
     func permitsRule(_ rule: SourceRule) -> Bool { model?.ruleStore.enabled.contains(rule) == true }
 
     private var automaticAllowed: Bool {
-        guard automaticSource, !queue.isTest, show.id > 0, !queue.request.download,
+        guard CatalogRouting.shared.route == .system, automaticSource, !queue.isTest, show.id > 0,
+            !queue.request.download,
             let model, model.ruleStore.automaticMatching, let rule = track.rule,
             !track.url.isFileURL, model.ruleStore.enabled.contains(rule)
         else { return false }

@@ -14,4 +14,5 @@ int kz_count(KZList *list);
 KZNode *kz_at(KZList *list, int index);
 void kz_release(KZList *list);
 char *kz_read(KZNode *node, const char *attribute);
+int kz_value(KZDocument *doc, KZNode *parent, const char *expression, const char *attribute, char **out);
 void kz_free(char *value);

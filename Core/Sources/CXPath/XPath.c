@@ -47,13 +47,17 @@ int kz_valid(const char *expression) {
     return ok;
 }
 
-KZList *kz_query(KZDocument *doc, KZNode *parent, const char *expression) {
+static xmlXPathObjectPtr evaluate(KZDocument *doc, KZNode *parent, const char *expression) {
     if (!doc || !expression || !*expression) return NULL;
     doc->context->node = parent ? (xmlNodePtr)parent : xmlDocGetRootElement(doc->tree);
 #ifdef LIBXML_HAS_XPATH_RESOURCE_LIMITS
     doc->context->opCount = 0;
 #endif
-    xmlXPathObjectPtr result = xmlXPathEvalExpression(BAD_CAST expression, doc->context);
+    return xmlXPathEvalExpression(BAD_CAST expression, doc->context);
+}
+
+KZList *kz_query(KZDocument *doc, KZNode *parent, const char *expression) {
+    xmlXPathObjectPtr result = evaluate(doc, parent, expression);
     if (!result) return NULL;
     if (result->type != XPATH_NODESET) { xmlXPathFreeObject(result); return NULL; }
     return (KZList *)result;
@@ -82,6 +86,25 @@ char *kz_read(KZNode *node, const char *attribute) {
     if (attribute && n->type == XML_ELEMENT_NODE) return (char *)xmlGetProp(n, BAD_CAST attribute);
     if (attribute && n->type != XML_ATTRIBUTE_NODE) return NULL;
     return (char *)xmlNodeGetContent(n);
+}
+
+// Only leaf fields accept XPath strings. Lists still require document nodes.
+// Copy the scalar before freeing the temporary XPath result.
+int kz_value(KZDocument *doc, KZNode *parent, const char *expression, const char *attribute, char **out) {
+    if (!out) return 0;
+    *out = NULL;
+    xmlXPathObjectPtr result = evaluate(doc, parent, expression);
+    if (!result) return 0;
+    int valid = 1;
+    if (result->type == XPATH_STRING) {
+        *out = (char *)xmlStrdup(result->stringval);
+    } else if (result->type == XPATH_NODESET) {
+        *out = kz_read(kz_at((KZList *)result, 0), attribute);
+    } else {
+        valid = 0;
+    }
+    xmlXPathFreeObject(result);
+    return valid;
 }
 
 void kz_free(char *value) { if (value) xmlFree(value); }
