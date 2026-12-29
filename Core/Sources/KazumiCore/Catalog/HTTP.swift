@@ -53,7 +53,7 @@ public enum WebAddress {
 }
 
 public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
-    enum Scope { case standard, sameOrigin, none }
+    enum Scope { case standard, sameOrigin, controlled, none }
     private let scope: Scope
     public override init() {
         scope = .standard
@@ -68,11 +68,16 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
         guard let original = task.originalRequest else { completionHandler(nil); return }
+        if scope == .controlled && response.url != original.url { completionHandler(nil); return }
         completionHandler(Self.redirect(original, to: request, scope: scope))
     }
 
     static func redirect(_ original: URLRequest, to request: URLRequest, scope: Scope = .standard) -> URLRequest? {
         guard scope != .none else { return nil }
+        if scope == .controlled {
+            guard request.httpMethod == "GET", let url = request.url else { return nil }
+            return ArtworkRequestScheduler.redirect(original, to: url)
+        }
         // A signed endpoint is valid only for the original path.
         guard original.value(forHTTPHeaderField: "X-Signature") == nil else { return nil }
         guard let url = request.url, WebAddress.allowed(url), let from = original.url else { return nil }
@@ -174,7 +179,7 @@ public final class HTTPClient: Sendable {
     private func connection(_ snapshot: NetworkSnapshot?, controlled: Bool = false) throws -> Connection {
         let route = snapshot?.route ?? .system
         let redirects: SafeRedirects.Scope =
-            controlled ? .none : (temporaryCookies || snapshot == nil ? .sameOrigin : .standard)
+            controlled ? .controlled : (temporaryCookies || snapshot == nil ? .sameOrigin : .standard)
         func prepare(_ value: inout Connection?) throws -> Connection {
             if let value, value.route == route, value.epoch == snapshot?.epoch { return value }
             let config = configuration(isolated: controlled || snapshot == nil)

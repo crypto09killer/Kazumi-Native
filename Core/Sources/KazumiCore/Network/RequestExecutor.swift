@@ -44,7 +44,8 @@ struct RequestExecutor: Sendable {
     func run<Value: Sendable>(
         _ candidates: [RequestCandidate<Value>], original: URLRequest, category: RequestCategory,
         service: EndpointHealth.Service, snapshot: NetworkSnapshot, budget: RequestBudget,
-        hedgeAfter: Duration? = nil, lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
+        hedgeAfter: Duration? = nil, preferFirst: Bool = false,
+        lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
     ) async throws -> Value {
         try budget.check()
         guard let origin = original.url, WebAddress.allowed(origin), !candidates.isEmpty,
@@ -78,9 +79,9 @@ struct RequestExecutor: Sendable {
             let key = EndpointHealth.Key(snapshot, category, candidate.host)
             queue.append((candidate, key, await health.success(key)))
         }
-        // A rule file starts on the origin that supplied its index. Health
-        // only reorders the other endpoints eligible for this publication.
-        let firstUnpinned = category == .ruleFile ? 1 : 0
+        // Respect index affinity and the user's explicit accelerator preference.
+        // Open circuits still apply to the preferred host.
+        let firstUnpinned = preferFirst ? 1 : 0
         queue[firstUnpinned...].sort { a, b in
             guard let date = a.date else { return false }
             return b.date.map { date > $0 } ?? true

@@ -177,7 +177,7 @@ public struct RuleRepository: Sendable {
         }
         return try await http.executor.run(
             candidates, original: original, category: .ruleFile, service: .rules,
-            snapshot: snapshot, budget: budget, hedgeAfter: .seconds(1))
+            snapshot: snapshot, budget: budget, hedgeAfter: .seconds(1), preferFirst: true)
     }
 
     private func verifyIndex(

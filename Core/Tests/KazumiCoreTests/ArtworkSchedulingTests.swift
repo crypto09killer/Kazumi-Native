@@ -168,6 +168,56 @@ private actor ArtworkFixture {
         )
     }
 
+    @Test func relayPreferenceSurvivesOriginSuccessButCannotOverrideConsent() async throws {
+        let url = try WebAddress.checked("https://lain.bgm.tv/pic/cover/m/ab/cd/1_test.jpg")
+        for (index, pair) in [(false, ArtworkPreference.relay), (true, .original), (true, .relay)].enumerated() {
+            let task = Task {
+                try await scheduler.load(url, allowAcceleration: pair.0, preference: pair.1, lowPower: true) { _ in
+                    1
+                }
+            }
+            try await eventually { await fixture.requests.count == index + 1 }
+            let request = try #require(await fixture.requests.last)
+            #expect(request.url?.host == (index == 2 ? "wsrv.nl" : host))
+            #expect(request.value(forHTTPHeaderField: "Accept") == "image/*")
+            await fixture.reply(index)
+            _ = try await task.value
+            clock.advance(.seconds(1))
+        }
+    }
+
+    @Test func canonicalAPIImagesAcceptOnlyOneMatchingPublicRedirect() async throws {
+        for (index, pair) in [("subjects", "cover"), ("persons", "mono"), ("characters", "crt")].enumerated() {
+            let url = try WebAddress.checked("https://api.bgm.tv/v0/\(pair.0)/42/image?type=medium")
+            let task = Task {
+                try await scheduler.load(url, allowAcceleration: false) { _ in 1 }
+            }
+            try await eventually { await fixture.requests.count == index + 1 }
+            let source = try #require(await fixture.requests.last)
+            #expect(source.url == url)
+            #expect(source.value(forHTTPHeaderField: "Accept") == "image/*")
+            let target = "https://lain.bgm.tv/pic/\(pair.1)/m/ab/cd/42_safe.jpg"
+            var proposed = URLRequest(url: try WebAddress.checked(target))
+            proposed.setValue("private", forHTTPHeaderField: "Cookie")
+            let clean = try #require(SafeRedirects.redirect(source, to: proposed, scope: .controlled))
+            #expect(clean.value(forHTTPHeaderField: "Cookie") == nil)
+            #expect(clean.value(forHTTPHeaderField: "Accept") == "image/*")
+            #expect(SafeRedirects.redirect(clean, to: proposed, scope: .controlled) == nil)
+            for bad in [
+                target + "?token=example", target.replacingOccurrences(of: "42_", with: "420_"),
+                target.replacingOccurrences(of: "lain.bgm.tv", with: "other.example"),
+            ] {
+                let wrong = URLRequest(url: try WebAddress.checked(bad))
+                #expect(SafeRedirects.redirect(source, to: wrong, scope: .controlled) == nil)
+            }
+            var signed = source
+            signed.setValue("private", forHTTPHeaderField: "X-Signature")
+            #expect(SafeRedirects.redirect(signed, to: proposed, scope: .controlled) == nil)
+            await fixture.reply(index)
+            #expect(try await task.value.source == .original)
+        }
+    }
+
     @Test func noForwardingOfPrivateOrUnknownPathsAndProxyFailureIsTerminal() async throws {
         for name in [
             "https://example.org/pic/cover/m/ab/cd/1.jpg",
