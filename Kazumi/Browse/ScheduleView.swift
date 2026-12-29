@@ -50,6 +50,12 @@ struct ScheduleView: View {
                     #endif
                     .accessibilityAddTraits(trackingOnly ? .isSelected : [])
                 }.padding(.horizontal, inset)
+                if season == nil, let date = app.discovery.items.oldestStaleDate([.calendar]) {
+                    Label(
+                        "缓存时间表 · 更新于 \(date.formatted(date: .abbreviated, time: .shortened))", systemImage: "clock"
+                    )
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
+                }
                 if season != nil && limited && !base.isEmpty {
                     Label("季度查询超时，暂按月份或放送日历列出部分作品。", systemImage: "info.circle")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
@@ -73,6 +79,9 @@ struct ScheduleView: View {
                         .transaction(value: day) { $0.animation = nil }
                 }
             }.padding(.vertical, 12)
+        }
+        .onChange(of: app.discovery.epoch) { _, _ in
+            if season != nil && (fetching || failure != nil) { revision += 1 }
         }
         .navigationTitle("时间表")
         .toolbar {

@@ -35,7 +35,7 @@ struct CatalogGrid: View {
     @Environment(\.horizontalSizeClass) private var size
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
-    @AppStorage("imageMode") private var mode = "automatic"
+    private var settings = ArtworkNetworkPreferences()
     @State private var visible = Set<Int>()
     @State private var owner = UUID()
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -43,7 +43,8 @@ struct CatalogGrid: View {
     private struct Window: Equatable {
         var last: Int
         var count: Int
-        var mode: String
+        let options: ArtworkOptions
+        let epoch: NetworkEpoch
         var active: Bool
         var prefetch: Bool
     }
@@ -62,8 +63,13 @@ struct CatalogGrid: View {
     var body: some View {
         let entries = pager.entries
         let window = Window(
-            last: visible.max() ?? -1, count: entries.count, mode: mode, active: phase == .active,
+            last: visible.max() ?? -1, count: entries.count, options: settings.options, epoch: app.discovery.epoch,
+            active: phase == .active,
             prefetch: !lowPower && app.discovery.canPrefetchCovers)
+        if let cachedAt = pager.cachedAt {
+            Label("缓存内容 · 更新于 \(cachedAt.formatted(date: .abbreviated, time: .shortened))", systemImage: "clock")
+                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
+        }
         LazyVGrid(columns: columns, alignment: .leading, spacing: chart ? 0 : 20) {
             ForEach(entries.enumerated(), id: \.element.id) { index, entry in
                 Group {
@@ -83,6 +89,9 @@ struct CatalogGrid: View {
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
         .task { await pager.open() }
+        .onChange(of: app.discovery.epoch) { _, _ in
+            if !app.discovery.offline { Task { await pager.recover() } }
+        }
         .task(id: window) {
             guard window.active, window.last >= 0, window.last < entries.count else {
                 await ArtworkCache.shared.stopPrefetch(owner: owner)
@@ -96,7 +105,9 @@ struct CatalogGrid: View {
             do { try await Task.sleep(for: .milliseconds(65)) } catch { return }
             if window.prefetch {
                 let urls = entries.dropFirst(start).prefix(ahead).compactMap { $0.show.posterURL }
-                await ArtworkCache.shared.prefetch(urls, mode: mode, owner: owner)
+                await ArtworkCache.shared.prefetch(
+                    urls, mode: window.options.mode, permitted: window.options.permitted, owner: owner,
+                    epoch: window.epoch)
             } else {
                 await ArtworkCache.shared.stopPrefetch(owner: owner)
             }

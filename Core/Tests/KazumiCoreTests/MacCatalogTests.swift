@@ -56,7 +56,9 @@ struct MacCatalogTests {
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["KAZUMI_NETWORK_TESTS"] == "1"))
     func publicMacDirectories() async throws {
-        let api = Bangumi(http: HTTPClient(privateSession: true))
+        // Public reads now use an ephemeral, cache-free connection. Account
+        // clients must never be reused for managed public requests.
+        let api = Bangumi(http: HTTPClient(routing: CatalogRouting()))
         let now = Date()
         for start in [MacCatalogCursor.newest(at: now), .popular(0), .ranking(0)] {
             var cursor = start

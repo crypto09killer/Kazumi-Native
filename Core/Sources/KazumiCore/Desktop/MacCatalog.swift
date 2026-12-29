@@ -83,11 +83,12 @@ extension Bangumi {
     /// Skip a sparse or not-yet-aired month without requiring another scroll.
     /// Bound this work even when a service returns empty or repeated pages.
     public func catalogPage(from cursor: MacCatalogCursor, at date: Date = Date()) async throws -> MacCatalogPage {
+        let api = scoped()
         let today = MacCatalogCursor.day(date)
         var position = cursor
         for _ in 0..<4 {
             try Task.checkCancellation()
-            let page = try await catalogSlice(from: position, today: today)
+            let page = try await api.catalogSlice(from: position, today: today)
             if !page.shows.isEmpty || page.next == .end { return page }
             position = page.next
         }
@@ -114,16 +115,17 @@ extension Bangumi {
         case .popular(let offset):
             parameters["offset"] = String(offset)
             do {
-                var query = try request("/p1/trending/subjects", parameters: parameters, next: true)
-                if offset == 0 { query.cachePolicy = .reloadIgnoringLocalCacheData }
-                query.timeoutInterval = 10
-                let page = try cursor.page(await http.json(query), today: today, limit: limit)
-                if offset == 0 && page.shows.isEmpty { throw MediaError.unexpectedData }
-                return page
+                let query = try request("/p1/trending/subjects", parameters: parameters, next: true)
+                return try await read(query, reserve: offset == 0 ? .seconds(3) : .zero, retry: offset != 0) {
+                    data in
+                    let page = try cursor.page(data, today: today, limit: limit)
+                    if offset == 0 && page.shows.isEmpty { throw MediaError.unexpectedData }
+                    return page
+                }
             } catch {
                 try Task.checkCancellation()
                 // A fallback list has a different order. Never mix it into a live ranking.
-                guard offset == 0 else { throw error }
+                guard offset == 0, NetworkFailure.classify(error).permitsAlternate else { throw error }
                 return try await catalogSlice(from: .heat(0), today: today)
             }
         case .heat(let offset):
@@ -131,10 +133,10 @@ extension Bangumi {
             return MacCatalogPage(shows: page.items, next: page.next.map(MacCatalogCursor.heat) ?? .end)
         case .end: return MacCatalogPage(shows: [], next: .end)
         }
-        var query = try request("/v0/subjects", parameters: parameters)
-        if cursor.offset == 0 { query.cachePolicy = .reloadIgnoringLocalCacheData }
-        query.timeoutInterval = 12
-        return try cursor.page(await http.json(query), today: today, limit: limit)
+        let query = try request("/v0/subjects", parameters: parameters)
+        return try await read(query) { data in
+            try cursor.page(data, today: today, limit: limit)
+        }
     }
 }
 #endif

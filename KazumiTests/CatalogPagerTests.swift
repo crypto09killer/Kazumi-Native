@@ -48,6 +48,31 @@ final class CatalogPagerTests: XCTestCase {
         XCTAssertFalse(pager.loading)
     }
 
+    func testReopeningStalePagesShowsTheirAgeAndExpiresAtOneDay() async throws {
+        let server = CatalogServer()
+        let pager = CatalogPager(.popular, cache: nil, fetch: server.fetch)
+        await pager.open()
+        await pager.more()
+        let first = try XCTUnwrap(pager.updated)
+        await server.configure(offline: true)
+        await pager.open(at: first.addingTimeInterval(900))
+        XCTAssertEqual(pager.cachedAt, first)
+        XCTAssertNotNil(pager.failure)
+        XCTAssertEqual(pager.entries.map(\.id), [1, 2])
+        await pager.open(at: first.addingTimeInterval(86400))
+        XCTAssertNil(pager.cachedAt)
+        XCTAssertNil(pager.updated)
+        XCTAssertTrue(pager.entries.isEmpty)
+        XCTAssertNil(pager.next)
+        XCTAssertNotNil(pager.failure)
+        let offsets = await server.offsets
+        XCTAssertEqual(offsets, [0, 1, 0, 0])
+        await server.configure()
+        await pager.retry()
+        XCTAssertNil(pager.failure)
+        XCTAssertEqual(pager.entries.map(\.id), [1, 10])
+    }
+
     func testFailedRefreshKeepsExistingPagesAndCanRetry() async throws {
         let server = CatalogServer()
         let pager = CatalogPager(.popular, cache: nil, fetch: server.fetch)

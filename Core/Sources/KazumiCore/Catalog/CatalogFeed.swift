@@ -156,12 +156,14 @@ extension Bangumi {
     }
 
     public func catalog(_ cursor: CatalogCursor, refresh: Bool = false) async throws -> CatalogPage {
-        var query = try catalogRequest(cursor)
-        query.timeoutInterval = 9
-        if refresh { query.cachePolicy = .reloadIgnoringLocalCacheData }
-        // Reuse the catalog client's single retry for transient GET failures.
-        let data = try await http.data(for: query)
-        try Task.checkCancellation()
-        return try cursor.page(JSONValue(data: data))
+        let query = try catalogRequest(cursor)
+        let popular = cursor.feed == .popular && cursor.offset == 0
+        return try await read(query, reserve: popular ? .seconds(3) : .zero, retry: !popular) { data in
+            let page = try cursor.page(data)
+            if cursor.offset == 0 && (popular || cursor.feed == .acclaimed) && page.entries.isEmpty {
+                throw MediaError.unexpectedData
+            }
+            return page
+        }
     }
 }

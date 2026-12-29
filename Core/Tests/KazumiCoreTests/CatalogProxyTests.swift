@@ -49,3 +49,45 @@ import Testing
     router.select(.system)
     #expect(rule.route(for: publicRequest) == .system)
 }
+
+private actor RecordedHTTP {
+    private(set) var routes: [CatalogRoute] = []
+    func record(_ snapshot: NetworkSnapshot) { routes.append(snapshot.route) }
+}
+
+@Test func transportCannotRetryAcrossProxyVersions() async throws {
+    let proxy = try CatalogProxy(kind: .http, host: "proxy.example.org", port: 8080)
+    let routes = CatalogRouting(.proxy(proxy))
+    let recorder = RecordedHTTP()
+    let client = HTTPClient(routing: routes) { _, snapshot in
+        await recorder.record(snapshot)
+        routes.select(.system)
+        throw URLError(.timedOut)
+    }
+    let request = try Bangumi().request("/calendar")
+    await #expect(throws: CancellationError.self) { try await client.data(for: request) }
+    #expect(await recorder.routes == [.proxy(proxy)])
+}
+
+@Test func managedRequestsUseExactlyOneRouteAndRejectRedirects() async throws {
+    let proxy = try CatalogProxy(kind: .http, host: "proxy.example.org", port: 8080)
+    let routes = CatalogRouting(.proxy(proxy))
+    let recorder = RecordedHTTP()
+    let client = HTTPClient(routing: routes) { request, snapshot in
+        await recorder.record(snapshot)
+        #expect(request.cachePolicy == .reloadIgnoringLocalCacheData)
+        #expect(request.timeoutInterval <= 8)
+        throw URLError(.timedOut)
+    }
+    let request = try Bangumi().request("/calendar")
+    await #expect(throws: URLError(.timedOut)) {
+        try await client.fetch(
+            request, category: .publicCatalog, snapshot: routes.snapshot, budget: .init(.seconds(8)))
+    }
+    #expect(await recorder.routes == [.proxy(proxy)])
+    var other = request
+    other.url = try WebAddress.checked("https://other.example.org/")
+    #expect(SafeRedirects.redirect(request, to: other, scope: .sameOrigin) == nil)
+    #expect(SafeRedirects.redirect(request, to: request, scope: .none) == nil)
+    #expect(SafeRedirects.redirect(request, to: request, scope: .sameOrigin) != nil)
+}

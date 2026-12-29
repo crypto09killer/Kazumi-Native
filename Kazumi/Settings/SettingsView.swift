@@ -262,7 +262,7 @@ struct PlayerPreferences: View {
 
 struct NetworkSettings: View {
     @Environment(AppModel.self) private var app
-    @AppStorage("imageMode") private var mode = "automatic"
+    private var settings = ArtworkNetworkPreferences()
 
     var body: some View {
         Form {
@@ -274,17 +274,31 @@ struct NetworkSettings: View {
                 }.accessibilityIdentifier("catalogProxy")
             }
             Section {
-                Picker("图片加载", selection: $mode) {
-                    Text("自动").tag("automatic")
-                    Text("仅直连").tag("direct")
-                    Text("优先加速").tag("relay")
+                Toggle("允许公开图片加速", isOn: settings.$permitted)
+                    .accessibilityIdentifier("publicImageAcceleration")
+                if settings.permitted {
+                    Picker("图片加载", selection: settings.$mode) {
+                        Text("自动").tag("automatic")
+                        Text("仅原图").tag("direct")
+                        Text("优先加速").tag("relay")
+                    }
+                    .accessibilityIdentifier("imageLoadingMode")
+                } else {
+                    LabeledContent("图片加载", value: "仅原图")
+                        .accessibilityIdentifier("imageOriginalOnly")
                 }
             } footer: {
-                Text("自动模式在直连不可用时，将 Bangumi 公开图片路径发送给 wsrv.nl 加载。仅直连会关闭图片加速。两种方式都遵循公开内容代理设置。")
+                Text(
+                    settings.permitted
+                        ? "“自动”参考近期加载结果，在原图慢或失败时可尝试 wsrv.nl。“优先加速”先试加速服务。“仅原图”不加速。图片请求遵循公开内容代理设置。"
+                        : "当前只请求原图。开启后，wsrv.nl 可接收 Bangumi 公开图片地址，并记录连接的 IP 地址和访问时间，保留 7 天。不会发送搜索词或个人媒体。")
             }
             CacheSection()
         }
         .navigationTitle("网络与缓存")
+        .onChange(of: settings.options) { _, options in
+            Task { await ArtworkCache.shared.selectionChanged(to: options) }
+        }
     }
 }
 
@@ -369,7 +383,8 @@ private struct CacheSection: View {
     private func catalogBytes() async throws -> Int64 {
         let pages = try await CatalogCache.shared.diskUsage()
         let home = try await app.discovery.diskUsage()
-        return pages + home
+        let rules = await LocalFiles.ruleIndex.bytes()
+        return pages + home + rules
     }
 
     private func refresh() async {
@@ -389,6 +404,7 @@ private struct CacheSection: View {
         await app.services.artwork?.clear()
         await app.services.comments?.clear()
         let catalogCleared = await CatalogCache.shared.clear()
+        do { try await LocalFiles.ruleIndex.clear() } catch { notice = "规则索引缓存清除失败，请稍后重试。" }
         await RuleConnections.shared.clear()
         await HTTPClient.shared.cache.clearAndAwaitDiskUsage()
         do { try await app.discovery.clearDiskCache() } catch { notice = readableError(error) }

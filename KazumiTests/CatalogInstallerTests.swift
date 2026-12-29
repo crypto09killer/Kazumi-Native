@@ -178,4 +178,24 @@ final class CatalogInstallerTests: XCTestCase {
         XCTAssertEqual(installer.result?.installed, 1)
         XCTAssertEqual(store.rules.map(\.rule.version), ["9.0", "1.0"])
     }
+
+    func testHandoverBeforeConfirmationUsesCurrentNetworkAndOldBatchCannotCommit() async throws {
+        defer { clean() }
+        let router = CatalogRouting()
+        let installer = CatalogInstaller(routing: router)
+        let store = RuleStore(file: file)
+        let repo = try SampleCatalog(count: 2)
+        let plan = CatalogPlan(.install, from: repo.index.rules, base: repo.base, installed: [])
+        router.resetHealth()
+        let first = try XCTUnwrap(installer.run(plan, repository: repo, store: store))
+        router.resetHealth()
+        await first.value
+        XCTAssertEqual(installer.result?.remaining, 2)
+        XCTAssertEqual(installer.result?.networkChanged, true)
+        XCTAssertTrue(store.rules.isEmpty)
+        let next = try XCTUnwrap(installer.run(plan, repository: repo, store: store))
+        await next.value
+        XCTAssertEqual(installer.result?.installed, 2)
+        XCTAssertEqual(installer.result?.networkChanged, false)
+    }
 }

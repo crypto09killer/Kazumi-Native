@@ -406,13 +406,16 @@ struct CatalogInstall: View {
         Group {
             if let rule {
                 let existing = app.ruleStore.rules.first { $0.id == rule.id }?.rule
+                let keepLocal =
+                    repository.base.absoluteString == RuleRepository.official
+                    && (existing.map { $0 != rule && !item.newer(than: $0.version) } ?? false)
                 List {
                     Section {
                         RuleLabel(rule: rule)
                     } footer: {
                         Text("只在确认来源可信且有使用权限时添加。安装后可随时停用或移除。")
                     }
-                    if let existing, existing != rule {
+                    if let existing, existing != rule, !keepLocal {
                         Text("将替换当前的 v" + existing.version + "，可在规则详情恢复上一版本。").font(.footnote).foregroundStyle(
                             .orange)
                         if existing.targets != rule.targets {
@@ -426,7 +429,10 @@ struct CatalogInstall: View {
                         Label("离线测试", systemImage: "testtube.2")
                     }
                     .accessibilityIdentifier("catalogLab")
-                    if existing != rule {
+                    if keepLocal {
+                        Text("本地版本相同或更新，已保留本地规则。请刷新索引。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if existing != rule {
                         Button(existing == nil ? "安装规则" : "替换已有规则", systemImage: "plus.circle.fill") {
                             do { try app.ruleStore.install([rule]); dismiss() } catch {
                                 self.error = readableError(error)
@@ -448,8 +454,14 @@ struct CatalogInstall: View {
         .navigationTitle(item.name).inlineTitle()
         .task(id: revision) {
             failure = nil
-            do { rule = try await repository.download(item) } catch {
-                if !Task.isCancelled { failure = readableError(error) }
+            do {
+                let result = try await repository.download(item)
+                try Task.checkCancellation()
+                rule = result
+            } catch {
+                if !Task.isCancelled {
+                    failure = error is CancellationError ? "网络已更改，请重试。" : "规则文件读取失败。" + readableError(error)
+                }
             }
         }
         .statusMessage($error)

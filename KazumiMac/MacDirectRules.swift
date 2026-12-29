@@ -71,7 +71,7 @@ extension MacRuleSetup {
 }
 
 /// The optional check uses a fixed test word, an ephemeral cookie-free session,
-/// no saved credentials or app proxy, and never requests an episode or starts a player.
+/// the current public route and no saved credentials. It never loads media.
 private final class MacCheckTransport: RuleTransport {
     private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         func urlSession(
@@ -81,8 +81,10 @@ private final class MacCheckTransport: RuleTransport {
     }
 
     private let session: URLSession
+    private let snapshot: NetworkSnapshot
 
-    init() {
+    init() throws {
+        snapshot = CatalogRouting.shared.snapshot
         let options = URLSessionConfiguration.ephemeral
         options.httpCookieStorage = nil
         options.httpShouldSetCookies = false
@@ -90,12 +92,14 @@ private final class MacCheckTransport: RuleTransport {
         options.urlCache = nil
         options.timeoutIntervalForRequest = 9
         options.timeoutIntervalForResource = 14
+        try snapshot.route.apply(to: options)
         session = URLSession(configuration: options, delegate: NoRedirects(), delegateQueue: nil)
     }
 
     deinit { session.invalidateAndCancel() }
 
     func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
+        guard snapshot.epoch == CatalogRouting.shared.snapshot.epoch else { throw CancellationError() }
         guard MacRulePick.allowed(request, rule: rule) else { throw MediaError.badAddress }
         let limit = 3 << 20
         let (stream, response) = try await session.bytes(for: request)
@@ -109,6 +113,7 @@ private final class MacCheckTransport: RuleTransport {
             guard data.count < limit else { throw MediaError.tooLarge }
             data.append(byte)
         }
+        guard snapshot.epoch == CatalogRouting.shared.snapshot.epoch else { throw CancellationError() }
         return data
     }
 }
@@ -132,7 +137,11 @@ final class MacRuleProbe {
     @discardableResult
     func start(_ entries: [MacRulePick], using transport: (any RuleTransport)? = nil) -> Task<Void, Never>? {
         guard !busy, !entries.isEmpty else { return nil }
-        let client = transport ?? MacCheckTransport()
+        let client: any RuleTransport
+        do { client = try transport ?? MacCheckTransport() } catch {
+            results = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, .unavailable) })
+            return nil
+        }
         let ticket = UUID()
         generation = ticket
         results = [:]
