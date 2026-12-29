@@ -20,8 +20,9 @@ public struct NetworkDiagnostic: Sendable, Equatable {
     }
 
     public enum Target: String, Sendable, CaseIterable {
-        case catalog = "资料 1", original = "图片 1", accelerated = "图片 2"
+        case catalog = "资料 1", catalogMirror = "资料 2 自定义镜像", original = "图片 1", accelerated = "图片 2"
         case github = "规则 1 GitHub Raw", gitCode = "规则 2 GitCode", jsDelivr = "规则 3 jsDelivr"
+        case ghProxy = "规则 4 gh-proxy", ghFast = "规则 5 ghfast"
         case custom = "自定义 1", player = "当前视频", relay = "受控回环", local = "本地文件", unknown = "未知"
 
         init(_ source: RuleEndpoint?) {
@@ -29,6 +30,8 @@ public struct NetworkDiagnostic: Sendable, Equatable {
             case .raw: self = .github
             case .gitCode: self = .gitCode
             case .jsDelivr: self = .jsDelivr
+            case .ghProxy: self = .ghProxy
+            case .ghFast: self = .ghFast
             case nil: self = .custom
             }
         }
@@ -69,10 +72,12 @@ public struct NetworkDiagnostic: Sendable, Equatable {
     public let status: Int?
     public let elapsedMilliseconds: Int?
     public let networkMilliseconds: Int?
+    public let attemptedTargets: [Target]
 
     public init(
         _ step: Step, target: Target, mode: Mode, result: Result, proxyObserved: Bool = false,
-        status: Int? = nil, elapsed: Duration? = nil, networkMilliseconds: Int? = nil
+        status: Int? = nil, elapsed: Duration? = nil, networkMilliseconds: Int? = nil,
+        attemptedTargets: [Target] = []
     ) {
         self.step = step
         self.target = target
@@ -82,6 +87,7 @@ public struct NetworkDiagnostic: Sendable, Equatable {
         self.status = status.flatMap { (100...599).contains($0) ? $0 : nil }
         self.elapsedMilliseconds = elapsed.map { Int(min(max($0, .zero), .seconds(86400)) / .milliseconds(1)) }
         self.networkMilliseconds = networkMilliseconds.flatMap { (0...86400000).contains($0) ? $0 : nil }
+        self.attemptedTargets = attemptedTargets
     }
 
     public var detail: String {
@@ -96,6 +102,9 @@ public struct NetworkDiagnostic: Sendable, Equatable {
                 components.append("用时 \(elapsedMilliseconds) 毫秒")
             }
         }
+        if attemptedTargets.count > 1 {
+            components.append("请求顺序 " + attemptedTargets.map(\.rawValue).joined(separator: " → "))
+        }
         return components.joined(separator: " · ")
     }
 
@@ -103,6 +112,7 @@ public struct NetworkDiagnostic: Sendable, Equatable {
 }
 
 public struct NetworkDiagnosticReport: Identifiable, Sendable {
+    public static let policyVersion = "1.1"
     public enum Platform: String, Sendable { case iOS, iPadOS, macOS }
     public let id: UUID
     public let text: String
@@ -124,7 +134,7 @@ public struct NetworkDiagnosticReport: Identifiable, Sendable {
             (1...8).contains(build.count) && build.utf8.allSatisfy { (48...57).contains($0) } ? build : "未知"
         let header = [
             "Kazumi 网络诊断 · " + id.uuidString.prefix(8),
-            "\(platform.rawValue) \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) · 版本 \(release)（\(number)） · 策略 1",
+            "\(platform.rawValue) \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) · 版本 \(release)（\(number)） · 策略 \(Self.policyVersion)",
         ]
         text = (header + rows.map(\.line)).joined(separator: "\n")
     }
@@ -133,6 +143,10 @@ public struct NetworkDiagnosticReport: Identifiable, Sendable {
 /// Per operation only. Reduce metrics inside the delegate. Do not retain the
 /// original transaction, which can include endpoints and network addresses.
 final class DiagnosticMetrics: Sendable {
+    // A rule download also checks the selected publication. Keep those index
+    // requests with their parent operation, even if an earlier hedge finishes late.
+    @TaskLocal static var phase: NetworkDiagnostic.Step?
+
     struct Record: Sendable {
         let target: NetworkDiagnostic.Target
         let step: NetworkDiagnostic.Step
@@ -143,8 +157,10 @@ final class DiagnosticMetrics: Sendable {
 
     final class Attempt: Sendable {
         private let value: Mutex<Record>
+        let phase: NetworkDiagnostic.Step
 
         init(_ target: NetworkDiagnostic.Target, _ step: NetworkDiagnostic.Step) {
+            phase = DiagnosticMetrics.phase ?? step
             value = Mutex(Record(target: target, step: step))
         }
         var record: Record { value.withLock { $0 } }
@@ -165,7 +181,7 @@ final class DiagnosticMetrics: Sendable {
     func begin(_ category: RequestCategory?, request: URLRequest) -> Attempt? {
         let target: NetworkDiagnostic.Target
         switch category {
-        case .publicCatalog: target = .catalog
+        case .publicCatalog: target = request.url?.host == "api.bgm.tv" ? .catalog : .catalogMirror
         case .artwork: target = request.url?.host == "wsrv.nl" ? .accelerated : .original
         case .ruleIndex, .ruleFile:
             guard let source = RuleEndpoint.allCases.first(where: { $0.host == request.url?.host })
@@ -188,12 +204,27 @@ final class DiagnosticMetrics: Sendable {
         return attempt
     }
 
-    func take(_ step: NetworkDiagnostic.Step, target: NetworkDiagnostic.Target?) -> Record? {
+    /// Keep the dispatch order, including failures. Never attribute a losing
+    /// request's proxy, status or timing to the winner or to the whole group.
+    func take(
+        _ step: NetworkDiagnostic.Step, target: NetworkDiagnostic.Target?
+    ) -> (
+        selected: Record?, order: [NetworkDiagnostic.Target]
+    ) {
         attempts.withLock { list in
             defer { list.removeAll() }
-            let records = list.map(\.record).filter { $0.step == step }
-            if let target { return records.last { $0.target == target } }
-            return records.count == 1 ? records.first : nil
+            let records = list.filter { $0.phase == step }.map(\.record)
+            var order: [NetworkDiagnostic.Target] = []
+            for record in records where !order.contains(record.target) {
+                order.append(record.target)
+            }
+            let selected: Record?
+            if let target {
+                selected = records.last { $0.step == step && $0.target == target }
+            } else {
+                selected = records.count == 1 && records.first?.step == step ? records.first : nil
+            }
+            return (selected, order)
         }
     }
 }

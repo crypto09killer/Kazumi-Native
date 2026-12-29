@@ -126,6 +126,66 @@ func publicRuleCatalog() async throws {
     print("公开仓库规则文件 \(checked)/\(list.rules.count)，跳过无效索引 \(list.invalidCount)")
 }
 
+@Test func verifiedProviderFormsKeepLegacyBytesAndNeverPostToOtherOrigins() throws {
+    var fields = try JSONValue(data: Data(fixture.utf8)).object
+    fields["baseURL"] = .string("https://example.org/section")
+    fields["searchURL"] = .string("./search?wd=@keyword&page=1")
+    fields["usePost"] = .bool(true)
+    fields["charset"] = .string("GBK")
+    let form = try SourceRule(.object(fields))
+    #expect(form.canExecute)
+    let request = try form.searchRequest(for: "中文 +&")
+    #expect(request.httpMethod == "POST")
+    #expect(request.url?.absoluteString == "https://example.org/section/search")
+    #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded")
+    #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == "wd=%D6%D0%CE%C4%20%2B%26&page=1")
+    #expect(throws: MediaError.self) { try form.searchRequest(for: "𠀀") }
+    let data =
+        Data("<li><a href='info/42'>".utf8) + Data([0xD6, 0xD0, 0xCE, 0xC4])
+        + Data("</a></li>".utf8)
+    #expect(try form.parseSearch(data).first?.title == "中文")
+    fields["searchURL"] = .string("https://other.example.org/s?q=@keyword")
+    let other = try SourceRule(.object(fields))
+    #expect(!other.canExecute)
+    #expect(throws: NetworkFailure(.policy)) { try other.searchRequest(for: "中文") }
+    fields["usePost"] = .bool(false)
+    fields["charset"] = .string("gb18030")
+    fields["searchURL"] = .string("../search/@keyword?q=@keyword")
+    let get = try SourceRule(.object(fields)).searchRequest(for: "𠀀")
+    #expect(get.httpMethod == "GET" && get.httpBody == nil)
+    #expect(get.url?.absoluteString == "https://example.org/search/%952%826?q=%952%826")
+}
+
+@Test func relativeRoadsScopeGroupedSelectorsAndSkipEmptyControls() throws {
+    var fields = try JSONValue(data: Data(fixture.utf8)).object
+    fields["baseURL"] = .string("https://example.org/section")
+    fields["searchURL"] = .string("find?k=@keyword")
+    fields["chapterResult"] = .string("(//a | //button/@data-url)")
+    let rule = try SourceRule(.object(fields))
+    let search = Data(
+        """
+        <ul><li><a></a><a href="#" data-href="shows/42/index.html" title="样本"><i></i></a></li>
+        <li><a href="#">占位</a></li></ul>
+        """.utf8)
+    let hits = try rule.parseSearch(search)
+    #expect(hits == [RuleHit(title: "样本", source: "shows/42/index.html")])
+    let hit = try #require(hits.first)
+    #expect(try rule.chapterRequest(for: hit.source).url?.path == "/section/shows/42/index.html")
+    let html = Data(
+        """
+        <ul><a href="#"></a><a></a></ul>
+        <ul><a href="../../play/1">第1集</a><a data-href="./two" title="第二集"></a></ul>
+        <ul><button data-url="/alt/1" aria-label="EP01"></button><a href="?part=2">02</a></ul>
+        """.utf8)
+    let roads = try rule.parseRoads(html, source: hit.source)
+    #expect(roads.map { $0.episodes.map(\.number) } == [[1, 2], [1, 2]])
+    #expect(
+        roads.map { $0.episodes.map(\.url.absoluteString) } == [
+            ["https://example.org/section/play/1", "https://example.org/section/shows/42/two"],
+            ["https://example.org/alt/1", "https://example.org/section/shows/42/index.html?part=2"],
+        ])
+}
+
 @Test func xpathAndFormPost() throws {
     let input = fixture.replacingOccurrences(of: #""api":"5""#, with: #""api":5,"usePost":true"#)
     let rule = try #require(SourceRule.importing(input).first)
@@ -150,6 +210,21 @@ private let apiFixture = #"""
      "searchApiConfig":{"request":{"url":"https://example.org/s","method":"POST","bodyType":"json","body":{"kw":"@keyword","types":[2,true]},"query":{"wd":"@keyword"}},"listPath":"$['results'][*]","namePath":"$.cn","sourcePath":"$.id"},
      "chapterApiConfig":{"request":{"url":"https://example.org/detail/@source"},"roadsPath":"$.list[*]","variables":{"season":"$.season"},"episodePage":{"url":"https://example.org/@source-@season-@roadNumber-@episodeNumber","query":{"link":"@episodeUrl"}}}}
     """#
+
+@Test func legacyAPISearchEncodesTheURLQueryAndFormExactlyOnce() throws {
+    var fields = try JSONValue(data: Data(apiFixture.utf8)).object
+    fields["searchEncoding"] = .string("GB18030")
+    var config = fields["searchApiConfig"]?.object ?? [:]
+    config["request"] = .object([
+        "url": .string("/api/@keyword"), "query": .object(["q": .string("@keyword")]),
+        "method": .string("POST"), "bodyType": .string("form"),
+        "body": .object(["wd": .string("@keyword")]),
+    ])
+    fields["searchApiConfig"] = .object(config)
+    let request = try SourceRule(.object(fields)).searchRequest(for: "中+")
+    #expect(request.url?.absoluteString == "https://example.org/api/%D6%D0%2B?q=%D6%D0%2B")
+    #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == "wd=%D6%D0%2B")
+}
 
 @Test func nestedAPI() throws {
     let rule = try #require(SourceRule.importing(apiFixture).first)
@@ -202,6 +277,50 @@ private let apiFixture = #"""
     #expect(await pool.client(rule) === first)
     await pool.clear()
     #expect(await pool.client(rule) !== first)
+}
+
+@Test func episodeAttributesUseTheLinksLabelWithoutTreatingURLsOrRowOrderAsNumbers() throws {
+    let document = Data(
+        """
+        <ul>
+        <li><a href='/twelve'>第十二話</a></li>
+        <li><a href='/two' title='EP02' aria-label='第 2 集'><img src='/icon'></a></li>
+        <li><a href='/preview' title='第九话'>预告</a></li>
+        <li><a href='/ambiguous' title='第六集' aria-label='第七集'></a></li>
+        <li><a href='28'></a></li>
+        <li><a href='/split'>第 2 0 集</a></li>
+        </ul>
+        """.utf8)
+    let hit = RuleHit(title: "样例", source: "/show")
+    for selector in ["//li/a", "//li/a/@href"] {
+        var fields = try JSONValue(data: Data(fixture.utf8)).object
+        fields["chapterResult"] = .string(selector)
+        let roads = try SourceRule(.object(fields)).parseRoads(document, source: hit.source)
+        let episodes = try #require(roads.first?.episodes)
+        #expect(episodes.count == 6)
+        #expect(episodes.filter(\.explicitlyNumbered).compactMap(\.number) == [12, 2])
+        let match = try #require(AutomaticSourceMatch.binding(ruleID: "test", hit: hit, roads: roads, episode: 12))
+        let list = try SourceLineup(roads: roads, binding: match, episode: 12)
+        #expect(list.episodes.map(\.number) == [2, 12])
+        #expect(list.episodes[list.initial].source.url.path == "/twelve")
+        #expect(episodes.last?.number == nil)
+    }
+}
+
+@Test func writtenEpisodeOrdinalsRequireBothMarkersAndAUniqueNumber() throws {
+    #expect(SourceEpisode.bareNumber(in: "第一集") == 1)
+    #expect(SourceEpisode.bareNumber(in: "第十回") == 10)
+    #expect(SourceEpisode.bareNumber(in: "第 二十 话") == 20)
+    #expect(SourceEpisode.bareNumber(in: "第九十九話") == 99)
+    for label in ["十二", "第二季", "第十集预告", "第十十一话", "第一二集", "第九至十集"] {
+        #expect(SourceEpisode.bareNumber(in: label) == nil)
+    }
+    let hit = RuleHit(title: "样例", source: "/show")
+    let episodes = try ["第十二集", "EP12"].enumerated().map { index, word in
+        SourceEpisode(name: word, url: try WebAddress.checked("https://example.org/\(index)"))
+    }
+    let road = SourceRoad(name: "A", episodes: episodes)
+    #expect(AutomaticSourceMatch.binding(ruleID: "test", hit: hit, roads: [road], episode: 12) == nil)
 }
 
 @Test func sourceNumberBoundsAndOrdering() throws {

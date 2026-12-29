@@ -1,21 +1,50 @@
 import CryptoKit
 import Foundation
 
-enum RuleEndpoint: String, Codable, Sendable, CaseIterable {
-    case raw, gitCode, jsDelivr
+/// Only the public default repository can use these five distributions.
+/// Prefix services receive a fixed GitHub root, never a custom repository.
+public enum RuleSourceMode: String, CaseIterable, Sendable {
+    case automatic, raw, gitCode, ghProxy, ghFast, jsDelivr
+
+    var endpoints: [RuleEndpoint] {
+        switch self {
+        case .automatic: [.raw, .gitCode, .jsDelivr, .ghProxy, .ghFast]
+        case .raw: [.raw]
+        case .gitCode: [.gitCode]
+        case .ghProxy: [.ghProxy]
+        case .ghFast: [.ghFast]
+        case .jsDelivr: [.jsDelivr]
+        }
+    }
+
+    public var label: String {
+        switch self {
+        case .automatic: "自动（推荐）"
+        case .raw: "仅 GitHub 原站"
+        default: endpoints[0].label
+        }
+    }
+}
+
+public enum RuleEndpoint: String, Codable, Sendable, CaseIterable {
+    case raw, gitCode, jsDelivr, ghProxy, ghFast
 
     var root: String {
         switch self {
         case .raw: return RuleRepository.official
+        case .ghProxy: return "https://gh-proxy.org/" + RuleRepository.official
+        case .ghFast: return "https://ghfast.top/" + RuleRepository.official
         case .gitCode: return "https://raw.gitcode.com/gh_mirrors/ka/KazumiRules/raw/main/"
         case .jsDelivr: return "https://cdn.jsdelivr.net/gh/Predidit/KazumiRules@main/"
         }
     }
 
     var host: String { URL(string: root)?.host ?? "" }
-    var label: String {
+    public var label: String {
         switch self {
         case .raw: return "GitHub Raw"
+        case .ghProxy: return "gh-proxy"
+        case .ghFast: return "ghfast"
         case .gitCode: return "GitCode"
         case .jsDelivr: return "jsDelivr"
         }
@@ -26,8 +55,8 @@ enum RuleEndpoint: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// A mirror can only serve an exact, locally reviewed publication. Updating
-/// this list requires reviewing the upstream Git commit and rebuilding the app.
+/// Known file digests add a content check for that publication. Newly published
+/// indexes remain eligible, with index revalidation on the same source.
 struct RulePublication: Sendable {
     let index: String
     let files: [String]

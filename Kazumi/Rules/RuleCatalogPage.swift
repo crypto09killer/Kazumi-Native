@@ -6,7 +6,6 @@ struct RuleCatalogPage: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
     @AppStorage("ruleRepository") private var source = ""
-    @AppStorage("allowReviewedRuleMirrors") private var allowMirrors = false
     @State private var forceRefresh = false
     @State private var indexStatus: String?
     @State private var repository: (any RuleCatalogProviding)?
@@ -56,10 +55,14 @@ struct RuleCatalogPage: View {
                     LabeledContent("仓库地址", value: repositoryName)
                 }.disabled(installer.busy)
                 if usesDefault {
-                    Toggle("允许已核验的规则备用入口", isOn: $allowMirrors)
+                    RuleSourceMenu(compact: true)
                         .disabled(installer.busy || confirmation != nil)
-                    Text("允许向 GitCode 和 jsDelivr 请求公开索引和文件名。备用入口只接受本版应用核验过的版本，上游更新后可能暂时仅 GitHub Raw 可用。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Text(
+                        app.network.ruleMode == .automatic
+                            ? "自动在 GitHub Raw、GitCode、jsDelivr、gh-proxy 和 ghfast 中选择。安装前请核对来源和版本。"
+                            : "只访问所选入口。请先核对规则版本与目标域名。"
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
                     if let indexStatus { Text(indexStatus).font(.footnote).foregroundStyle(.secondary) }
                     if !loading && repository != nil {
                         Button("刷新规则索引") { reloadIndex() }.disabled(installer.busy)
@@ -103,7 +106,7 @@ struct RuleCatalogPage: View {
                             apply: { kind in
                                 let plan = CatalogPlan(
                                     kind, from: [item], base: repository.base, installed: store.rules, single: true)
-                                start(plan, repository: repository)
+                                confirmation = plan
                             }
                         )
                         .disabled(store.loadError != nil)
@@ -120,11 +123,10 @@ struct RuleCatalogPage: View {
         .navigationDestination(item: $selected) { item in
             if let repository { CatalogInstall(item: item, repository: repository) }
         }
-        .onChange(of: allowMirrors) { _, _ in
+        .onChange(of: app.network.ruleMode) { _, _ in
             guard usesDefault else { return }
             selected = nil
             confirmation = nil
-            CatalogRouting.shared.resetHealth()
             reloadIndex()
         }
         .onChange(of: source) { _, _ in
@@ -179,9 +181,7 @@ struct RuleCatalogPage: View {
                 if let repository { start(plan, repository: repository) }
             }
         } message: { plan in
-            Text(
-                "将从 \(repositoryName) \(plan.kind.rawValue) \(plan.items.count) 条规则。\n\n仅下载并校验规则文件。新规则可用时将启用，更新若改变目标域名会暂停使用。"
-            )
+            Text(plan.preview(repository: repositoryName, mode: app.network.ruleMode))
         }
         .statusMessage($error)
     }
@@ -247,7 +247,7 @@ struct RuleCatalogPage: View {
                 Button("重试失败项", systemImage: "arrow.clockwise") {
                     let retry = index.filter { result.failed[$0.id] != nil }
                     let plan = CatalogPlan(.retry, from: retry, base: repository.base, installed: store.rules)
-                    if plan.items.isEmpty { installer.clearResult() } else { start(plan, repository: repository) }
+                    if plan.items.isEmpty { installer.clearResult() } else { confirmation = plan }
                 }.accessibilityIdentifier("catalogRetry")
             }
         }
@@ -351,6 +351,9 @@ private struct CatalogRow: View {
                         #else
                     .font(.caption).foregroundStyle(.secondary)
                         #endif
+                    if let source = existing?.repositorySource {
+                        Text("已安装文件来自 " + source.label).font(.caption).foregroundStyle(.secondary)
+                    }
                     if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

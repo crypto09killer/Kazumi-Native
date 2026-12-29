@@ -16,7 +16,7 @@ extension SourceRule {
                 return RuleHit(title: String(title.prefix(300)), source: value)
             }.unique()
         }
-        let html = try HTMLDocument(data)
+        let html = try HTMLDocument(data, declared: textEncoding)
         defer { withExtendedLifetime(html) {} }
         try requireVerified(html)
         let rows = try html.query(selector("searchList"), limit: 500)
@@ -25,7 +25,7 @@ extension SourceRule {
             try Task.checkCancellation()
             let name = try html.value(title, in: row)
             let href = try html.value(link, in: row, attribute: "href")
-            guard !name.isEmpty, !href.isEmpty, href.utf8.count <= 8192 else { return nil }
+            guard !name.isEmpty, !href.isEmpty, !href.hasPrefix("#"), href.utf8.count <= 8192 else { return nil }
             return RuleHit(title: String(name.prefix(300)), source: href)
         }.unique()
     }
@@ -46,22 +46,24 @@ extension SourceRule {
 
     public func parseRoads(_ data: Data, source: String) throws -> [SourceRoad] {
         if apiChapter { return try apiRoads(JSONValue(data: data), source: source) }
-        let html = try HTMLDocument(data)
+        let html = try HTMLDocument(data, declared: textEncoding)
         defer { withExtendedLifetime(html) {} }
         try requireVerified(html)
         let rows = try html.query(selector("chapterRoads"), limit: 50)
         let links = selector("chapterResult")
+        let page = try? resolve(source)
         var roads: [SourceRoad] = []
         for row in rows {
             try Task.checkCancellation()
             let nodes = try html.query(links, in: row)
-            let episodes = nodes.enumerated().compactMap { i, node -> SourceEpisode? in
-                let href = html.text(node, attribute: "href")
-                guard !href.hasPrefix("#"), let url = try? resolve(href) else { return nil }
-                let title = html.text(node).filter { !$0.isWhitespace }
-                return SourceEpisode(label: title, index: i, url: url)
-            }.unique()
-            if !episodes.isEmpty { roads.append(SourceRoad(name: "线路 \(roads.count + 1)", episodes: episodes)) }
+            var episodes = [SourceEpisode]()
+            for node in nodes {
+                guard let href = html.link(node), let url = try? resolve(href, relativeTo: page) else { continue }
+                episodes.append(SourceEpisode(label: html.episodeLabel(node), index: episodes.count, url: url))
+            }
+            if !episodes.isEmpty {
+                roads.append(SourceRoad(name: "线路 \(roads.count + 1)", episodes: episodes.unique()))
+            }
         }
         return roads
     }

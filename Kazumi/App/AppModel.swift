@@ -394,17 +394,18 @@ final class AppModel {
             return
         }
         sourceLookup = search
+        let started = ContinuousClock.now
         lookup = Task { [weak self] in
             let list = try? await search.next()
             guard let self, !Task.isCancelled, self.sourceLookup === search else { return }
             self.sourceLookup = nil
             self.lookup = nil
+            if action == .play {
+                self.network.recordLookup(since: started, playlist: list?.id, failure: search.lastFailure)
+            }
             if let list {
                 self.start(list)
             } else {
-                let log = PlaybackObservations(local: false, matched: false)
-                log.fail(search.lastFailure ?? PlaybackFailure(.matching, .init(.noMatch)))
-                self.network.playback = log
                 self.sheet = .sources(search.manualRequest)
             }
         }

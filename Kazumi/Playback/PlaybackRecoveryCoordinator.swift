@@ -62,9 +62,9 @@ final class PlaybackRecoveryCoordinator {
                 guard !Task.isCancelled, let self, let session else { break }
                 let snapshot = routing.snapshot
                 session.engine.updateBuffer(snapshot.path)
-                guard self.work.epoch != snapshot.epoch else { continue }
+                guard self.work.epoch != snapshot.transportEpoch else { continue }
                 let configurationChanged =
-                    self.work.epoch.configurationVersion != snapshot.epoch.configurationVersion
+                    self.work.epoch.configurationVersion != snapshot.transportEpoch.configurationVersion
                 self.cancel()
                 self.renew(snapshot)
                 session.networkChanged(configurationChanged: configurationChanged)
@@ -72,11 +72,17 @@ final class PlaybackRecoveryCoordinator {
         }
     }
 
-    func startEpisode() {
+    func startEpisode(renewingRelay: Bool = false) {
         watchdog?.cancel()
         cancel()
-        policy.reset()
-        clearFault()
+        if renewingRelay {
+            // Preserve the fault's start time and one-shot refresh allowance
+            // across the new playback generation, until progress is stable.
+            refreshedAddress = true
+        } else {
+            policy.reset()
+            clearFault()
+        }
         renew(CatalogRouting.shared.snapshot)
     }
 
@@ -168,7 +174,7 @@ final class PlaybackRecoveryCoordinator {
 
     func accepts(_ plan: Plan, in session: PlaybackSession) -> Bool {
         session.accepts(plan.token) && work.valid && work.epoch == plan.epoch
-            && CatalogRouting.shared.snapshot.epoch == plan.epoch && !Task.isCancelled
+            && CatalogRouting.shared.snapshot.transportEpoch == plan.epoch && !Task.isCancelled
     }
 
     func compared(_ plan: Plan) {
@@ -229,7 +235,7 @@ final class PlaybackRecoveryCoordinator {
 
     private func checkProgress(_ session: PlaybackSession) {
         let now = clock.now
-        guard work.epoch == CatalogRouting.shared.snapshot.epoch else { return }
+        guard work.epoch == CatalogRouting.shared.snapshot.transportEpoch else { return }
         if session.seeking != nil || session.engine.isSeeking {
             prepareForSeek(session)
             return
@@ -252,8 +258,13 @@ final class PlaybackRecoveryCoordinator {
         let prepared = false
         #endif
         let hadFault = policy.deadline != nil
+        // A relay can fail ahead of the playhead. Do not restart it while
+        // playback advances, or speculate on any other site or episode.
+        let relay = session.engine.usesRelay
+        let relayFailure = session.engine.relayFailure
+        let expired = relayFailure?.stage == .segment && relayFailure?.reason.status == 410
         let action = policy.observe(
-            position: point, stalled: session.stalled, failed: session.engine.problem != nil,
+            position: point, stalled: session.stalled && (!relay || expired), failed: session.engine.problem != nil,
             prepared: prepared, now: now)
         if hadFault && policy.deadline == nil { clearFault() }
         if failure != nil {
@@ -270,8 +281,43 @@ final class PlaybackRecoveryCoordinator {
             cancelHandoff()
             exhausted(session)
         case .attempt(let deadline):
+            if relay {
+                guard now >= deadline, expired, let relayFailure, session.canRefreshAddress else { return }
+                renewRelay(session, failure: relayFailure, at: now)
+                return
+            }
             guard recovery == nil, let plan = session.selectionPlan(recovering: true) else { return }
             recover(session, plan: plan, notBefore: deadline)
+        }
+    }
+
+    private func renewRelay(_ session: PlaybackSession, failure: PlaybackFailure, at now: PlaybackClock.Instant) {
+        guard let end = policy.deadline else { return }
+        guard policy.takeRefresh(at: now) else {
+            session.failOpening(failure, preserveCheckpoint: true)
+            return
+        }
+        let resume = session.recoveryPosition
+        session.save(playbackPosition: resume)
+        session.open(
+            session.index, resume: resume, keepChoice: true,
+            continuing: RequestBudget(min(.seconds(15), end - now), timer: clock), renewingRelay: true)
+    }
+
+    // An HLS clock can advance across a missing fragment after a successful
+    // seek. Confirm playable data at the saved point before accepting frames.
+    func acceptsResume(_ session: PlaybackSession, at point: Double) -> Bool {
+        let engine = session.engine
+        guard refreshedAddress, engine.usesRelay else { return true }
+        guard !engine.isSeeking, let item = engine.player.currentItem else { return false }
+        switch engine.relayResumeResult {
+        case .success:
+            return MediaPreview.bufferedSeconds(item, at: point) >= 0.3
+        case .failure(let failure):
+            session.failOpening(failure, preserveCheckpoint: true)
+            return false
+        case nil:
+            return false
         }
     }
 

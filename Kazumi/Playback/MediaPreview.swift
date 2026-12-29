@@ -145,6 +145,7 @@ struct MediaPreview {
             try await Task.sleep(for: .milliseconds(20))
         }
         let duration = item.duration.seconds
+        let playlist = (item.asset as? AVURLAsset)?.url.pathExtension.lowercased() == "m3u8"
         let seek = Seek()
         if point > 0 || item.currentTime().seconds > 0.15 {
             player.seek(
@@ -165,6 +166,17 @@ struct MediaPreview {
             // Wait for a completed seek, a running clock and a visible frame.
             let time = item.currentTime().seconds
             if seek.finished == true, time.isFinite, time > point + 0.01, layer.isReadyForDisplay {
+                // AVPlayer may display the next segment while its clock still
+                // points into a missing opening. Recovery checks a longer cushion below.
+                if !target.recovering, item.duration.isNumeric, bufferedSeconds(item, at: point) == 0 {
+                    if item.loadedTimeRanges.contains(where: { $0.timeRangeValue.start.seconds > point }) {
+                        throw await PlaybackFailure.media(item, at: .segment)
+                    }
+                    if playlist {
+                        try await waitForMedia(.segment)
+                        continue
+                    }
+                }
                 #if os(macOS)
                 guard time - point < 1 else { throw MediaError.unexpectedData }
                 #else

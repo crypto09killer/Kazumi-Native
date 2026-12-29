@@ -19,10 +19,22 @@ public struct SourceEpisode: Codable, Hashable, Identifiable, Sendable {
         if title == nil { generatedName = true }
     }
 
+    /// Accept complete written ordinals only. Plain Chinese numerals can be
+    /// part of a title, a season or a special, so both markers are mandatory.
+    private static func writtenOrdinal(_ label: String) -> Int? {
+        guard label.first == "第",
+            let match = label.wholeMatch(of: /第\s*([一二三四五六七八九十]{1,3})\s*[集话話回]/)
+        else { return nil }
+        let parts = match.1.split(separator: "十", omittingEmptySubsequences: false)
+        if parts.count == 1, parts[0].count == 1 { return parts[0].first?.wholeNumberValue }
+        guard parts.count == 2, parts[0].count <= 1, parts[1].count <= 1 else { return nil }
+        return (parts[0].first?.wholeNumberValue ?? 1) * 10 + (parts[1].first?.wholeNumberValue ?? 0)
+    }
+
     public static func bareNumber(in name: String) -> Int? {
         let label = name.trimmed.folding(options: .widthInsensitive, locale: nil).lowercased()
         let ordinal = label.wholeMatch(of: /(?:第\s*|ep(?:isode)?\.?\s*)?([0-9]+)(?:\s*(?:集|话|話|回))?/)
-        return ordinal.flatMap { Int($0.1) }
+        return ordinal.flatMap { Int($0.1) } ?? writtenOrdinal(label)
     }
 
     /// A generated row number, trailer, range or special isn't proof of an episode.
@@ -32,6 +44,7 @@ public struct SourceEpisode: Codable, Hashable, Identifiable, Sendable {
 
     public var number: Int? {
         let text = name.trimmed.folding(options: .widthInsensitive, locale: nil).lowercased()
+        if let number = Self.writtenOrdinal(text) { return number }
         let prefix = text.replacingOccurrences(
             of: #"^(?:第\s*|ep(?:isode)?\.?\s*)"#, with: "", options: .regularExpression)
         let digits = prefix.prefix(while: { $0.isNumber })
@@ -41,7 +54,7 @@ public struct SourceEpisode: Codable, Hashable, Identifiable, Sendable {
         }
         let trimmed = rest.drop(while: \.isWhitespace)
         if let suffix = trimmed.first {
-            guard !"pki年月日×x".contains(suffix) else { return nil }
+            guard !suffix.isNumber, !".pki年月日×x".contains(suffix) else { return nil }
             if "-–—~至".contains(suffix), trimmed.dropFirst().drop(while: \.isWhitespace).first?.isNumber == true {
                 return nil
             }
@@ -77,12 +90,31 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
     public var canExecute: Bool {
         guard WebAddress.allowed(base), !isExample else { return false }
         let search = apiSearch ? searchConfig["request"]["url"].text : raw["searchURL"].text
-        let urls = [search] + (apiChapter ? [chapterConfig["request"]["url"].text] : [])
-        return urls.allSatisfy { candidate in
-            guard let url = URL(string: candidate), WebAddress.allowed(url) else { return false }
-            return url.host?.lowercased().hasSuffix(".invalid") == false
-        }
+        let post = apiSearch ? searchConfig["request"]["method"].text.uppercased() == "POST" : raw["usePost"].flag
+        guard let endpoint = endpointURL(search), WebAddress.allowed(endpoint),
+            endpoint.host?.lowercased().hasSuffix(".invalid") == false,
+            !post || WebAddress.sameOrigin(base, endpoint)
+        else { return false }
+        guard apiChapter else { return true }
+        guard let chapter = endpointURL(chapterConfig["request"]["url"].text) else { return false }
+        return WebAddress.allowed(chapter) && chapter.host?.lowercased().hasSuffix(".invalid") == false
     }
+
+    /// Treat the configured site prefix as a directory, including when the
+    /// publisher omitted its final slash. Keep the raw JSON intact for export.
+    private var directory: URL {
+        base.hasDirectoryPath || !base.pathExtension.isEmpty
+            ? base : base.appendingPathComponent("", isDirectory: true)
+    }
+
+    func endpointURL(_ input: String) -> URL? {
+        guard let raw = input.nonEmpty, !raw.contains("\\"), raw.utf8.count < 16384,
+            let url = URL(string: raw, relativeTo: directory)?.absoluteURL,
+            url.user == nil, url.password == nil, url.fragment == nil
+        else { return nil }
+        return url
+    }
+
     public var useWebView: Bool { raw["useWebview"] != .bool(false) }
     public var userAgent: String? { raw["userAgent"].text.nonEmpty }
     public var referrer: String? { raw["referer"].text.nonEmpty }
@@ -92,7 +124,7 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
             raw["searchURL"], raw["searchApiConfig"]["request"]["url"], raw["searchApiConfig"]["sourceTemplate"],
             raw["chapterApiConfig"]["request"]["url"], raw["chapterApiConfig"]["episodePage"]["url"],
         ] {
-            if let host = URL(string: item.text)?.host() { hosts.insert(host) }
+            if let host = endpointURL(item.text)?.host() { hosts.insert(host) }
         }
         return hosts.sorted()
     }
@@ -148,7 +180,7 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
                 throw MediaError.message("详情模板需要使用 @source。")
             }
         } else {
-            guard let searchEndpoint = URL(string: raw["searchURL"].text.trimmed),
+            guard let searchEndpoint = endpointURL(raw["searchURL"].text),
                 searchEndpoint.host()?.nonEmpty != nil,
                 ["http", "https"].contains(searchEndpoint.scheme?.lowercased())
             else {
@@ -185,7 +217,7 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
     }
 
     private func validateRequest(_ req: JSONValue) throws {
-        guard let path = req["url"].text.nonEmpty, let url = URL(string: path), url.host()?.nonEmpty != nil,
+        guard let path = req["url"].text.nonEmpty, let url = endpointURL(path), url.host()?.nonEmpty != nil,
             ["http", "https"].contains(url.scheme?.lowercased()),
             ["", "GET", "POST"].contains(req["method"].text.uppercased()),
             ["", "none", "json", "form"].contains(req["bodyType"].text.lowercased())
@@ -259,6 +291,7 @@ public struct CatalogRule: Identifiable, Codable, Hashable, Sendable {
     public let lastUpdate: Int?
     public let antiCrawlerEnabled: Bool?
     var receipt: RuleReceipt? = nil
+    public var indexSource: RuleEndpoint? { receipt?.source }
 
     enum CodingKeys: String, CodingKey {
         case name, version, lastUpdate, antiCrawlerEnabled
@@ -342,14 +375,16 @@ extension SourceRule {
             with: "[contains(@$1,$2)]", options: .regularExpression)
     }
 
-    func resolve(_ value: String) throws -> URL {
-        guard !value.trimmed.isEmpty, value.utf8.count < 16_384 else { throw MediaError.badAddress }
+    func resolve(_ raw: String, relativeTo page: URL? = nil) throws -> URL {
+        guard let value = raw.nonEmpty, !value.hasPrefix("#"), !value.contains("\\"),
+            value.utf8.count < 16_384
+        else { throw MediaError.badAddress }
         if var c = URLComponents(string: value), c.scheme == "http", c.host == base.host(), c.port == base.port,
             base.scheme == "https"
         {
             c.scheme = "https"
             return try WebAddress.checked(c.string ?? "")
         }
-        return try WebAddress.checked(value, relativeTo: base)
+        return try WebAddress.checked(value, relativeTo: page ?? directory)
     }
 }

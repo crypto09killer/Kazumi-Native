@@ -24,6 +24,9 @@ import Testing
         #expect(PlaybackNetwork.forwardBuffer(mixed, lowPower: false) == 6)
         #expect(PlaybackNetwork.forwardBuffer(constrained, lowPower: false) == 4)
         #expect(PlaybackNetwork.forwardBuffer(wifi, lowPower: true) == 4)
+        #expect(PlaybackNetwork.forwardBuffer(wifi, lowPower: false, thermal: .serious) == 4)
+        #expect(PlaybackNetwork.forwardBuffer(mixed, lowPower: false, thermal: .critical) == 4)
+        #expect(PlaybackNetwork.forwardBuffer(wifi, lowPower: false, thermal: .fair) == 16)
         #expect(PlaybackNetwork.forwardBuffer(nil, lowPower: false) == 0)
     }
 }

@@ -23,6 +23,11 @@ files = {"/" + path.name: path.read_bytes() for path in root.iterdir()
 files.update({"/Master.m3u8": master, "/Dusk.mp4": movie.read_bytes(),
               "/Slow.mp4": movie.read_bytes(), "/Paced.mp4": movie.read_bytes(), "/ready": b"kazumi-local-v1"})
 assert "/Dusk.m3u8" in files and "/init.mp4" in files
+# N06. The first manifest accepts HEAD, but its opening segment is gone.
+# Release the GET-only alternative after the player actually asks for that segment.
+opening_failed = threading.Event()
+files["/NoOpening.m3u8"] = files["/Dusk.m3u8"].replace(b"\n0.m4s", b"\ngone.m4s", 1)
+files["/GetOnly.m3u8"] = files["/Dusk.m3u8"]
 # Play the opening eight seconds normally, then hold the third media segment.
 # Only this playlist sees the delay, including when download tests run next.
 files["/Wait.m3u8"] = files["/Dusk.m3u8"].replace(b"\n2.m4s", b"\nwaiting.m4s", 1)
@@ -58,7 +63,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(403)
 
     def send_data(self, head):
+        if self.path == "/gone.m4s" and not head:
+            print("GET opening segment 410", flush=True)
+            opening_failed.set()
+            self.send_error(410)
+            return
         print(self.command, self.path if self.path in files else "missing", flush=True)
+        if self.path == "/NoOpening.m3u8" and head:
+            opening_failed.clear()
+        if self.path == "/GetOnly.m3u8":
+            if head:
+                self.send_error(405)
+                return
+            if not opening_failed.wait(4):
+                self.send_error(503)
+                return
         if self.path not in files:
             self.send_error(404)
             return

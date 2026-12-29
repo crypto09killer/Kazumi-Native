@@ -30,28 +30,123 @@ private actor RuleFixture {
     }
 
     nonisolated func repo(
-        _ address: String = "", mirrors: Bool = true, store: RuleSnapshotStore? = nil,
+        _ address: String = "", mirrors: Bool = true, mode: RuleSourceMode? = nil, store: RuleSnapshotStore? = nil,
         refresh: Bool = false, publication: RulePublication = pin, date: Date = Date()
     ) throws -> RuleRepository {
         try RuleRepository(
-            address, allowMirrors: mirrors, store: store, refresh: refresh,
+            address, mode: mode ?? (mirrors ? .automatic : .raw), store: store, refresh: refresh,
             http: HTTPClient(routing: CatalogRouting(), transport: { try await self.send($0, $1) }),
             publication: publication, now: { date })
     }
 }
 
 @Suite struct RuleRecoveryTests {
+    @Test func pinnedSourceFollowsNewPublicationsWithoutSharingCustomPaths() async throws {
+        for (mode, endpoint) in [
+            (RuleSourceMode.ghProxy, RuleEndpoint.ghProxy), (.ghFast, .ghFast),
+            (.gitCode, .gitCode), (.jsDelivr, .jsDelivr),
+        ] {
+            let server = RuleFixture()
+            await server.set(endpoint, index: .success(index), file: .success(file))
+            let repo = try server.repo(mode: mode, publication: .reviewed)
+            let catalog = try await repo.catalog()
+            let item = try #require(catalog.rules.first)
+            let (installed, origin) = try await repo.verifiedDownload(item)
+            #expect(catalog.source == endpoint.label && origin == endpoint && installed.version == item.version)
+            #expect(await server.calls == ["index.json", "Test.json", "index.json"].map { endpoint.root + $0 })
+            await server.set(
+                endpoint, index: .success(Data(#"[{"name":"Test","version":"1.1"}]"#.utf8)),
+                file: .success(file))
+            await #expect(throws: NetworkFailure(.ruleMismatch)) { try await repo.download(item) }
+            #expect(await server.calls.allSatisfy { $0.hasPrefix(endpoint.root) })
+        }
+        #expect(RuleSourceMode.automatic.endpoints == [.raw, .gitCode, .jsDelivr, .ghProxy, .ghFast])
+        #expect(RuleEndpoint.ghFast.root == "https://ghfast.top/" + RuleRepository.official)
+        #expect(RuleEndpoint.ghProxy.root == "https://gh-proxy.org/" + RuleRepository.official)
+    }
+
+    @Test func changingTheSourceBeforeConfirmationRejectsAnOldProvider() async throws {
+        let server = RuleFixture()
+        let routing = CatalogRouting()
+        let client = HTTPClient(routing: routing) { try await server.send($0, $1) }
+        await server.set(.raw, index: .success(index), file: .success(file))
+        let repo = try RuleRepository(mode: .automatic, http: client, publication: pin)
+        let item = try #require(try await repo.index().first)
+        routing.setRuleMode(.ghFast)
+        await #expect(throws: CancellationError.self) { try await repo.download(item) }
+        #expect(await server.calls == [RuleEndpoint.raw.root + "index.json"])
+        await server.set(.ghFast, index: .success(index), file: .success(file))
+        let current = try RuleRepository(http: client, publication: pin)
+        #expect(try await current.catalog().source == "ghfast")
+        #expect(await server.calls.last == RuleEndpoint.ghFast.root + "index.json")
+    }
+
+    @Test func automaticRotationIncludesBothPrefixServicesWithoutExceedingThreeAttempts() async throws {
+        let server = RuleFixture()
+        for source in [RuleEndpoint.raw, .gitCode, .jsDelivr] {
+            await server.set(source, index: .failure(.init(.connect)))
+        }
+        await server.set(.ghProxy, index: .success(html))
+        await server.set(.ghFast, index: .success(index), file: .success(file))
+        let repo = try server.repo(publication: .reviewed)
+        await #expect(throws: NetworkFailure(.connect)) { try await repo.catalog() }
+        #expect(await server.calls.count == 3)
+        let catalog = try await repo.catalog()
+        #expect(catalog.source == "ghfast")
+        #expect(
+            await server.calls.suffix(2) == [
+                RuleEndpoint.ghProxy.root + "index.json", RuleEndpoint.ghFast.root + "index.json",
+            ])
+        let item = try #require(catalog.rules.first)
+        #expect(try await repo.verifiedDownload(item).1 == .ghFast)
+        await server.set(.ghProxy, index: .success(index), file: .success(file))
+        let before = await server.calls.count
+        #expect(try await repo.catalog().source == "ghfast")
+        #expect(await server.calls.count == before + 1)
+    }
+
+    @Test func mutableMirrorRejectsHtmlAndLocalTargetsBeforeReturningVerifiedContent() async throws {
+        let server = RuleFixture()
+        let invalid = String(decoding: file, as: UTF8.self).replacingOccurrences(
+            of: "example.org", with: "127.0.0.1")
+        await server.set(.raw, index: .failure(.init(.tls)))
+        await server.set(.gitCode, index: .success(index), file: .success(Data(invalid.utf8)))
+        await server.set(.jsDelivr, index: .success(index), file: .success(file))
+        let repo = try server.repo(publication: .reviewed)
+        let item = try #require(try await repo.index().first)
+        #expect(item.indexSource == .gitCode)
+        let (_, source) = try await repo.verifiedDownload(item)
+        #expect(source == .jsDelivr)
+        await server.set(.gitCode, index: .success(index), file: .success(html))
+        let only = try server.repo(mode: .gitCode, publication: .reviewed)
+        await #expect(throws: NetworkFailure(.invalidData)) { try await only.download(item) }
+    }
+
     @Test func diagnosticChecksTheFileWithoutInstallingOrWritingASnapshot() async throws {
         let server = RuleFixture()
         await server.set(.raw, index: .success(index), file: .success(file))
         let client = HTTPClient(routing: CatalogRouting()) { try await server.send($0, $1) }
         let url = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let store = RuleSnapshotStore(file: url)
-        let results = try await PublicNetworkProbes(http: client).rules("", allowMirrors: false, store: store)
+        let results = try await PublicNetworkProbes(http: client).rules("", mode: .raw, store: store)
         #expect(results.map(\.result) == [.absent, .validated, .validated])
         #expect(results.last?.target == .github)
         #expect(await server.calls.count == 3)
         #expect(await store.bytes() == 0)
+    }
+
+    @Test func fileProbeIncludesRejectedPublicationWithoutCountingVerificationTwice() async throws {
+        let server = RuleFixture()
+        await server.set(.raw, index: .success(index), file: .failure(.init(.connect)))
+        await server.set(.gitCode, index: .success(Data(#"[{"name":"Test","version":"1.1"}]"#.utf8)))
+        await server.set(.jsDelivr, index: .success(index), file: .success(file))
+        let client = HTTPClient(routing: CatalogRouting()) { try await server.send($0, $1) }
+        let results = try await PublicNetworkProbes(http: client).rules("", mode: .automatic)
+        #expect(results.first?.attemptedTargets == [.github])
+        let row = try #require(results.last)
+        #expect(row.result == .validated && row.target == .jsDelivr)
+        #expect(row.attemptedTargets == [.github, .gitCode, .jsDelivr])
+        #expect(await !server.calls.contains(RuleEndpoint.gitCode.root + "Test.json"))
     }
 
     @Test func thirdEndpointRecoversAndProvidesTheSelectedFile() async throws {
@@ -104,7 +199,7 @@ private actor RuleFixture {
     @Test func movingOriginMustStillMatchAtInstallTime() async throws {
         let server = RuleFixture()
         await server.set(.raw, index: .success(index), file: .success(file))
-        let repo = try server.repo(publication: .reviewed)
+        let repo = try server.repo(mirrors: false, publication: .reviewed)
         let item = try #require(try await repo.index().first)
         #expect(try await repo.download(item).version == "1.0")
         await server.set(.raw, index: .success(html), file: .success(file))
@@ -173,8 +268,8 @@ private actor RuleFixture {
         #expect(await server.calls.count == 1)
     }
 
-    @Test func serverRateLimitAndCertificateErrorsNeverStartMirrors() async throws {
-        for problem in [NetworkFailure.http(429), .http(401), .http(403), .init(.tls)] {
+    @Test func serverLimitsAuthenticationAndProxyTLSFailuresNeverStartMirrors() async throws {
+        for problem in [NetworkFailure.http(429), .http(401), .http(403), .init(.tls, proxy: true)] {
             let server = RuleFixture()
             await server.set(.raw, index: .failure(problem))
             await server.set(.jsDelivr, index: .success(index), file: .success(file))
@@ -295,7 +390,7 @@ private actor RuleFixture {
         let server = RuleFixture()
         let http = HTTPClient(routing: CatalogRouting(.invalid), transport: { try await server.send($0, $1) })
         let repo = try RuleRepository(
-            "https://example.org/rules/", allowMirrors: true, http: http, publication: pin)
+            "https://example.org/rules/", mode: .automatic, http: http, publication: pin)
         await #expect(throws: NetworkFailure(.policy, proxy: true)) { try await repo.catalog() }
         #expect(await server.calls.isEmpty)
     }

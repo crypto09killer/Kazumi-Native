@@ -12,7 +12,12 @@ extension UserDefaults {
             let domain =
                 (Bundle.main.bundleIdentifier ?? "app.kazuminative.viewer") + ".tests."
                 + LocalFiles.root.lastPathComponent
-            if let isolated = UserDefaults(suiteName: domain) { return isolated }
+            if let isolated = UserDefaults(suiteName: domain) {
+                if !ProcessInfo.processInfo.arguments.contains("-fixtureNetworkNotice") {
+                    isolated.register(defaults: [ArtworkNetworkPreferences.noticeKey: true])
+                }
+                return isolated
+            }
         }
         #endif
         return .standard
@@ -213,6 +218,8 @@ struct InstalledRule: Codable, Identifiable, Sendable {
     var rule: SourceRule
     var enabled: Bool
     var previous: SourceRule?
+    var repositorySource: RuleEndpoint?
+    var previousSource: RuleEndpoint?
     var id: String { rule.id }
 }
 
@@ -278,7 +285,10 @@ final class RuleStore {
         defaults.set(rule.id, forKey: "lastSuccessfulSource")
     }
 
-    func install(_ incoming: [SourceRule], replacing oldID: String? = nil) throws {
+    func install(
+        _ incoming: [SourceRule], replacing oldID: String? = nil,
+        sources: [String: RuleEndpoint] = [:]
+    ) throws {
         var next = rules
         guard !incoming.isEmpty, incoming.unique().count == incoming.count else {
             throw MediaError.message("请选择没有同名冲突的规则。")
@@ -298,9 +308,10 @@ final class RuleStore {
                 guard old.rule != item else { continue }
                 let sameHosts = Set(old.rule.targets) == Set(item.targets)
                 next[index] = InstalledRule(
-                    rule: item, enabled: old.enabled && active && sameHosts, previous: old.rule)
+                    rule: item, enabled: old.enabled && active && sameHosts, previous: old.rule,
+                    repositorySource: sources[item.id], previousSource: old.repositorySource)
             } else {
-                next.append(InstalledRule(rule: item, enabled: active))
+                next.append(InstalledRule(rule: item, enabled: active, repositorySource: sources[item.id]))
             }
         }
         try save(next)
@@ -314,7 +325,9 @@ final class RuleStore {
         let enabled =
             old.enabled && !previous.deprecated && previous.canExecute
             && Set(old.rule.targets) == Set(previous.targets)
-        next[index] = InstalledRule(rule: previous, enabled: enabled, previous: old.rule)
+        next[index] = InstalledRule(
+            rule: previous, enabled: enabled, previous: old.rule,
+            repositorySource: old.previousSource, previousSource: old.repositorySource)
         try save(next)
     }
     func enable(_ id: String, _ enabled: Bool) throws {

@@ -17,13 +17,21 @@ private final class CapturedText: NSObject, @preconcurrency AVPlayerItemLegibleO
 final class HLSSelectionTests: XCTestCase {
     #if DEBUG && (targetEnvironment(simulator) || os(macOS))
     func testRelayDecodesTracksSeeksAndRetires() async throws {
+        try await checkRelay(expiring: false)
+    }
+
+    func testExpiredRelayRefreshesSameEpisodeOnce() async throws {
+        try await checkRelay(expiring: true)
+    }
+
+    private func checkRelay(expiring: Bool) async throws {
         let base = try XCTUnwrap(URL(string: "http://127.0.0.1:18374/"))
         let http = URLSession(configuration: .ephemeral)
         defer { http.invalidateAndCancel() }
         let ready = try? await http.data(for: URLRequest(url: base.appending(path: "ready"), timeoutInterval: 2))
         try XCTSkipUnless(ready?.0 == Data("kazumi-local-v1".utf8), "需要运行 OfflineFixture.py")
         try await PlaybackLab.withSample { lab in
-            try await lab.relayPlayback { path in
+            try await lab.relayPlayback(expiring: expiring) { path in
                 let (data, response) = try await http.data(from: base.appendingPathComponent(path))
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                     throw PlaybackProbeFailure("缺少分轨样片")

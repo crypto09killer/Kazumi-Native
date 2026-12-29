@@ -1,8 +1,8 @@
 import Foundation
 
 /// Explicit, read-only checks. No user query, media URL, arbitrary image or
-/// account input is accepted. The only configurable resource is the user's
-/// current rule repository, which uses the normal repository policy.
+/// account input is accepted. The configured metadata and repository sources
+/// obey the same selection and validation as ordinary requests.
 public struct PublicNetworkProbes: Sendable {
     private typealias Row = NetworkDiagnostic
     private let source: HTTPClient
@@ -37,7 +37,9 @@ public struct PublicNetworkProbes: Sendable {
             var status: Int?
             do {
                 let validated = try await withThrowingTaskGroup(of: (T, Row.Target).self) { tasks in
-                    tasks.addTask { try await operation() }
+                    tasks.addTask {
+                        try await DiagnosticMetrics.$phase.withValue(step) { try await operation() }
+                    }
                     tasks.addTask {
                         try await Task.sleep(for: limit); throw URLError(.timedOut)
                     }
@@ -56,21 +58,22 @@ public struct PublicNetworkProbes: Sendable {
                 status = failure.status
             }
             try check()
-            let evidence = meter.take(step, target: selected)
+            let (evidence, order) = meter.take(step, target: selected)
             let row = Row(
-                step, target: selected ?? evidence?.target ?? .unknown,
+                step, target: selected ?? evidence?.target ?? (order.count == 1 ? order[0] : .unknown),
                 mode: mode, result: result, proxyObserved: evidence?.proxy ?? false,
                 status: status ?? evidence?.status, elapsed: start.duration(to: .now),
-                networkMilliseconds: evidence?.milliseconds)
+                networkMilliseconds: evidence?.milliseconds, attemptedTargets: order)
             return (value, row)
         }
     }
 
     public func calendar() async throws -> NetworkDiagnostic {
         let run = Run(source)
-        let (_, row) = try await run.measure(.calendar, target: .catalog, limit: .seconds(8)) {
-            _ = try await Bangumi(http: run.http).calendar()
-            return (true, .catalog)
+        let (_, row) = try await run.measure(.calendar, limit: .seconds(8)) {
+            let api = Bangumi(http: run.http).scoped()
+            _ = try await api.calendar()
+            return (true, api.operation?.target ?? .unknown)
         }
         return row
     }
@@ -118,7 +121,7 @@ public struct PublicNetworkProbes: Sendable {
     }
 
     public func rules(
-        _ address: String, allowMirrors: Bool, store: RuleSnapshotStore? = nil,
+        _ address: String, mode: RuleSourceMode, store: RuleSnapshotStore? = nil,
         includeFile: Bool = true
     ) async throws -> [NetworkDiagnostic] {
         let run = Run(source)
@@ -130,7 +133,7 @@ public struct PublicNetworkProbes: Sendable {
         if official, store != nil {
             let now = Date()
             let state: Row.Result
-            if let prior, prior.usable(at: now), previous != nil, allowMirrors || prior.source == .raw {
+            if let prior, prior.usable(at: now), previous != nil, mode.endpoints.contains(prior.source) {
                 state = now.timeIntervalSince(prior.date) < 6 * 3600 ? .cached : .stale
             } else {
                 state = .absent
@@ -144,7 +147,7 @@ public struct PublicNetworkProbes: Sendable {
             .index, target: official ? nil : .custom, limit: .seconds(10)
         ) {
             let repository = try RuleRepository(
-                address.trimmed, allowMirrors: allowMirrors,
+                address.trimmed, mode: mode,
                 refresh: true, http: run.http, publication: .reviewed)
             let catalog = try await repository.catalog()
             if let previous { try catalog.checkVersions(against: previous) }

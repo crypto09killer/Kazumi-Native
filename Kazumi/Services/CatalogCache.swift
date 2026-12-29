@@ -2,6 +2,16 @@ import CryptoKit
 import Foundation
 import KazumiCore
 
+extension PublicCatalogSources {
+    /// Mirror-compatible replies share a separate namespace. Switching back
+    /// never promotes a mirror's cache to an official response.
+    var cacheNamespace: String? {
+        guard mode != .original, let mirror else { return nil }
+        return SHA256.hash(data: Data(mirror.absoluteString.utf8)).prefix(16)
+            .map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// A completion and the SwiftUI notification can observe the same handover
 /// in either order. Only the first observer should ask for a replacement.
 struct CatalogHandover {
@@ -71,6 +81,8 @@ struct CachedDetail: Codable, Sendable {
 /// A small offline index of successful public metadata responses. The first search page is keyed by every filter.
 actor CatalogCache {
     static let shared = CatalogCache()
+    private let routing: CatalogRouting
+    private let api: Bangumi
     private var files: CacheFiles
     private var root: URL { files.folder }
     private struct PendingEpisodes {
@@ -92,15 +104,20 @@ actor CatalogCache {
 
     func ticket() -> Ticket {
         Ticket(
-            generation: generation, queryGeneration: queryGeneration, epoch: CatalogRouting.shared.snapshot.epoch)
+            generation: generation, queryGeneration: queryGeneration, epoch: routing.snapshot.epoch)
     }
 
     private func current(_ ticket: Ticket?) -> Bool {
         guard let ticket else { return true }
         return !Task.isCancelled && generation == ticket.generation
-            && ticket.epoch == CatalogRouting.shared.snapshot.epoch
+            && ticket.epoch == routing.snapshot.epoch
     }
-    init(root: URL = LocalFiles.cache.appending(path: "CatalogPages", directoryHint: .isDirectory)) {
+    init(
+        root: URL = LocalFiles.cache.appending(path: "CatalogPages", directoryHint: .isDirectory),
+        routing: CatalogRouting = .shared
+    ) {
+        self.routing = routing
+        api = routing === CatalogRouting.shared ? .shared : Bangumi(http: HTTPClient(routing: routing))
         files = CacheFiles(folder: root, suffix: "json", count: 130, bytes: 40 << 20)
     }
 
@@ -109,8 +126,9 @@ actor CatalogCache {
         let key = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         return root.appendingPathComponent("query-" + key + ".json")
     }
-    private func detailURL(_ id: Int) -> URL {
-        root.appendingPathComponent("show-" + String(id) + ".json")
+    private func detailURL(_ id: Int, namespace: String?) -> URL {
+        let prefix = id > 0 ? namespace.map { $0 + "-" } ?? "" : ""
+        return root.appendingPathComponent("show-" + prefix + String(id) + ".json")
     }
     private func read<T: Decodable>(_ url: URL?) -> T? {
         guard let url, let data = try? Data(contentsOf: url) else { return nil }
@@ -130,24 +148,32 @@ actor CatalogCache {
         else { return nil }
         return value
     }
-    private func catalogURL(_ feed: CatalogFeed) -> URL {
-        root.appendingPathComponent("browse-" + feed.rawValue + ".json")
+    private func catalogURL(_ feed: CatalogFeed, namespace: String?) -> URL {
+        let prefix = namespace.map { $0 + "-" } ?? ""
+        return root.appendingPathComponent("browse-" + prefix + feed.rawValue + ".json")
     }
 
     func catalog(_ cursor: CatalogCursor) -> (page: CachedCatalog?, generation: Int) {
-        let cached: CachedCatalog? = read(catalogURL(cursor.feed))
-        // An old daily or annual chart must never be labelled as today's.
-        guard let cached, CatalogFreshness.state(cached.date, validUntil: cached.validUntil) != .expired,
-            cursor.allowsSnapshot(from: cached.cursor), !cached.page.entries.isEmpty,
-            cached.page.next == nil || cached.page.next?.feed == cursor.feed
-        else { return (nil, generation) }
-        return (cached, generation)
+        let namespace = routing.snapshot.catalogSources.cacheNamespace
+        func page(_ scope: String?) -> CachedCatalog? {
+            // Validate before choosing a source. A decodable but expired or
+            // wrong-day mirror page must not hide a valid original.
+            guard let saved: CachedCatalog = read(catalogURL(cursor.feed, namespace: scope)),
+                CatalogFreshness.state(saved.date, validUntil: saved.validUntil) != .expired,
+                cursor.allowsSnapshot(from: saved.cursor), !saved.page.entries.isEmpty,
+                saved.page.next == nil || saved.page.next?.feed == cursor.feed
+            else { return nil }
+            return saved
+        }
+        if let namespace, let saved = page(namespace) { return (saved, generation) }
+        return (page(nil), generation)
     }
 
     func store(_ result: CachedCatalog, generation: Int, epoch: NetworkEpoch? = nil) {
-        if let epoch, epoch != CatalogRouting.shared.snapshot.epoch { return }
+        let snapshot = routing.snapshot
+        if let epoch, epoch != snapshot.epoch { return }
         guard self.generation == generation, !result.page.entries.isEmpty else { return }
-        let url = catalogURL(result.cursor.feed)
+        let url = catalogURL(result.cursor.feed, namespace: snapshot.catalogSources.cacheNamespace)
         if let old: CachedCatalog = read(url), old.date > result.date { return }
         guard result.validUntil.map({ $0 > Date() }) ?? true else {
             try? FileManager.default.removeItem(at: url)
@@ -167,12 +193,18 @@ actor CatalogCache {
         save(page, to: searchURL(options))
     }
     func detail(_ id: Int, at now: Date = Date()) -> CachedDetail? {
-        guard var value: CachedDetail = read(detailURL(id)), value.show.id == id,
-            CatalogFreshness.state(value.date, now: now, validUntil: value.validUntil) != .expired
-        else { return nil }
-        value.discardExpiredCredits(at: now)
-        return value
+        let namespace = routing.snapshot.catalogSources.cacheNamespace
+        func detailIn(_ scope: String?) -> CachedDetail? {
+            guard var value: CachedDetail = read(detailURL(id, namespace: scope)), value.show.id == id,
+                CatalogFreshness.state(value.date, now: now, validUntil: value.validUntil) != .expired
+            else { return nil }
+            value.discardExpiredCredits(at: now)
+            return value
+        }
+        if id > 0, let namespace, let saved = detailIn(namespace) { return saved }
+        return detailIn(nil)
     }
+
     /// Keep the home screen independent of per-subject network calls and private file names.
     func homeHighlights(
         library: MediaLibrary, feed: DiscoveryItems, recent: Bool, suggestions: Bool,
@@ -206,10 +238,12 @@ actor CatalogCache {
     }
     func store(_ update: CachedDetail, ticket: Ticket? = nil) {
         // Local library items use negative IDs. Only network lookups require a public ID.
+        let namespace = routing.snapshot.catalogSources.cacheNamespace
         guard current(ticket), update.show.id != 0 else { return }
+        let destination = detailURL(update.show.id, namespace: namespace)
         if let old = detail(update.show.id), old.date > update.date { return }
         guard update.validUntil.map({ $0 > Date() }) ?? true else {
-            try? FileManager.default.removeItem(at: detailURL(update.show.id))
+            try? FileManager.default.removeItem(at: destination)
             return
         }
         var merged = update
@@ -228,7 +262,8 @@ actor CatalogCache {
         }
         // A no-store response for credits must not evict the fresh episode list.
         merged.discardExpiredCredits()
-        save(merged, to: detailURL(update.show.id))
+        guard current(ticket) else { return }
+        save(merged, to: destination)
     }
     /// The local matcher and the detail screen can ask for the same series a few seconds apart.
     /// Only public identifiers and metadata are used in the shared catalog.
@@ -248,7 +283,7 @@ actor CatalogCache {
             flight = pending
         } else {
             requests[id]?.task.cancel()
-            let api = Bangumi.shared.scoped()
+            let api = self.api.scoped()
             let task = Task {
                 let began = Date()
                 let list = try await api.episodes(id)

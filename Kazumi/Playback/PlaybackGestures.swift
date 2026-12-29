@@ -110,7 +110,8 @@ struct PlaybackGestures: View {
                 else { return }
                 let x = value.translation.width, y = value.translation.height
                 if motion == nil {
-                    if swipeToSeek && abs(x) > 1.45 * abs(y) && session.engine.ready && session.engine.duration > 0
+                    if swipeToSeek && abs(x) > 1.45 * abs(y) && session.engine.hasTimeline
+                        && session.engine.duration > 0
                     {
                         motion = .skip(session.engine.position)
                         session.scrubbing(true)

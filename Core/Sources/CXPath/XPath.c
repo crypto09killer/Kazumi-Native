@@ -80,6 +80,17 @@ void kz_release(KZList *list) {
     if (list) xmlXPathFreeObject((xmlXPathObjectPtr)list);
 }
 
+// An XPath ending in a link attribute selects that value. Its label lives on
+// the owning element. Return a borrowed node in the same document only.
+KZNode *kz_link_element(KZNode *node) {
+    if (!node) return NULL;
+    xmlNodePtr n = (xmlNodePtr)node;
+    if (n->type == XML_ATTRIBUTE_NODE &&
+        (xmlStrEqual(n->name, BAD_CAST "href") || xmlStrEqual(n->name, BAD_CAST "data-href") ||
+         xmlStrEqual(n->name, BAD_CAST "data-url"))) n = n->parent;
+    return n && n->type == XML_ELEMENT_NODE ? (KZNode *)n : NULL;
+}
+
 char *kz_read(KZNode *node, const char *attribute) {
     if (!node) return NULL;
     xmlNodePtr n = (xmlNodePtr)node;

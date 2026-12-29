@@ -6,6 +6,10 @@ import SwiftUI
 final class CatalogNetwork {
     private(set) var route: CatalogRoute
     private(set) var catalogEnabled: Bool
+    private(set) var catalogSources: PublicCatalogSources
+    private(set) var ruleMode: RuleSourceMode
+    private static let sourcesKey = "catalog.sources.v1"
+    private static let rulesKey = "rules.source.v1"
     private static let catalogKey = "catalog.online.v1"
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let key: String
@@ -16,6 +20,15 @@ final class CatalogNetwork {
         self.routing = routing
         self.key = key
         catalogEnabled = defaults.object(forKey: Self.catalogKey) as? Bool ?? true
+        if let saved = defaults.dictionary(forKey: Self.sourcesKey) as? [String: String],
+            let mode = PublicCatalogSources.Mode(rawValue: saved["mode"] ?? ""),
+            let policy = try? PublicCatalogSources(mode: mode, address: saved["address"] ?? "")
+        {
+            catalogSources = policy
+        } else {
+            catalogSources = .init()
+        }
+        ruleMode = Self.ruleMode(in: defaults)
         if defaults.object(forKey: self.key) == nil {
             route = .system
         } else if let data = defaults.data(forKey: self.key),
@@ -26,6 +39,8 @@ final class CatalogNetwork {
             route = .invalid
         }
         routing.select(route)
+        routing.setCatalogSources(catalogSources)
+        routing.setRuleMode(ruleMode)
         routing.setCatalogEnabled(catalogEnabled)
     }
 
@@ -35,6 +50,29 @@ final class CatalogNetwork {
         case .proxy(let proxy): proxy.kind.label
         case .invalid: "请重新配置"
         }
+    }
+
+    static func ruleMode(in defaults: UserDefaults) -> RuleSourceMode {
+        if let raw = defaults.string(forKey: rulesKey) {
+            return RuleSourceMode(rawValue: raw) ?? .raw
+        }
+        if let legacy = defaults.object(forKey: "allowReviewedRuleMirrors") as? Bool, !legacy { return .raw }
+        return .automatic
+    }
+
+    func selectRuleMode(_ mode: RuleSourceMode) {
+        guard ruleMode != mode else { return }
+        defaults.set(mode.rawValue, forKey: Self.rulesKey)
+        ruleMode = mode
+        routing.setRuleMode(mode)
+    }
+
+    func selectCatalogSources(_ sources: PublicCatalogSources) {
+        defaults.set(
+            ["mode": sources.mode.rawValue, "address": sources.mirror?.absoluteString ?? ""],
+            forKey: Self.sourcesKey)
+        catalogSources = sources
+        routing.setCatalogSources(sources)
     }
 
     func setCatalogEnabled(_ enabled: Bool) {
@@ -55,18 +93,56 @@ final class CatalogNetwork {
         routing.select(route)
     }
 
-    @ObservationIgnored var playback: PlaybackObservations?
+    @ObservationIgnored private(set) var playback: PlaybackObservations?
+    @ObservationIgnored private var matchedQueue: (id: UUID, epoch: NetworkEpoch)?
+
+    /// Keep matching and the first frame on one timeline. A queued opening
+    /// can be consumed only once, by the playlist that won this lookup.
+    func recordLookup(
+        since start: PlaybackClock.Instant, playlist: UUID?, failure: PlaybackFailure? = nil,
+        clock: PlaybackClock = .init()
+    ) {
+        let snapshot = routing.snapshot
+        let report = PlaybackObservations(local: false, route: snapshot.route, since: start, clock: clock)
+        matchedQueue = playlist.map { ($0, snapshot.transportEpoch) }
+        if playlist != nil {
+            report.reached(.matching)
+        } else {
+            report.fail(failure ?? PlaybackFailure(.matching, .init(.noMatch)))
+        }
+        playback = report
+    }
+
+    func beginPlayback(playlist: UUID, local: Bool) -> PlaybackObservations {
+        defer { matchedQueue = nil }
+        let snapshot = routing.snapshot
+        if !local, let match = matchedQueue, match.id == playlist, match.epoch == snapshot.transportEpoch,
+            let playback
+        {
+            return playback
+        }
+        let report = PlaybackObservations(local: local, route: snapshot.route)
+        playback = report
+        return report
+    }
 
     func clearHistory() {
         playback = nil
+        matchedQueue = nil
         routing.resetHealth()
     }
 
     func probe(_ draft: CatalogRoute) async throws -> NetworkDiagnostic {
         guard catalogEnabled, routing.snapshot.catalogEnabled else { throw NetworkFailure(.policy) }
-        let client =
-            draft == routing.route && routing === CatalogRouting.shared
-            ? HTTPClient.shared : HTTPClient(routing: CatalogRouting(draft))
+        let client: HTTPClient
+        if draft == routing.route && routing === CatalogRouting.shared {
+            client = .shared
+        } else {
+            let preview = CatalogRouting(draft)
+            preview.setCatalogSources(catalogSources)
+            if let path = routing.snapshot.path { preview.observe(path) }
+            client = HTTPClient(routing: preview)
+        }
         return try await PublicNetworkProbes(http: client).calendar()
     }
 }
@@ -166,7 +242,7 @@ struct CatalogProxySettings: View {
                 Label("公开番剧资料、海报和规则的网络请求", systemImage: "checkmark.circle")
                 Label("视频页面使用按站点隔离的临时会话。账号、同步与个人媒体服务另按系统设置连接。", systemImage: "info.circle")
                 Label(
-                    "指定代理下仅支持已授权的同站 HLS 点播。播放时通过本机临时端口传输，关闭投屏与外部播放。跨站分片、加密清单和无法确认代理出口的视频会停止。",
+                    "指定代理支持已授权的 HLS 点播，包括规则播放页指定的公开 HTTPS 媒体站。播放时通过本机临时端口传输，关闭投屏与外部播放。遇到跨站重定向、加密清单或无法确认代理出口时停止。",
                     systemImage: "lock.shield")
                 Label("系统下载无法保证代理出口，启用指定代理会停止未完成的下载。本地文件和已下载剧集仍可播放。", systemImage: "arrow.down.circle")
                     .foregroundStyle(.secondary)

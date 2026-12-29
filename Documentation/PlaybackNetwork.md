@@ -4,11 +4,15 @@
 
 ## 从匹配到恢复
 
-1. [PlaybackLookup](../Kazumi/Rules/PlaybackLookup.swift) 核对作品和集号。存在歧义时交给用户确认。自动匹配、解析、静音试播和首帧共享 25 秒，手动打开的准备预算为 30 秒。用户主动继续等待或重试可延长等待。单次搜索成功、HEAD 成功或读到清单均不能证明出画。
+1. [PlaybackLookup](../Kazumi/Rules/PlaybackLookup.swift) 核对作品和集号。存在歧义时交给用户确认。自动匹配、解析、静音试播和首帧共享 25 秒，手动打开的准备预算为 30 秒。用户主动继续等待或重试可延长等待。单次搜索成功、HEAD 成功或读到清单均不能证明出画。点播试播时，即使播放时钟已推进、画面层已就绪，只要缓冲区间跳过起播点，就按媒体数据失败处理。HLS 清单暂未报告缓冲时，在原有预算内等候。
 2. [PlaybackStartupCoordinator](../Kazumi/Playback/PlaybackStartupCoordinator.swift) 管理启动、切候选和超时。每次打开绑定作品、集号、代次和网络快照。[PlaybackSourceWork](../Kazumi/Playback/PlaybackSourceWork.swift) 共享本集已在进行的解析。页面最多三路，解码通常最多两路，受限网络或低电量时一路。取消最后一个使用者会停止旧任务。
 3. [PlaybackRecoveryCoordinator](../Kazumi/Playback/PlaybackRecoveryCoordinator.swift) 独立监测进度。持续卡顿先给原路恢复机会。能刷新临时地址时先重新解析当前页面，再比较同集备用。一次故障最多自动换线两次，故障预算 45 秒。至少连续稳定 8 秒并推进 2 秒再清零。手动选择优先，自动接管要求集号、时长、落点、画面和缓冲都符合要求。保留用户音量、静音、倍速和字幕偏好。试播静音，不能证明实际有声。
 4. [PlaybackCheckpoint](../Core/Sources/KazumiCore/Playback/PlaybackCheckpoint.swift) 负责进度和退役代次检查。[PlaybackIntent](../Core/Sources/KazumiCore/Playback/PlaybackIntent.swift) 分开处理用户意愿、弹层、拖动与系统中断。后台宽限期结束时复核前台状态与画中画，已主动暂停的播放保持暂停。[PlaybackTimers](../Kazumi/Playback/PlaybackTimers.swift) 随代次收回旧计时任务。
-5. 普通系统播放稳定时，切换网络只更新缓冲目标和撤销过期的预备。需要撤销本机回环或切换到指定代理时才重新建立媒体出口，用户暂停、拖动或离线时保留位置等待。低数据或低电量的前向缓冲目标为 4 秒，计费网络 6 秒，非计费 Wi-Fi 或以太网 16 秒，未知交给系统。倍速保留 timeDomain。尚无有声对照数据，因此未加响度归一化或切换音高算法。
+5. 普通系统播放稳定时，切换网络只更新缓冲目标和撤销过期的预备。需要撤销本机回环或切换到指定代理时才重新建立媒体出口，用户暂停、拖动或离线时会立即释放旧播放项和回环，保留已确认的位置和总时长。取消拖动不改变续播点。暂停时确认定位只保存进度，等到用户恢复播放再按当前网络重新打开。低数据模式、低电量模式或系统热状态达到严重及以上时，前向缓冲目标为 4 秒，计费网络 6 秒，非计费 Wi-Fi 或以太网 16 秒，未知交给系统。网络视频在[电源模式变化](https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/nsprocessinfopowerstatedidchange)或[热状态变化](https://developer.apple.com/documentation/foundation/processinfo/thermalstatedidchangenotification)时就地更新[缓冲偏好](https://developer.apple.com/documentation/avfoundation/avplayeritem/preferredforwardbufferduration)，不暂停或重新打开。实际缓存量由系统决定。倍速保留 timeDomain。尚无有声对照数据，因此未加响度归一化或切换音高算法。
+
+### 诊断计时
+
+从目录自动查找来源时，匹配成功或失败都从首次发起查询计时。只有接收这次匹配结果的播放列表能沿用该起点，首帧耗时包含选源和媒体准备。切集、手动重开或匹配完成后发生切网会使用新的记录，未观测到的阶段保持未确认。下载选集不会覆盖最近播放记录。
 
 ## 指定代理下的能力
 
@@ -22,8 +26,10 @@
 
 ## 受控回环
 
-- [HLSGrant](../Core/Sources/KazumiCore/Playback/HLSOrigin.swift) 仅授权用户当前所选同源 HTTPS 点播。跟随系统时，仅在同源清单需要规则声明的同源 Referer 时启用。指定代理还要求每次上游请求实际观察到代理，证据缺失就停止。未改动系统 TLS 校验。
+- [HLSGrant](../Core/Sources/KazumiCore/Playback/HLSOrigin.swift) 仅授权当前所选的 HTTPS 点播。主站的本集播放页可指定独立的公开 HTTPS 媒体站，清单可逐项列出其他公开 HTTPS 子清单和分片。跨站仅开放标准 HTTPS 端口。个人链接不获得跨站权限。跟随系统时，仅在清单需要规则声明的本站 Referer 时启用。指定代理还要求每次上游请求实际观察到代理，证据缺失就停止。未改动系统 TLS 校验。
 - [PlaybackRelay](../Core/Sources/KazumiCore/Playback/PlaybackRelay.swift) 只绑定 IPv4 回环随机端口，同时限制本机接口、对端、Host 和路径。每次播放使用随机路径，只接受登记过的 GET / HEAD 和单段 Range。不能提交任意上游地址。本机请求头不会转交原站。最多同时保留六条连接。Mac 需要[沙盒监听权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.server)，必须另用签名构建核验。
+- 只有规则主站内的连续同源请求能使用站内 Cookie。发往独立媒体站的请求仅使用规则指定的 User-Agent 和本站 Referer。若 Referer 带查询参数，跨站只发送站点根地址。媒体站再指回主站时也不恢复凭据。地址检查拒绝非 HTTPS、内网和回环字面地址、本地域名、嵌入账号和片段标识。域名最终解析到的地址受系统或指定代理控制，需在受控网络复核。
 - 主清单、变体、初始化段、分片、音轨与字幕逐项验源。每跳重建必要请求头，最多两次同源跳转，以最终地址展开相对路径。[清单解析](../Core/Sources/KazumiCore/Playback/HLSManifest.swift)依据 [RFC 8216](https://www.rfc-editor.org/rfc/rfc8216.html) 的受限点播子集。校验后丢弃旧版 ALLOW-CACHE，保留 DISCONTINUITY。按内容判断 TS、分段 MP4 和 WebVTT。使用内存临时表与 no-store 响应。
-- 排队、重定向、传输和重试合计每个清单 9 秒、其他资源 12 秒。连接中断或无 Retry-After 的 502 / 503 / 504 只允许同址重试一次。禁止跨站转发、密钥与加密媒体、任意扩展标签和未核实的非 GET 回放。未获授权的跨站 CDN、直播、转封和自动删段均未启用。使用回环时关闭外部播放和投屏。切集、换源、退出、失败、结束或网络代次变更会撤销本机路由。
+- 排队、重定向、传输和重试合计每个清单 9 秒、其他资源 12 秒。连接中断或无 Retry-After 的 502 / 503 / 504 只允许同址重试一次。禁止跨站重定向、密钥与加密媒体、任意扩展标签和未核实的非 GET 回放。未登记的 CDN 路径、直播、转封和自动删段均未启用。使用回环时关闭外部播放和投屏。切集、换源、退出、失败、结束或网络代次变更会撤销本机路由。
+- 自动匹配的规则点播遇到分片 HTTP 410 时，本次回环记住失效路径。已缓冲画面继续播放。仅在确认进度停滞、自动恢复仍获准时，保存进度并重新解析当前集的原页面。每次故障只刷新一次，最多 15 秒，计入 45 秒故障预算。新地址必须重新通过回环授权和代理检查。续播先精确定位，按清单时长找到覆盖断点的视频分片，核对分片内容、断点缓冲和画面进度。音轨、字幕、预取后续分片或播放器时钟自行前进都不能单独证明恢复成功。再次失效时报告分片错误并保留断点。不会为回环静默试播其他站点。
 - 诊断和问题反馈请只保留阶段、计数、耗时与错误类型。避免拷贝媒体链接、路径令牌、原站请求头和设备网络标识。

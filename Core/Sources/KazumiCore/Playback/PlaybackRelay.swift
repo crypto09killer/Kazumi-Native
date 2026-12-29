@@ -7,6 +7,7 @@ public final class PlaybackRelay: Sendable {
     public let token: PlaybackToken
     public let epoch: NetworkEpoch
     public var failure: PlaybackFailure? { state.withLock { $0.failure } }
+    public var resumeResult: Result<Void, PlaybackFailure>? { registry.resumeResult.withLock { $0 } }
 
     private struct Channel: Sendable {
         let connection: NWConnection
@@ -27,7 +28,7 @@ public final class PlaybackRelay: Sendable {
     private let registry: HLSRegistry
 
     public var localURL: URL? {
-        guard !state.withLock({ $0.stopped }), origin.routing.snapshot.epoch == epoch,
+        guard !state.withLock({ $0.stopped }), origin.routing.snapshot.transportEpoch == epoch,
             let port = listener.port
         else { return nil }
         return URL(string: "http://127.0.0.1:" + String(port.rawValue) + registry.rootPath)
@@ -62,7 +63,7 @@ public final class PlaybackRelay: Sendable {
     private init(_ origin: HLSOrigin) throws {
         self.origin = origin
         self.token = origin.grant.token
-        self.epoch = origin.grant.snapshot.epoch
+        self.epoch = origin.grant.snapshot.transportEpoch
         registry = HLSRegistry(origin: origin)
         let options = NWParameters.tcp
         options.requiredInterfaceType = .loopback
@@ -97,7 +98,7 @@ public final class PlaybackRelay: Sendable {
         let monitor = Task { [weak self, routing = origin.routing, epoch] in
             for await _ in routing.changes() {
                 if Task.isCancelled { return }
-                if routing.snapshot.epoch != epoch {
+                if routing.snapshot.transportEpoch != epoch {
                     self?.stop()
                     return
                 }
@@ -140,7 +141,8 @@ public final class PlaybackRelay: Sendable {
 
     private func accept(_ connection: NWConnection) {
         guard case .hostPort(.ipv4(let address), _) = connection.endpoint,
-            address == .loopback, let port = listener.port?.rawValue, origin.routing.snapshot.epoch == epoch
+            address == .loopback, let port = listener.port?.rawValue,
+            origin.routing.snapshot.transportEpoch == epoch
         else { connection.cancel(); return }
         let id = ObjectIdentifier(connection)
         let accepted = state.withLock { value in
@@ -207,7 +209,7 @@ public final class PlaybackRelay: Sendable {
     }
 
     private func send(_ reply: Data, to id: ObjectIdentifier) {
-        guard origin.routing.snapshot.epoch == epoch, let channel = state.withLock({ $0.channels[id] })
+        guard origin.routing.snapshot.transportEpoch == epoch, let channel = state.withLock({ $0.channels[id] })
         else { close(id); return }
         channel.connection.send(
             content: reply, contentContext: .finalMessage, isComplete: true,

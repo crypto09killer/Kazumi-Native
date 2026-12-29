@@ -49,7 +49,7 @@ struct RequestExecutor: Sendable {
     ) async throws -> Value {
         try budget.check()
         guard let origin = original.url, WebAddress.allowed(origin), !candidates.isEmpty,
-            candidates.count <= 3,
+            candidates.count <= ([.ruleIndex, .ruleFile].contains(category) ? RuleEndpoint.allCases.count : 3),
             (candidates.count == 1 && candidates.first?.host == origin.host)
                 || category.allowsAlternates(for: original)
         else { throw NetworkFailure(.policy) }
@@ -81,39 +81,46 @@ struct RequestExecutor: Sendable {
             for attempt in active.values { attempt.cancel() }
         }
 
-        var queue: [(candidate: RequestCandidate<Value>, key: EndpointHealth.Key, date: NetworkClock.Instant?)] = []
+        var queue:
+            [(candidate: RequestCandidate<Value>, key: EndpointHealth.Key, priority: EndpointHealth.Priority)] = []
         for candidate in candidates {
             let key = EndpointHealth.Key(snapshot, category, candidate.host)
-            queue.append((candidate, key, await health.success(key)))
+            queue.append((candidate, key, await health.priority(key)))
         }
         // Respect index affinity and the user's explicit accelerator preference.
         // Open circuits still apply to the preferred host.
-        let firstUnpinned = preferFirst ? 1 : 0
-        queue[firstUnpinned...].sort { a, b in
-            guard let date = a.date else { return false }
-            return b.date.map { date > $0 } ?? true
-        }
+        let originFirst =
+            candidates.first?.host == origin.host
+            && routing.prefersOrigin(origin.host ?? "", snapshot: snapshot, now: budget.clock.now())
+        let firstUnpinned = preferFirst || originFirst ? 1 : 0
+        queue[firstUnpinned...].sort { $0.priority.precedes($1.priority) }
 
         var capacity = 1
         var next = 0
+        // A longer candidate list increases coverage across requests, not
+        // the maximum traffic of any one operation. Open circuits cost no slot.
+        var attemptsLeft = min(3, queue.count)
         var lastFailure = NetworkFailure(.connect, proxy: proxy)
         var iterator = events.makeAsyncIterator()
         do {
             while true {
                 try Task.checkCancellation()
                 guard snapshot.epoch == routing.snapshot.epoch else { throw CancellationError() }
-                while active.count < capacity && next < queue.count && budget.remaining > .zero {
+                while active.count < capacity && attemptsLeft > 0 && next < queue.count && budget.remaining > .zero
+                {
                     let index = next
                     next += 1
                     let entry = queue[index]
                     guard let permit = try await health.acquire(entry.key, service: service) else { continue }
+                    let slots = min(attemptsLeft, queue.count - index)
+                    attemptsLeft -= 1
                     let left = budget.remaining
                     // Leave at least one slot and a slice of time for the third endpoint.
                     let duration: Duration
                     if serial || hedgeAfter == nil {
-                        duration = left / (queue.count - index)
+                        duration = left / slots
                     } else {
-                        duration = queue.count - index > 2 ? left * 2 / 3 : left
+                        duration = slots > 2 ? left * 2 / 3 : left
                     }
                     let slice = budget.limited(to: duration)
                     let work = Task {
@@ -152,7 +159,7 @@ struct RequestExecutor: Sendable {
                     }
                     active[index] = Attempt(
                         permit: permit, work: work, timer: timer, started: entry.candidate.gate == nil)
-                    if hedge == nil, !serial, next < queue.count, let hedgeAfter {
+                    if hedge == nil, !serial, attemptsLeft > 0, next < queue.count, let hedgeAfter {
                         let start = budget.clock.now() + hedgeAfter
                         hedge = Task {
                             do {
@@ -193,9 +200,20 @@ struct RequestExecutor: Sendable {
                         await health.finish(
                             attempt.permit, attempt.started ? .failed(failure) : .ignored, service: service)
                         if failure.kind == .cancelled { throw CancellationError() }
-                        guard failure.permitsAlternate else { throw failure }
+                        // Only an already approved, distinct public endpoint can
+                        // replace a TLS failure. Never retry the failed handshake,
+                        // relax trust, or switch away from an explicit proxy.
+                        let independentTLS =
+                            failure.kind == .tls && !proxy && !failure.proxy
+                            && candidates.count > 1 && category.allowsAlternates(for: original)
+                            && Set(candidates.map(\.host)).count == candidates.count
+                        guard failure.permitsAlternate || independentTLS else { throw failure }
                         // A final timeout cannot explain a rejected publication.
-                        if lastFailure.kind != .ruleMismatch { lastFailure = failure }
+                        if lastFailure.kind != .ruleMismatch
+                            && (lastFailure.kind != .tls || failure.kind == .ruleMismatch)
+                        {
+                            lastFailure = failure
+                        }
                     }
                 }
             }

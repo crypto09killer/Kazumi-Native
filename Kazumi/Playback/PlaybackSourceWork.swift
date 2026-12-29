@@ -31,7 +31,7 @@ import KazumiCore
     private let pages = RequestGate(slots: 3)
 
     init(snapshot: NetworkSnapshot = CatalogRouting.shared.snapshot) {
-        epoch = snapshot.epoch
+        epoch = snapshot.transportEpoch
         let limited = snapshot.path.map { $0.constrained || $0.metered } ?? false
         decoders = RequestGate(slots: limited || ProcessInfo.processInfo.isLowPowerModeEnabled ? 1 : 2)
     }

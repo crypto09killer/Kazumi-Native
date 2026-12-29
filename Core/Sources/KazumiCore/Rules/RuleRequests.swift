@@ -9,14 +9,14 @@ public protocol RuleTransport: Sendable {
 struct RuleTemplate {
     let variables: [String: JSONValue]
 
-    func string(_ input: String, encoded: Bool = false) throws -> String {
+    func string(_ input: String, encoded: Bool = false, encoding: RuleTextEncoding = .utf8) throws -> String {
         var result = ""
         var end = input.startIndex
         for match in input.matches(of: /@([A-Za-z_][A-Za-z_0-9]*)/) {
             let key = String(match.1)
             guard let value = variables[key] else { throw MediaError.message("规则缺少模板变量 @\(key)。") }
             result += input[end..<match.range.lowerBound]
-            result += encoded ? value.text.queryEncoded : value.text
+            result += encoded ? try encoding.escaped(value.text) : value.text
             end = match.range.upperBound
         }
         result += input[end...]
@@ -45,18 +45,25 @@ extension SourceRule {
     public func searchRequest(for keyword: String) throws -> URLRequest {
         guard let query = keyword.nonEmpty, query.count < 500 else { throw MediaError.message("请输入有效的搜索词。") }
         if apiSearch { return try apiRequest(searchConfig["request"], variables: ["keyword": .string(query)]) }
-        let template = raw["searchURL"].text.replacingOccurrences(of: "@keyword", with: query.queryEncoded)
-        let url = try WebAddress.checked(template)
+        let template = raw["searchURL"].text
+        let encoded = try textEncoding.escaped(query)
+        let rendered = template.replacingOccurrences(of: "@keyword", with: encoded)
+        guard let url = endpointURL(rendered), let declared = endpointURL(template),
+            WebAddress.sameOrigin(declared, url)
+        else { throw MediaError.badAddress }
         var request = makeRequest(url)
         if raw["usePost"].flag {
-            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true) else {
-                throw MediaError.badAddress
-            }
+            guard WebAddress.sameOrigin(base, url), declared.query?.contains("@keyword") == true,
+                !declared.path.contains("@keyword"),
+                var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+                let form = components.percentEncodedQuery, !form.isEmpty
+            else { throw NetworkFailure(.policy) }
+            components.percentEncodedQuery = nil
+            guard let target = components.url else { throw MediaError.badAddress }
+            request.url = target
             request.httpMethod = "POST"
-            request.httpBody = Data((components.percentEncodedQuery ?? "").utf8)
+            request.httpBody = Data(form.utf8)
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            components.query = nil
-            request.url = components.url
         }
         return request
     }
@@ -77,8 +84,14 @@ extension SourceRule {
 
     private func apiRequest(_ config: JSONValue, variables: [String: JSONValue]) throws -> URLRequest {
         let render = RuleTemplate(variables: variables)
-        let templateURL = try render.string(config["url"].text, encoded: true)
-        let url = try WebAddress.adding(render.query(config["query"]), to: WebAddress.checked(templateURL))
+        // API JSON bodies remain UTF-8. URL and form fields follow the
+        // search declaration without changing chapter variables.
+        let encoding = variables["keyword"] != nil ? textEncoding : .utf8
+        let templateURL = try render.string(config["url"].text, encoded: true, encoding: encoding)
+        guard let address = endpointURL(templateURL), let declared = endpointURL(config["url"].text),
+            WebAddress.sameOrigin(declared, address)
+        else { throw MediaError.badAddress }
+        let url = try WebAddress.adding(render.query(config["query"]), to: address, escape: encoding.escaped)
         var request = makeRequest(url)
         request.httpMethod = config["method"].text.nonEmpty?.uppercased() ?? "GET"
         for (key, value) in try render.query(config["headers"]) {
@@ -86,14 +99,18 @@ extension SourceRule {
             request.setValue(value, forHTTPHeaderField: key)
         }
         if request.httpMethod == "POST" {
+            guard variables["keyword"] == nil || WebAddress.sameOrigin(base, url) else {
+                throw NetworkFailure(.policy)
+            }
             switch config["bodyType"].text.lowercased() {
             case "json":
                 request.httpBody = try render.json(config["body"]).encoded()
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             case "form":
                 let params = try render.query(config["body"])
-                let body = params.map { "\($0.key.queryEncoded)=\($0.value.queryEncoded)" }.sorted().joined(
-                    separator: "&")
+                let body = try params.map {
+                    try encoding.escaped($0.key) + "=" + encoding.escaped($0.value)
+                }.sorted().joined(separator: "&")
                 request.httpBody = Data(body.utf8)
                 request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             default: break

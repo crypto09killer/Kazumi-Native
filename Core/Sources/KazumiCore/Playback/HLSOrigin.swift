@@ -1,39 +1,59 @@
 import Foundation
 
-/// Grant access only to an explicitly selected HTTPS playlist. A rule
-/// doesn't confer access to third-party CDNs, key services or other sites.
+/// A selected rule page can name a media CDN. Only its selected root and
+/// the references published by HLSRegistry are reachable from the player.
 public struct HLSGrant: Sendable {
     let root: URL
     let rule: SourceRule?
     let referer: URL?
     let snapshot: NetworkSnapshot
     let token: PlaybackToken
+    let resumeAt: Double?
 
     public static func selected(
-        page: URL, media: URL, rule: SourceRule?, snapshot: NetworkSnapshot, token: PlaybackToken
+        page: URL, media: URL, rule: SourceRule?, snapshot: NetworkSnapshot, token: PlaybackToken,
+        resumeAt: Double? = nil
     ) throws -> Self? {
-        let denied = PlaybackFailure(.preparing, .init(.policy, proxy: true))
+        let denied = PlaybackFailure(.preparing, .init(.policy, proxy: snapshot.route != .system))
         if media.isFileURL { return nil }
         guard snapshot.route != .invalid else { throw denied }
         let playlist = ["m3u8", "m3u"].contains(media.pathExtension.lowercased())
-        let fromSite = rule.map { WebAddress.sameOrigin($0.base, page) } ?? (page == media)
-        let approved = fromSite && WebAddress.sameOrigin(page, media) && media.fragment == nil
-        if snapshot.route == .system {
-            // Under system networking, use the local path only if AVURLAsset
-            // cannot apply a required, same-origin Referer to every segment.
-            guard playlist, approved, let raw = rule?.referrer, let value = URL(string: raw),
-                WebAddress.sameOrigin(value, media)
-            else { return nil }
+        if snapshot.route == .system && (!playlist || rule?.referrer == nil) { return nil }
+
+        guard playlist || (rule?.useWebView == true && media.pathExtension.isEmpty) else { throw denied }
+        if let rule {
+            guard rule.canExecute, WebAddress.sameOrigin(rule.base, page),
+                WebAddress.sameOrigin(page, media) || (rule.useWebView && Self.publicCDN(media))
+            else { throw denied }
+        } else {
+            guard page == media, WebAddress.allowed(media) else { throw denied }
         }
-        guard approved, playlist || (rule?.useWebView == true && media.pathExtension.isEmpty) else { throw denied }
+        guard media.fragment == nil, media.absoluteString.utf8.count <= 16384 else { throw denied }
         var referer: URL?
         if let raw = rule?.referrer {
-            guard let value = URL(string: raw), WebAddress.sameOrigin(media, value),
+            guard let value = URL(string: raw), WebAddress.sameOrigin(value, page),
                 value.fragment == nil
             else { throw denied }
             referer = value
         }
-        return Self(root: media, rule: rule, referer: referer, snapshot: snapshot, token: token)
+        return Self(root: media, rule: rule, referer: referer, snapshot: snapshot, token: token, resumeAt: resumeAt)
+    }
+
+    // Cross-origin access is scoped to HTTPS media references. It never
+    // authorizes an arbitrary redirect, a personal link or a new service port.
+    func permits(_ url: URL) -> Bool {
+        url.fragment == nil && url.absoluteString.utf8.count <= 16384
+            && (WebAddress.sameOrigin(root, url) || (rule != nil && Self.publicCDN(url)))
+    }
+
+    private static func publicCDN(_ url: URL) -> Bool {
+        guard WebAddress.allowed(url), (url.port ?? 443) == 443,
+            let host = url.host(), !host.contains("%")
+        else { return false }
+        return host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
+            !label.isEmpty && label.utf8.count <= 63 && label.first != "-" && label.last != "-"
+                && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        }
     }
 }
 
@@ -60,7 +80,7 @@ struct HLSOrigin: Sendable {
 
     func check() throws {
         try Task.checkCancellation()
-        guard routing.snapshot.epoch == grant.snapshot.epoch else { throw CancellationError() }
+        guard routing.snapshot.transportEpoch == grant.snapshot.transportEpoch else { throw CancellationError() }
     }
 
     // Queue time, redirects, and the one transient retry share a wall-clock
@@ -92,23 +112,30 @@ struct HLSOrigin: Sendable {
         do {
             for _ in 0...2 {
                 try check()
-                guard WebAddress.sameOrigin(grant.root, url), url.fragment == nil, visited.insert(url).inserted
+                guard grant.permits(item.url), WebAddress.sameOrigin(item.url, url),
+                    url.fragment == nil, visited.insert(url).inserted
                 else { throw NetworkFailure(.policy) }
                 var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
                 request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                 request.setValue(grant.rule?.userAgent ?? HTTPClient.userAgent, forHTTPHeaderField: "User-Agent")
+                request.httpShouldHandleCookies = false
+                let site = item.siteContext && grant.rule.map { WebAddress.sameOrigin($0.base, url) } == true
                 if let referer = grant.referer {
-                    request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
-                    let origin = try WebAddress.checked("/", relativeTo: referer).absoluteString.dropLast()
-                    request.setValue(String(origin), forHTTPHeaderField: "Origin")
+                    let home = try WebAddress.checked("/", relativeTo: referer).absoluteString
+                    // Never export a query or a dynamically resolved page URL.
+                    let value = !site && referer.query != nil ? home : referer.absoluteString
+                    request.setValue(value, forHTTPHeaderField: "Referer")
+                    if site {
+                        request.setValue(String(home.dropLast()), forHTTPHeaderField: "Origin")
+                    }
                 }
                 if let bytes = item.bytes {
                     request.setValue(
                         "bytes=\(bytes.lowerBound)-\(bytes.upperBound - 1)", forHTTPHeaderField: "Range")
                 }
-                if let rule = grant.rule {
+                if site, let rule = grant.rule {
                     let cookies = try await RuleConnections.shared.cookies(
-                        for: rule, at: url, epoch: grant.snapshot.epoch)
+                        for: rule, at: url, epoch: grant.snapshot.transportEpoch)
                     if !cookies.isEmpty {
                         for (name, value) in HTTPCookie.requestHeaderFields(with: cookies) {
                             request.setValue(value, forHTTPHeaderField: name)

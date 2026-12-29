@@ -7,6 +7,32 @@ import XCTest
 
 @MainActor
 final class NetworkIntegrationTests: XCTestCase {
+    func testAutomaticDefaultsKeepExplicitOptOutAndPersistOnlyValidLocalChoices() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let router = CatalogRouting()
+        let initial = CatalogNetwork(defaults: defaults, routing: router)
+        XCTAssertEqual(initial.ruleMode, .automatic)
+        XCTAssertEqual(initial.catalogSources.mode, .automatic)
+        XCTAssertNil(initial.catalogSources.mirror)
+        defaults.set(false, forKey: "allowReviewedRuleMirrors")
+        let legacy = CatalogNetwork(defaults: defaults, routing: router)
+        XCTAssertEqual(legacy.ruleMode, .raw)
+        legacy.selectRuleMode(.ghProxy)
+        let mirror = try PublicCatalogSources(mode: .preferMirror, address: "https://mirror.example.org/bgm")
+        legacy.selectCatalogSources(mirror)
+        let saved = CatalogNetwork(defaults: defaults, routing: router)
+        XCTAssertEqual(saved.ruleMode, .ghProxy)
+        XCTAssertEqual(saved.catalogSources, mirror)
+        XCTAssertEqual(router.snapshot.catalogSources, mirror)
+        XCTAssertEqual(router.snapshot.route, .system)
+        XCTAssertThrowsError(try PublicCatalogSources(mode: .automatic, address: "https://user@mirror.example.org"))
+        XCTAssertEqual(saved.catalogSources, mirror)
+        saved.selectCatalogSources(.init())
+        XCTAssertNil(CatalogNetwork(defaults: defaults, routing: router).catalogSources.mirror)
+    }
+
     func testConfigurationRecoveryAndClearing() throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -24,7 +50,7 @@ final class NetworkIntegrationTests: XCTestCase {
         let restored = CatalogNetwork(defaults: defaults, routing: routes, key: key)
         XCTAssertEqual(restored.route, .proxy(proxy))
         XCTAssertFalse(restored.catalogEnabled)
-        restored.playback = PlaybackObservations(local: false, matched: true, route: restored.route)
+        restored.recordLookup(since: .now, playlist: UUID())
         let epoch = routes.snapshot.epoch
         restored.clearHistory()
         XCTAssertNil(restored.playback)
@@ -39,6 +65,41 @@ final class NetworkIntegrationTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: key))
         XCTAssertEqual(routes.route, .system)
     }
+
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+    func testMatchingAndFrameShareOneClockOnlyForTheWinningQueue() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let routes = CatalogRouting()
+        let network = CatalogNetwork(defaults: defaults, routing: routes)
+        let timer = PlaybackTestClock()
+        let start = timer.now
+        timer.advance(.milliseconds(1250))
+        network.recordLookup(since: start, playlist: nil, clock: timer.clock)
+        let miss = try XCTUnwrap(network.playback?.summary.first { $0.step == .playback(.matching) })
+        XCTAssertEqual(miss.result, .failed(.noMatch))
+        XCTAssertEqual(miss.elapsedMilliseconds, 1250)
+
+        let id = UUID()
+        let retry = timer.now
+        timer.advance(.milliseconds(420))
+        network.recordLookup(since: retry, playlist: id, clock: timer.clock)
+        timer.advance(.milliseconds(80))
+        let report = network.beginPlayback(playlist: id, local: false)
+        timer.advance(.milliseconds(900))
+        report.reached(.firstFrame)
+        XCTAssertEqual(report.summary.first { $0.step == .playback(.matching) }?.elapsedMilliseconds, 420)
+        XCTAssertEqual(report.summary.first { $0.step == .playback(.firstFrame) }?.elapsedMilliseconds, 1400)
+
+        let next = network.beginPlayback(playlist: id, local: false)
+        XCTAssertTrue(next.summary.allSatisfy { $0.result == .notObserved })
+        network.recordLookup(since: retry, playlist: id, clock: timer.clock)
+        routes.resetHealth()
+        let afterChange = network.beginPlayback(playlist: id, local: false)
+        XCTAssertTrue(afterChange.summary.allSatisfy { $0.result == .notObserved })
+    }
+    #endif
 
     func testWKStoreNeverFallsBackOrPersists() throws {
         let proxy = try CatalogProxy(kind: .http, host: "127.0.0.1", port: 18374)
@@ -78,6 +139,19 @@ final class NetworkIntegrationTests: XCTestCase {
         }
         let proof = try await check.data(from: root.appending(path: "proxy-result-" + id))
         XCTAssertEqual(proof.0, Data("connect-received".utf8))
+    }
+
+    func testSelectedPageResolvesOnlyTheDeclaredRelativeMediaWithoutLoadingIt() async throws {
+        let route = CatalogRouting(.proxy(try CatalogProxy(kind: .http, host: "127.0.0.1", port: 18374)))
+        let page = try WebAddress.checked("https://site.example.org/play/1")
+        let sample = """
+            <html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'">
+            <base href="https://media.example.org/season01/player/"></head>
+            <body><video data-src="http://127.0.0.1/no.m3u8"></video>
+            <video><source data-src="../part.m3u8?episode=1"></video></body></html>
+            """
+        let result = try await PageResolver(routing: route).resolve(page, html: sample)
+        XCTAssertEqual(result.absoluteString, "https://media.example.org/season01/part.m3u8?episode=1")
     }
 
     func testPageResolverUsesTheConfiguredConnectEndpoint() async throws {

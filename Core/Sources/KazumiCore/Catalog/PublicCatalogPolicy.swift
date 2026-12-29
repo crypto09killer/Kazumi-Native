@@ -1,12 +1,65 @@
 import Foundation
 import Synchronization
 
+/// A user-provided public Bangumi-compatible endpoint. The prefix is local
+/// configuration and is never sent to diagnostics or attached to account calls.
+public struct PublicCatalogSources: Equatable, Sendable {
+    public enum Mode: String, CaseIterable, Sendable {
+        case automatic, original, preferMirror
+        public var label: String {
+            switch self {
+            case .automatic: "自动（推荐）"
+            case .original: "仅官方原站"
+            case .preferMirror: "优先镜像"
+            }
+        }
+    }
+    public let mode: Mode
+    public let mirror: URL?
+
+    public init() {
+        mode = .automatic
+        mirror = nil
+    }
+
+    public init(mode: Mode, address: String) throws {
+        self.mode = mode
+        let input = address.trimmed
+        if input.isEmpty {
+            guard mode != .preferMirror else { throw MediaError.message("请先填写公开镜像地址。") }
+            mirror = nil
+            return
+        }
+        let invalid = MediaError.message("请填写公开 HTTPS 域名，可带路径，不能包含账号、参数或片段。")
+        guard input.utf8.count <= 512, !input.contains("%"), !input.contains("\\"),
+            let url = try? WebAddress.checked(input), url.query == nil, url.fragment == nil,
+            url.port == nil || url.port == 443,
+            let host = url.host?.lowercased(), ServerHost.normalized(host) == host,
+            let last = host.split(separator: ".").last, last.utf8.allSatisfy({ (97...122).contains($0) }),
+            !["api.bgm.tv", "next.bgm.tv", "api.kazumi.fyi"].contains(host)
+        else { throw invalid }
+        let path = url.path(percentEncoded: true)
+        guard !path.contains("//"),
+            path.split(separator: "/").allSatisfy({ part in
+                part != "." && part != ".."
+                    && part.utf8.allSatisfy {
+                        (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+                            || [45, 46, 95, 126].contains($0)
+                    }
+            })
+        else { throw invalid }
+        mirror = url.hasDirectoryPath ? url : url.appendingPathComponent("", isDirectory: true)
+    }
+}
+
 /// One user operation, including fallback calls and any pages skipped by a grid.
 /// All attempts see the same route, budget and most restrictive cache deadline.
 public final class CatalogOperation: Sendable {
     let snapshot: NetworkSnapshot
     let budget: RequestBudget
     let routing: CatalogRouting
+    private let selected = Mutex<NetworkDiagnostic.Target?>(nil)
+    var target: NetworkDiagnostic.Target? { selected.withLock { $0 } }
     private let limit = Mutex<Date?>(nil)
     public var cacheExpiry: Date? { limit.withLock { $0 } }
     public var serial: Bool {
@@ -23,6 +76,11 @@ public final class CatalogOperation: Sendable {
         self.budget = budget
     }
 
+    func accept(_ target: NetworkDiagnostic.Target, expiry: Date?) {
+        selected.withLock { $0 = target }
+        restrictCache(expiry)
+    }
+
     func restrictCache(_ expiry: Date?) {
         guard let expiry else { return }
         limit.withLock { $0 = min($0 ?? expiry, expiry) }
@@ -30,10 +88,13 @@ public final class CatalogOperation: Sendable {
 
 }
 
-/// Only named Bangumi operations may opt into a future approved adapter.
+/// A mirror receives a newly built, anonymous request for a known public path.
 /// Search compatibility (including the keyword in the path) stays on the origin.
 enum PublicCatalogPolicy {
-    static func candidates(for original: URLRequest, category: RequestCategory) throws -> [URLRequest] {
+    static func candidates(
+        for original: URLRequest, category: RequestCategory,
+        sources: PublicCatalogSources = .init()
+    ) throws -> [URLRequest] {
         guard let url = original.url, WebAddress.allowed(url), url.port == nil, url.fragment == nil,
             original.allHTTPHeaderFields?.keys.allSatisfy({
                 ["accept", "accept-language", "user-agent", "cache-control", "content-type"].contains(
@@ -61,8 +122,19 @@ enum PublicCatalogPolicy {
         default:
             throw NetworkFailure(.policy)
         }
-        // No third-party data service has been approved for this build.
-        return [original]
+        guard sources.mode != .original, let base = sources.mirror, category.allowsAlternates(for: original)
+        else { return [original] }
+        guard var destination = URLComponents(url: base, resolvingAgainstBaseURL: false),
+            let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { throw NetworkFailure(.policy) }
+        destination.path = destination.path + parts.path.dropFirst()
+        destination.queryItems = parts.queryItems
+        guard let address = destination.url, WebAddress.sameOrigin(base, address) else {
+            throw NetworkFailure(.policy)
+        }
+        var mirror = URLRequest(url: address)
+        mirror.setValue("application/json", forHTTPHeaderField: "Accept")
+        return sources.mode == .preferMirror ? [mirror, original] : [original, mirror]
     }
 }
 
@@ -85,15 +157,17 @@ extension Bangumi {
     ) async throws -> Value {
         let op = operation ?? CatalogOperation(routing: http.routing)
         guard op.current, op.routing === http.routing else { throw CancellationError() }
-        let sources = try PublicCatalogPolicy.candidates(for: request, category: category)
+        let policy = op.snapshot.catalogSources
+        let sources = try PublicCatalogPolicy.candidates(for: request, category: category, sources: policy)
+        typealias Result = (value: Value, expiry: Date?, target: NetworkDiagnostic.Target)
         let candidates = sources.map { source in
-            RequestCandidate<Value>(host: source.url?.host ?? "") { snapshot, budget in
+            RequestCandidate<Result>(host: source.url?.host ?? "") { snapshot, budget in
                 let started = Date()
                 let data = try await http.fetch(source, category: category, snapshot: snapshot, budget: budget)
                 let value = try validate(JSONValue(data: data.data))
                 try budget.check()
-                op.restrictCache(data.cacheExpiry(at: started))
-                return ValidatedResponse(value: value)
+                let target: NetworkDiagnostic.Target = source.url == request.url ? .catalog : .catalogMirror
+                return ValidatedResponse(value: (value, data.cacheExpiry(at: started), target))
             }
         }
         let time = op.budget.remaining
@@ -101,12 +175,14 @@ extension Bangumi {
         let canRetry =
             retry && request.httpMethod == "GET" && sources.count == 1 && category.allowsAlternates(for: request)
             && time >= .seconds(1)
+        let winner: Result
         do {
             // A retry against the same origin cannot outrun a slow response by
             // cutting it short. Only a distinct fallback gets reserved time.
-            return try await http.executor.run(
+            winner = try await http.executor.run(
                 candidates, original: request, category: category, service: .catalog,
-                snapshot: op.snapshot, budget: overall, hedgeAfter: .milliseconds(800))
+                snapshot: op.snapshot, budget: overall, hedgeAfter: .milliseconds(800),
+                preferFirst: policy.mode == .preferMirror)
         } catch {
             try Task.checkCancellation()
             guard op.current else { throw CancellationError() }
@@ -114,9 +190,14 @@ extension Bangumi {
                 overall.remaining > .milliseconds(400)
             else { throw error }
             try await overall.clock.sleep(overall.clock.now() + .milliseconds(300))
-            return try await http.executor.run(
+            winner = try await http.executor.run(
                 candidates, original: request, category: category, service: .catalog,
                 snapshot: op.snapshot, budget: overall)
         }
+        // Only the winning response contributes cache policy or diagnostic evidence.
+        try Task.checkCancellation()
+        guard op.current else { throw CancellationError() }
+        op.accept(winner.target, expiry: winner.expiry)
+        return winner.value
     }
 }

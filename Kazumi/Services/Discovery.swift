@@ -18,6 +18,7 @@ struct DiscoveryItems: Codable, Sendable {
     var fetched: Date?  // Older snapshots recorded one date for all four sections.
     var updates: [String: Date]?
     var deadlines: [String: Date]?
+    var cacheNamespace: String?
     #if os(macOS)
     // Missing in older snapshots. Only the first page of each chart is persisted.
     var latest: [Show]?
@@ -151,15 +152,54 @@ private actor DiscoveryDisk {
     private var lastWrite = -1
     init(file: URL?) { self.file = file }
 
-    func read() -> DiscoveryItems? {
-        guard let file, let data = try? Data(contentsOf: file) else { return nil }
-        var items = try? JSONDecoder().decode(DiscoveryItems.self, from: data)
-        items?.discardExpired()
-        return items
+    // Keep one alternate snapshot alongside the original. This also bounds
+    // storage when the user changes the custom base repeatedly.
+    private var alternate: URL? { file?.appendingPathExtension("mirror") }
+
+    func read(namespace: String?) -> DiscoveryItems? {
+        func load(_ url: URL?, scope: String?) -> DiscoveryItems? {
+            guard let url, let data = try? Data(contentsOf: url),
+                var items = try? JSONDecoder().decode(DiscoveryItems.self, from: data),
+                items.cacheNamespace == scope
+            else { return nil }
+            items.discardExpired()
+            return items
+        }
+        guard let namespace, var saved = load(alternate, scope: namespace) else {
+            return load(file, scope: nil)
+        }
+        // A mirror can have just one usable chart. Fill other sections from
+        // the official snapshot without relabelling them as freshly loaded.
+        let missing = DiscoveryPart.allCases.filter { !saved.hasContent($0) }
+        guard !missing.isEmpty, let original = load(file, scope: nil) else { return saved }
+        for part in missing where original.hasContent(part) {
+            let key = part.rawValue
+            guard let date = original.updates?[key] ?? original.fetched else { continue }
+            let response: Discovery.Response
+            switch part {
+            case .trends: response = .shows(original.trends)
+            case .season: response = .shows(original.season)
+            case .ranking: response = .shows(original.ranking)
+            case .calendar: response = .days(original.days)
+            #if os(macOS)
+            case .latest:
+                response = .chart(
+                    MacCatalogPage(shows: original.latest ?? [], next: original.cursors?[key] ?? .end))
+            #endif
+            }
+            try? saved.merge(response, for: part, date: date, validUntil: original.deadlines?[key])
+            #if os(macOS)
+            if let cursor = original.cursors?[key] {
+                if saved.cursors == nil { saved.cursors = [:] }
+                saved.cursors?[key] = cursor
+            }
+            #endif
+        }
+        return saved
     }
 
     func write(_ items: DiscoveryItems, revision: Int) {
-        guard let file, revision > lastWrite else { return }
+        guard let file = items.cacheNamespace == nil ? file : alternate, revision > lastWrite else { return }
         lastWrite = revision
         // Unstamped records may still be visible after clearing the disk cache.
         // Avoid saving them again when a different tab fetches another section.
@@ -171,14 +211,15 @@ private actor DiscoveryDisk {
     }
 
     func diskUsage() throws -> Int64 {
-        guard let file else { return 0 }
-        return try CacheFiles.bytes(at: file)
+        try [file, alternate].compactMap { $0 }.reduce(0) { try $0 + CacheFiles.bytes(at: $1) }
     }
 
     func clear(revision: Int) throws {
         guard let file, revision > lastWrite else { return }
         lastWrite = revision
-        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        for url in [file, alternate].compactMap({ $0 }) where FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
     }
 }
 
@@ -210,6 +251,7 @@ final class Discovery {
     @ObservationIgnored private var interrupted = Set<DiscoveryPart>()
     private(set) var epoch: NetworkEpoch
     @ObservationIgnored private let disk: DiscoveryDisk
+    @ObservationIgnored private var namespace: String?
     @ObservationIgnored private let fetch: Fetch?
     @ObservationIgnored private var generation = UUID()
     #if os(macOS)
@@ -231,6 +273,7 @@ final class Discovery {
         let routes = routing ?? (observePath ? .shared : CatalogRouting())
         self.routing = routes
         epoch = routes.snapshot.epoch
+        namespace = routes.snapshot.catalogSources.cacheNamespace
         let disk = DiscoveryDisk(file: cache)
         self.disk = disk
         self.fetch = fetch
@@ -239,7 +282,7 @@ final class Discovery {
             standbyNetwork = .unmetered
             canPrefetchCovers = true
         }
-        if cache != nil { restoring = Task { await disk.read() } }
+        if cache != nil { restoring = Task { [namespace] in await disk.read(namespace: namespace) } }
         let signals = routes.changes()
         networkObserver = Task { [weak self] in
             for await _ in signals {
@@ -261,6 +304,18 @@ final class Discovery {
         guard epoch != snapshot.epoch else { return }
         epoch = snapshot.epoch
         recovery?.cancel()
+        if namespace != snapshot.catalogSources.cacheNamespace {
+            interrupted.formUnion(DiscoveryPart.allCases.filter { items.hasContent($0) })
+            generation = UUID()
+            namespace = snapshot.catalogSources.cacheNamespace
+            restoring?.cancel()
+            restoring = Task { [disk, namespace] in await disk.read(namespace: namespace) }
+            items = DiscoveryItems()
+            revision &+= 1
+            #if os(macOS)
+            for (chart, stream) in streams { stream.reset(chart.seed(items)) }
+            #endif
+        }
         interrupted.formUnion(pending.keys)
         for job in pending.values { job.cancel() }
         pending.removeAll()
@@ -303,6 +358,7 @@ final class Discovery {
 
     func load(_ parts: Set<DiscoveryPart>, refresh: Bool = false) async {
         guard !parts.isEmpty, !Task.isCancelled else { return }
+        updateNetwork(routing.snapshot)
         let key = generation
         if let read = restoring {
             let saved = await read.value
@@ -331,7 +387,7 @@ final class Discovery {
             #endif
             revision &+= 1
         }
-        updateNetwork(routing.snapshot)
+        guard epoch == routing.snapshot.epoch else { return }
         let requestEpoch = epoch
         var requests: [Task<Void, Never>] = []
         for part in DiscoveryPart.allCases where parts.contains(part) {
@@ -371,6 +427,7 @@ final class Discovery {
                         !Task.isCancelled
                     else { return }
                     try self.items.merge(result, for: part, date: began, validUntil: api.operation?.cacheExpiry)
+                    self.items.cacheNamespace = self.namespace
                     #if os(macOS)
                     for (chart, stream) in self.streams where chart.part == part {
                         stream.reset(chart.seed(self.items))

@@ -209,7 +209,12 @@ private struct RuleInfo: View {
     @State private var notice: String?
     var body: some View {
         List {
-            Section { RuleLabel(rule: current) }
+            Section {
+                RuleLabel(rule: current)
+                if let source = app.ruleStore.rules.first(where: { $0.id == current.id })?.repositorySource {
+                    LabeledContent("文件来源", value: source.label)
+                }
+            }
             Section {
                 NavigationLink {
                     RuleLab(rule: current)
@@ -398,6 +403,7 @@ struct CatalogInstall: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var rule: SourceRule?
+    @State private var fileSource: RuleEndpoint?
     @State private var failure: String?
     @State private var error: String?
     @State private var revision = 0
@@ -412,6 +418,7 @@ struct CatalogInstall: View {
                 List {
                     Section {
                         RuleLabel(rule: rule)
+                        if let fileSource { LabeledContent("文件来源", value: fileSource.label) }
                     } footer: {
                         Text("只在确认来源可信且有使用权限时添加。安装后可随时停用或移除。")
                     }
@@ -434,7 +441,12 @@ struct CatalogInstall: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     } else if existing != rule {
                         Button(existing == nil ? "安装规则" : "替换已有规则", systemImage: "plus.circle.fill") {
-                            do { try app.ruleStore.install([rule]); dismiss() } catch {
+                            do {
+                                try CatalogInstaller.installPreview(
+                                    rule, source: fileSource, item: item,
+                                    expected: existing, store: app.ruleStore)
+                                dismiss()
+                            } catch {
                                 self.error = readableError(error)
                             }
                         }
@@ -455,8 +467,9 @@ struct CatalogInstall: View {
         .task(id: revision) {
             failure = nil
             do {
-                let result = try await repository.download(item)
+                let (result, source) = try await repository.verifiedDownload(item)
                 try Task.checkCancellation()
+                fileSource = source
                 rule = result
             } catch {
                 if !Task.isCancelled {

@@ -43,6 +43,13 @@ public struct NetworkPathFingerprint: Equatable, Sendable {
 public struct NetworkEpoch: Hashable, Sendable {
     public fileprivate(set) var generation: UInt64 = 0
     public fileprivate(set) var configurationVersion: UInt64 = 0
+    fileprivate var sourceVersion: UInt64 = 0
+
+    var transport: Self {
+        var result = self
+        result.sourceVersion = 0
+        return result
+    }
 }
 
 public struct NetworkSnapshot: Equatable, Sendable {
@@ -50,6 +57,12 @@ public struct NetworkSnapshot: Equatable, Sendable {
     public fileprivate(set) var route: CatalogRoute
     public fileprivate(set) var path: NetworkPathFingerprint?
     public fileprivate(set) var catalogEnabled = true
+    public fileprivate(set) var catalogSources = PublicCatalogSources()
+    public fileprivate(set) var ruleMode = RuleSourceMode.automatic
+
+    /// Provider verification and active media depend on the actual route,
+    /// not on which public metadata or rule service the user just selected.
+    public var transportEpoch: NetworkEpoch { epoch.transport }
 }
 
 /// Route and epoch are always captured together, including by synchronous HTTP callers.
@@ -57,6 +70,7 @@ public final class CatalogRouting: Sendable {
     public static let shared = CatalogRouting()
     private struct State {
         var snapshot: NetworkSnapshot
+        var proxyUntil: [String: ContinuousClock.Instant] = [:]
         var observers: [UUID: AsyncStream<Void>.Continuation] = [:]
     }
     private let state: Mutex<State>
@@ -92,7 +106,41 @@ public final class CatalogRouting: Sendable {
         update {
             guard $0.catalogEnabled != enabled else { return }
             $0.catalogEnabled = enabled
-            $0.epoch.generation &+= 1
+            $0.epoch.sourceVersion &+= 1
+        }
+    }
+
+    public func setCatalogSources(_ sources: PublicCatalogSources) {
+        update {
+            guard $0.catalogSources != sources else { return }
+            $0.catalogSources = sources
+            $0.epoch.sourceVersion &+= 1
+        }
+    }
+
+    public func setRuleMode(_ mode: RuleSourceMode) {
+        update {
+            guard $0.ruleMode != mode else { return }
+            $0.ruleMode = mode
+            $0.epoch.sourceVersion &+= 1
+        }
+    }
+
+    // System routing may vary by host (PAC). Remember only positive network
+    // evidence for fixed public origins. A route hint never changes transport.
+    func observedProxy(for host: String, epoch: NetworkEpoch, now: ContinuousClock.Instant = .now) {
+        guard ["api.bgm.tv", "next.bgm.tv", "lain.bgm.tv", "raw.githubusercontent.com"].contains(host)
+        else { return }
+        state.withLock {
+            guard $0.snapshot.epoch == epoch, $0.snapshot.route == .system else { return }
+            $0.proxyUntil[host] = now + .seconds(300)
+        }
+    }
+
+    func prefersOrigin(_ host: String, snapshot: NetworkSnapshot, now: ContinuousClock.Instant = .now) -> Bool {
+        if case .proxy = snapshot.route { return true }
+        return state.withLock {
+            $0.snapshot.epoch == snapshot.epoch && ($0.proxyUntil[host] ?? now) > now
         }
     }
 
@@ -116,6 +164,7 @@ public final class CatalogRouting: Sendable {
         let listeners = state.withLock { value -> [AsyncStream<Void>.Continuation] in
             let previous = value.snapshot
             change(&value.snapshot)
+            if previous.transportEpoch != value.snapshot.transportEpoch { value.proxyUntil.removeAll() }
             return previous == value.snapshot ? [] : Array(value.observers.values)
         }
         for listener in listeners { listener.yield() }

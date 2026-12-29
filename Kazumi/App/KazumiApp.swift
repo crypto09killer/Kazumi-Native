@@ -38,7 +38,8 @@ private struct KazumiRoot: View {
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-diagnostics") {
                 NavigationStack { PlaybackDiagnostics() }
-            } else if PlaybackFixture.active, ProcessInfo.processInfo.arguments.contains("-fixtureAdaptivePlayback"),
+            } else if PlaybackFixture.active,
+                ProcessInfo.processInfo.arguments.contains("-fixtureAdaptivePlayback"),
                 !startedAdaptiveFixture
             {
                 // On a cold simulator XCTest can attach after the first stall and recovery.
@@ -86,6 +87,7 @@ struct AppShell: View {
         .overlay {
             if let lookup = app.sourceLookup { SourceLookupProgress(lookup: lookup) }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { PublicNetworkNotice() }
         .overlay { LaunchTransition() }
         .sheet(item: $app.sheet, onDismiss: app.sheetClosed) { route in
             NavigationStack {

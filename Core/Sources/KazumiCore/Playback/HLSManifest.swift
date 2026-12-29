@@ -10,13 +10,20 @@ struct HLSResource: Hashable, Sendable {
     let track: Track
     let bytes: Range<Int>?
     let depth: Int
+    // A CDN cannot regain a site's cookies by linking back to its host.
+    let siteContext: Bool
+    var coversResume = false
 
-    init(_ url: URL, kind: Kind = .playlist, track: Track = .video, bytes: Range<Int>? = nil, depth: Int = 0) {
+    init(
+        _ url: URL, kind: Kind = .playlist, track: Track = .video, bytes: Range<Int>? = nil, depth: Int = 0,
+        siteContext: Bool = true
+    ) {
         self.url = url
         self.kind = kind
         self.track = track
         self.bytes = bytes
         self.depth = depth
+        self.siteContext = siteContext
     }
 
     var limit: Int {
@@ -53,11 +60,13 @@ struct HLSManifest {
     ]
     private let parent: HLSResource
     private let base: URL
+    private let grant: HLSGrant?
     private var master = false
     private var media = false
     private var mapped = false
     private var nextStream = false
-    private var nextSegment = false
+    private var nextDuration: Double?
+    private var elapsed = 0.0
     private var byteRange: String?
     private var previous: HLSResource?
     private var ended = false
@@ -65,14 +74,15 @@ struct HLSManifest {
     private var streamCount = 0
     private var segmentCount = 0
 
-    private init(parent: HLSResource, base: URL) {
+    private init(parent: HLSResource, base: URL, grant: HLSGrant?) {
+        self.grant = grant
         self.parent = parent
         self.base = base
     }
 
     /// base is the final verified response URL, including same-origin redirects.
     static func rewrite(
-        _ data: Data, parent: HLSResource, base: URL,
+        _ data: Data, parent: HLSResource, base: URL, grant: HLSGrant? = nil,
         register: (HLSResource) throws -> String
     ) throws -> Data {
         guard parent.kind == .playlist, data.count <= parent.limit, parent.depth <= 3,
@@ -81,7 +91,7 @@ struct HLSManifest {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").split(
             separator: "\n", omittingEmptySubsequences: false)
         guard lines.first == "#EXTM3U", lines.count <= 16384 else { throw invalid }
-        var parser = Self(parent: parent, base: base)
+        var parser = Self(parent: parent, base: base, grant: grant)
         var result = "#EXTM3U\n"
         for input in lines.dropFirst() where !input.isEmpty {
             try Task.checkCancellation()
@@ -95,7 +105,7 @@ struct HLSManifest {
             }
             guard !(parser.media && parser.master) else { throw invalid }
         }
-        guard !parser.nextStream, !parser.nextSegment, parser.byteRange == nil,
+        guard !parser.nextStream, parser.nextDuration == nil, parser.byteRange == nil,
             parser.master ? parser.streamCount > 0 : (parser.target && parser.ended && parser.segmentCount > 0),
             result.utf8.count <= parent.limit
         else { throw invalid }
@@ -105,7 +115,8 @@ struct HLSManifest {
     private func resolve(_ raw: String) throws -> URL {
         guard !raw.isEmpty, !raw.contains("{$"), !raw.contains("\\"), !raw.contains("\""),
             !raw.contains(where: \.isWhitespace), let url = URL(string: raw, relativeTo: base)?.absoluteURL,
-            WebAddress.sameOrigin(base, url), url.fragment == nil, url.absoluteString.utf8.count <= 16384
+            url.fragment == nil, url.absoluteString.utf8.count <= 16384,
+            WebAddress.sameOrigin(base, url) || grant?.permits(url) == true
         else { throw Self.denied }
         return url
     }
@@ -134,7 +145,9 @@ struct HLSManifest {
             guard let start, start >= 0, start <= Int.max - size else { throw Self.invalid }
             slice = start..<(start + size)
         }
-        let item = HLSResource(url, kind: kind, track: track, bytes: slice, depth: depth)
+        let item = HLSResource(
+            url, kind: kind, track: track, bytes: slice, depth: depth,
+            siteContext: parent.siteContext && WebAddress.sameOrigin(base, url))
         guard (slice?.count ?? 0) <= item.limit else { throw Self.invalid }
         return item
     }
@@ -146,10 +159,14 @@ struct HLSManifest {
                 streamCount += 1
                 return try register(resource(raw, kind: .playlist, track: parent.track))
             }
-            guard nextSegment else { throw Self.invalid }
+            guard let duration = nextDuration else { throw Self.invalid }
             let kind: HLSResource.Kind = mapped ? .fragment : (parent.track == .text ? .captions : .segment)
-            let item = try resource(raw, kind: kind, track: parent.track, range: byteRange)
-            nextSegment = false
+            var item = try resource(raw, kind: kind, track: parent.track, range: byteRange)
+            if parent.track == .video, let point = grant?.resumeAt {
+                item.coversResume = elapsed <= point && point < elapsed + duration
+            }
+            elapsed += duration
+            nextDuration = nil
             byteRange = nil
             previous = item
             segmentCount += 1
@@ -210,11 +227,11 @@ struct HLSManifest {
             return nil
         case "#EXTINF":
             media = true
-            guard !nextSegment,
+            guard nextDuration == nil,
                 let label = value.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false).first,
                 let duration = Double(label), duration.isFinite, duration > 0, duration < 86400
             else { throw Self.invalid }
-            nextSegment = true
+            nextDuration = duration
             return "#EXTINF:\(label),"
         case "#EXT-X-TARGETDURATION", "#EXT-X-VERSION", "#EXT-X-MEDIA-SEQUENCE", "#EXT-X-DISCONTINUITY-SEQUENCE":
             guard let number = Int(value), number >= 0 else { throw Self.invalid }

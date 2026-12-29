@@ -26,7 +26,7 @@ import Testing
         let hit = try await scheduler.load(photo, allowAcceleration: false, cached: 3) { _ in 42 }
         #expect(hit.source == .cache && hit.image == 3)
         #expect(requests.withLock { $0.isEmpty })
-        let catalog = try await checks.rules("", allowMirrors: false, includeFile: false)
+        let catalog = try await checks.rules("", mode: .raw, includeFile: false)
         #expect(catalog.first?.result == .validated)
         #expect(requests.withLock { $0 } == ["raw.githubusercontent.com"])
     }
@@ -71,10 +71,28 @@ import Testing
         let report = NetworkDiagnosticReport(
             [row], platform: .iPadOS, version: "proxy.example.org", build: "Cookie: fixture",
             id: try #require(UUID(uuidString: "abcdefac-0000-4000-8000-000000000000")))
+        #expect(report.text.contains("策略 " + NetworkDiagnosticReport.policyVersion))
         #expect(report.text.contains("指定代理") && report.text.contains("出口未知") && report.text.contains("TLS"))
         for forbidden in ["example.org", "192.0.2.27", "8443", "private", "secret", "Cookie", "https://", "直连"] {
             #expect(!report.text.contains(forbidden))
         }
+    }
+
+    @Test func automaticRuleProbeReportsOnlyDispatchedSourcesInOrder() async throws {
+        let checks = PublicNetworkProbes(
+            http: HTTPClient(routing: CatalogRouting()) { request, _ in
+                guard request.url?.host == RuleEndpoint.ghFast.host else { throw URLError(.timedOut) }
+                return HTTPPayload(data: Data(#"[{"name":"Test","version":"1.0"}]"#.utf8))
+            })
+        let first = try await checks.rules("", mode: .automatic, includeFile: false)
+        #expect(first.first?.attemptedTargets == [.github, .gitCode, .jsDelivr])
+        #expect(first.first?.target == .unknown && first.first?.networkMilliseconds == nil)
+        let retry = try await checks.rules("", mode: .automatic, includeFile: false)
+        let row = try #require(retry.first)
+        #expect(row.target == .ghFast && row.result == .validated)
+        #expect(row.attemptedTargets == [.ghProxy, .ghFast])
+        #expect(row.line.contains("gh-proxy") && row.line.contains("ghfast"))
+        #expect(!row.line.contains(".org") && !row.line.contains(".top") && !row.line.contains("index.json"))
     }
 
     @Test func ruleFailureSkipsTheFileAndNeverSwitchesACustomRepository() async throws {
@@ -85,7 +103,7 @@ import Testing
             return HTTPPayload(data: Data("<html>login</html>".utf8))
         }
         let rows = try await PublicNetworkProbes(http: client).rules(
-            "https://private.example.org/repository/", allowMirrors: true)
+            "https://private.example.org/repository/", mode: .automatic)
         #expect(rows.map(\.result) == [.failed(.invalidData), .skipped])
         #expect(rows.first?.target == .custom)
         #expect(calls.withLock { $0 } == ["https://private.example.org/repository/index.json"])

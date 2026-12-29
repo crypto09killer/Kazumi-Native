@@ -25,6 +25,8 @@ final class AppleEngine: VideoEngine {
     private(set) var playing = false
     private(set) var buffering = false
     private(set) var ready = false
+    private(set) var waitingForConnection = false
+    var hasTimeline: Bool { ready || (waitingForConnection && duration > 0) }
     private(set) var ended = false
     private(set) var problem: String?
     private(set) var failure: PlaybackFailure?
@@ -39,6 +41,8 @@ final class AppleEngine: VideoEngine {
     private var requiresReferrer = false
     private var relay: PlaybackRelay?
     var usesRelay: Bool { relay != nil }
+    var relayFailure: PlaybackFailure? { relay?.failure }
+    var relayResumeResult: Result<Void, PlaybackFailure>? { relay?.resumeResult }
 
     func closeRelay() { relay?.stop() }
     var speed: Float = 1 {
@@ -81,7 +85,7 @@ final class AppleEngine: VideoEngine {
     @ObservationIgnored private var groups: [AVMediaCharacteristic: AVMediaSelectionGroup] = [:]
     @ObservationIgnored private var selectionTask: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
-    @ObservationIgnored private var pendingSeek: UUID?
+    @ObservationIgnored private var pendingSeek: (id: UUID, beforeStart: Bool)?
     private var wasPlaying = false
 
     init(preferences: MediaPreferences = MediaPreferences()) {
@@ -106,7 +110,7 @@ final class AppleEngine: VideoEngine {
 
     func load(_ relay: PlaybackRelay, for token: PlaybackToken, resumeAt seconds: Double) {
         stop()
-        guard token == relay.token, relay.epoch == CatalogRouting.shared.snapshot.epoch,
+        guard token == relay.token, relay.epoch == CatalogRouting.shared.snapshot.transportEpoch,
             let url = relay.localURL
         else {
             relay.stop()
@@ -154,7 +158,24 @@ final class AppleEngine: VideoEngine {
         generation = key
         // Apple's supported AVURLAsset options do not include arbitrary per-segment request headers.
         requiresReferrer = referer?.nonEmpty != nil
-        if !url.isFileURL { Self.configureBuffer(item, path: CatalogRouting.shared.snapshot.path) }
+        if !url.isFileURL {
+            // Read thermalState before subscribing, then reuse the item's normal
+            // observer cleanup. A queued notification belongs to this item only.
+            Self.configureBuffer(item, path: CatalogRouting.shared.snapshot.path)
+            let changes = [
+                Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification,
+            ]
+            for change in changes {
+                notifications.append(
+                    NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) {
+                        [weak self] _ in
+                        Task { @MainActor in
+                            guard let self, self.generation == key else { return }
+                            self.updateBuffer(CatalogRouting.shared.snapshot.path)
+                        }
+                    })
+            }
+        }
         hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
         #if DEBUG && os(macOS)
         player.allowsExternalPlayback = relay == nil && !LocalFiles.verifyingPlayback
@@ -213,8 +234,10 @@ final class AppleEngine: VideoEngine {
     }
 
     private static func configureBuffer(_ item: AVPlayerItem, path: NetworkPathFingerprint?) {
-        item.preferredForwardBufferDuration = PlaybackNetwork.forwardBuffer(
-            path, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+        let power = ProcessInfo.processInfo
+        let duration = PlaybackNetwork.forwardBuffer(
+            path, lowPower: power.isLowPowerModeEnabled, thermal: power.thermalState)
+        if item.preferredForwardBufferDuration != duration { item.preferredForwardBufferDuration = duration }
     }
 
     func updateBuffer(_ path: NetworkPathFingerprint?) {
@@ -237,11 +260,11 @@ final class AppleEngine: VideoEngine {
             if loaded.isFinite, abs(loaded - resumeAt) < 0.2 {
                 position = max(0, loaded)
             } else if resumeAt > 0 && (duration == 0 || resumeAt < duration - 0.5) {
-                seek(resumeAt)
+                seek(resumeAt, beforeStart: usesRelay)
             } else if resumeAt == 0, item.currentTime().seconds > 0 {
                 seek(0)
             }
-            if wasPlaying { player.playImmediately(atRate: speed) } else { buffering = false }
+            if wasPlaying { startIfReady() } else { buffering = false }
             selectionTask = Task { [weak self] in await self?.loadTracks(key: key) }
             resolution.inspect(player: player)
             onReady?()
@@ -255,7 +278,9 @@ final class AppleEngine: VideoEngine {
         guard key == generation, problem == nil else { return }
         let previous = playing
         playing = player.timeControlStatus == .playing
-        buffering = !ready || player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        buffering =
+            !ready || player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            || (pendingSeek?.beforeStart == true && wasPlaying)
         if previous != playing { onPlaybackChange?() }
     }
     private func tick(key: UUID) {
@@ -275,7 +300,7 @@ final class AppleEngine: VideoEngine {
             guard let self, self.generation == key, self.player.currentItem === item,
                 self.failure == nil
             else { return }
-            if let relay = self.relay, relay.epoch != CatalogRouting.shared.snapshot.epoch { return }
+            if let relay = self.relay, relay.epoch != CatalogRouting.shared.snapshot.transportEpoch { return }
             self.fail(self.relay?.failure ?? cause)
         }
     }
@@ -290,11 +315,16 @@ final class AppleEngine: VideoEngine {
         onPlaybackChange?()
     }
 
+    private func startIfReady() {
+        guard ready, wasPlaying, pendingSeek?.beforeStart != true, problem == nil else { return }
+        player.playImmediately(atRate: speed)
+    }
+
     func setPlaying(_ enabled: Bool) {
         wasPlaying = enabled && problem == nil
         if wasPlaying {
             if ended { seek(0) }
-            if ready { player.playImmediately(atRate: speed) }
+            startIfReady()
         } else {
             let wasAdvancing = playing
             playing = false
@@ -305,21 +335,37 @@ final class AppleEngine: VideoEngine {
     }
 
     func seek(_ value: Double) {
+        seek(value, beforeStart: false)
+    }
+
+    private func seek(_ value: Double, beforeStart: Bool) {
         guard value.isFinite else { return }
         ended = false
         let time = max(0, duration > 0 ? min(duration, value) : value)
         position = time
-        let tolerance = CMTime(seconds: 0.1, preferredTimescale: 600)
+        // A suspended item has no AVPlayer seek to finish. Reopen at this point on resume.
+        guard !waitingForConnection else { return }
+        // A fresh HLS item must settle at the checkpoint before its clock
+        // runs. A newer seek takes ownership of the pending start.
+        let deferred = beforeStart || pendingSeek?.beforeStart == true
+        let tolerance = deferred ? CMTime.zero : CMTime(seconds: 0.1, preferredTimescale: 600)
         // Keep an old periodic tick from replacing the new position during a seek.
         let token = UUID()
-        pendingSeek = token
+        pendingSeek = (token, deferred)
         player.seek(
             to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: tolerance,
             toleranceAfter: tolerance
-        ) { [weak self] _ in
+        ) { [weak self] completed in
             Task { @MainActor in
-                guard let self, self.pendingSeek == token else { return }
+                guard let self, self.pendingSeek?.id == token else { return }
                 self.pendingSeek = nil
+                if deferred {
+                    guard completed else {
+                        self.fail(self.relayFailure ?? PlaybackFailure(.preparing, .init(.stall)))
+                        return
+                    }
+                    self.startIfReady()
+                }
                 self.tick(key: self.generation)
             }
         }
@@ -388,7 +434,12 @@ final class AppleEngine: VideoEngine {
 
     isolated deinit { stop() }
 
-    func stop() {
+    func stop() { detach(waitingForConnection: false) }
+
+    /// Retire the entire transport, retaining only the confirmed timeline for paused seeks.
+    func suspendForConnection() { detach(waitingForConnection: true) }
+
+    private func detach(waitingForConnection: Bool) {
         generation = UUID()
         closeRelay()
         relay = nil
@@ -406,9 +457,14 @@ final class AppleEngine: VideoEngine {
         audio = []; subtitles = []; audioIndex = nil; subtitleIndex = nil
         suspendedSubtitle = nil; canDisableSubtitles = false
         requiresReferrer = false
+        self.waitingForConnection = waitingForConnection
+        if !waitingForConnection || !ready {
+            duration = 0
+            position = 0
+        }
         ready = false; playing = false; ended = false; problem = nil
         failure = nil
         wasPlaying = false; hasNetworkStream = false
-        duration = 0; position = 0; buffered = 0; buffering = false; videoSize = .zero
+        buffered = 0; buffering = false; videoSize = .zero
     }
 }

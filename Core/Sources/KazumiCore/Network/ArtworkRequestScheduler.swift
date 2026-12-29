@@ -7,7 +7,7 @@ public enum ArtworkPreference: String, Sendable {
 }
 
 public struct LoadedArtwork<Value: Sendable>: Sendable {
-    public enum Source: Sendable { case cache, original, accelerator }
+    public enum Source: Sendable { case cache, cachedVariant, original, accelerator }
     public let image: Value
     public let source: Source
     public let validUntil: Date?
@@ -73,10 +73,11 @@ public struct ArtworkRequestScheduler: Sendable {
         // Only look up currently permitted endpoints. This runs before the
         // network gate, so an offline reader can use an unexpired image.
         let storage = recognized ? responseCache : nil
-        if let storage {
-            for source in sources {
+        func cachedImage(_ keys: [URL], as source: LoadedArtwork<Value>.Source) throws -> LoadedArtwork<Value>? {
+            guard let storage else { return nil }
+            for key in keys {
                 try budget.check()
-                guard let saved = ArtworkResponse.read(source, in: storage, now: now()) else { continue }
+                guard let saved = ArtworkResponse.read(key, in: storage, now: now()) else { continue }
                 let value: Value
                 do {
                     guard let decoded = try decode(saved.bytes) else { continue }
@@ -88,8 +89,28 @@ public struct ArtworkRequestScheduler: Sendable {
                 try budget.check()
                 guard snapshot.epoch == http.routing.snapshot.epoch else { throw CancellationError() }
                 if now() < saved.expiry {
-                    return .init(image: value, source: .cache, validUntil: saved.expiry)
+                    return .init(image: value, source: source, validUntil: saved.expiry)
                 }
+            }
+            return nil
+        }
+        if let exact = try cachedImage(sources, as: .cache) { return exact }
+        // Decode a local preview inside the original budget. It remains available
+        // even if the live request times out, without another round of I/O.
+        var preview: LoadedArtwork<Value>?
+        if storage != nil {
+            let variants = ArtworkResponse.otherCoverSizes(url)
+            var keys = variants
+            if sources.count == 2 {
+                let alternate = try variants.map(Self.acceleratedURL)
+                keys = preference == .relay ? alternate + variants : variants + alternate
+            }
+            preview = try cachedImage(keys, as: .cachedVariant)
+            if let preview,
+                !snapshot.catalogEnabled || snapshot.path?.status == .unsatisfied
+                    || snapshot.path?.constrained == true || snapshot.path?.metered == true || lowPower
+            {
+                return preview
             }
         }
         // Also cover unrecognised originals that intentionally use .unknown.
@@ -119,10 +140,21 @@ public struct ArtworkRequestScheduler: Sendable {
                 return ValidatedResponse(value: result)
             }
         }
-        return try await http.executor.run(
-            candidates, original: original, category: category, service: service,
-            snapshot: snapshot, budget: budget, hedgeAfter: .milliseconds(600),
-            preferFirst: preference == .relay, lowPower: lowPower)
+        do {
+            return try await http.executor.run(
+                candidates, original: original, category: category, service: service,
+                snapshot: snapshot, budget: budget, hedgeAfter: .milliseconds(600),
+                preferFirst: preference == .relay, lowPower: lowPower)
+        } catch {
+            try Task.checkCancellation()
+            guard http.routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
+            // A cache hit cannot change the failed endpoint's health, switch
+            // transports or conceal an explicit proxy or certificate error.
+            guard snapshot.route == .system, let preview, let expiry = preview.validUntil, now() < expiry,
+                [.connect, .dns, .offline, .rateLimit].contains(NetworkFailure.classify(error).kind)
+            else { throw error }
+            return preview
+        }
     }
 
     static func acceleratedURL(_ url: URL) throws -> URL {

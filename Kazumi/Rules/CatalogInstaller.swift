@@ -6,12 +6,18 @@ protocol RuleCatalogProviding: Sendable {
     var base: URL { get }
     func catalog() async throws -> RuleCatalogIndex
     func download(_ item: CatalogRule) async throws -> SourceRule
+    func verifiedDownload(_ item: CatalogRule) async throws -> (SourceRule, RuleEndpoint?)
+}
+
+extension RuleCatalogProviding {
+    // Offline providers have no external source to attribute.
+    func verifiedDownload(_ item: CatalogRule) async throws -> (SourceRule, RuleEndpoint?) {
+        (try await download(item), nil)
+    }
 }
 extension RuleRepository: RuleCatalogProviding {
     @MainActor static func configured(_ source: String, refresh: Bool = false) throws -> RuleRepository {
-        try RuleRepository(
-            source, allowMirrors: UserDefaults.kazumi.bool(forKey: "allowReviewedRuleMirrors"),
-            store: LocalFiles.ruleIndex, refresh: refresh)
+        try RuleRepository(source, store: LocalFiles.ruleIndex, refresh: refresh)
     }
 }
 
@@ -30,6 +36,16 @@ struct CatalogPlan: Identifiable, Sendable {
     let previous: [String: SourceRule]
     let skipped: Int
     let single: Bool
+
+    func preview(repository: String, mode: RuleSourceMode) -> String {
+        let source = items.first?.indexSource?.label ?? repository
+        let names = items.prefix(3).map { "\($0.name) v\($0.version)" }.joined(separator: "、")
+        let more = items.count > 3 ? "等 \(items.count) 条" : ""
+        let alternate =
+            mode == .automatic && items.first?.indexSource != nil
+            ? "文件也可能来自索引一致的其他候选入口。可在“规则仓库加速”固定来源。" : ""
+        return "索引来自 \(source)。将\(kind.rawValue)\(names)\(more)。\(alternate)\n\n新规则可用时会启用，更新若改变目标域名会暂停使用。请确认你信任来源。"
+    }
 
     init(_ kind: Kind, from index: [CatalogRule], base: URL, installed: [InstalledRule], single: Bool = false) {
         self.kind = kind
@@ -114,9 +130,23 @@ final class CatalogInstaller {
         work?.cancel()
     }
 
+    /// Install the exact bytes already shown in the details view. Do not
+    /// refetch a moving rule after the user has reviewed its domains.
+    static func installPreview(
+        _ rule: SourceRule, source: RuleEndpoint?, item: CatalogRule,
+        expected: SourceRule?, store: RuleStore
+    ) throws {
+        guard rule.id == item.id, rule.version == item.version,
+            store.rules.first(where: { $0.id == rule.id })?.rule == expected
+        else {
+            throw MediaError.message("本地规则或仓库内容已变化，请重新核对。")
+        }
+        try store.install([rule], sources: source.map { [rule.id: $0] } ?? [:])
+    }
+
     private struct Download: Sendable {
         let id: String
-        let value: Result<SourceRule, MediaError>
+        let value: Result<(SourceRule, RuleEndpoint?), MediaError>
     }
 
     private func process(
@@ -130,17 +160,18 @@ final class CatalogInstaller {
             remaining = remaining.dropFirst(batch.count)
             downloading = Set(batch.map(\.id))
             var verified: [String: SourceRule] = [:]
+            var sources: [String: RuleEndpoint] = [:]
             await withTaskGroup(of: Download.self) { group in
                 for item in batch {
                     group.addTask {
                         do {
                             try Task.checkCancellation()
-                            let value = try await repository.download(item)
+                            let (value, source) = try await repository.verifiedDownload(item)
                             try Task.checkCancellation()
                             guard value.id == item.id && value.version == item.version else {
                                 throw MediaError.message("规则名称或版本与索引不一致，请刷新仓库。")
                             }
-                            return Download(id: item.id, value: .success(value))
+                            return Download(id: item.id, value: .success((value, source)))
                         } catch {
                             return Download(id: item.id, value: .failure(.message(readableError(error))))
                         }
@@ -150,7 +181,9 @@ final class CatalogInstaller {
                     guard !Task.isCancelled else { group.cancelAll(); break }
                     processed += 1
                     switch response.value {
-                    case .success(let rule): verified[response.id] = rule
+                    case .success(let (rule, source)):
+                        verified[response.id] = rule
+                        sources[response.id] = source
                     case .failure(let error): report.failed[response.id] = readableError(error)
                     }
                 }
@@ -172,7 +205,7 @@ final class CatalogInstaller {
             }
             if !accepted.isEmpty {
                 do {
-                    try store.install(accepted)
+                    try store.install(accepted, sources: sources)
                     report.installed += accepted.count
                     for rule in accepted where store.rules.first(where: { $0.id == rule.id })?.enabled == false {
                         report.paused.insert(rule.id)

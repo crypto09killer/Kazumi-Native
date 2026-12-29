@@ -8,50 +8,125 @@ import Synchronization
 /// The trusted upstream is replaced, but the player, listener, HTTP framing,
 /// playlist parser and all AVFoundation selection/seek operations are real.
 private final class OwnedHLS: HLSFetching {
+    static let master = "master.example.org"
+    static let video = "video.example.org"
+    static let parts = "segments.example.org"
+
     let read: @Sendable (String) async throws -> Data
     let visited = Mutex<Set<String>>([])
     let closed = Mutex(false)
 
-    init(_ read: @escaping @Sendable (String) async throws -> Data) { self.read = read }
+    let expiredRequests = Mutex(0)
+    let expires: Bool
+
+    init(_ read: @escaping @Sendable (String) async throws -> Data, expires: Bool = false) {
+        self.read = read
+        self.expires = expires
+    }
 
     func send(_ request: URLRequest, limit: Int) async throws -> HLSResponse {
-        guard !closed.withLock({ $0 }), let url = request.url, url.host() == PlaybackFixture.host,
+        guard !closed.withLock({ $0 }), let url = request.url, url.host() == Self.expectedHost(for: url),
             request.httpMethod == "GET", url.scheme == "https", url.path == "/" + url.lastPathComponent,
             request.value(forHTTPHeaderField: "Referer") == "https://" + PlaybackFixture.host + "/",
-            request.value(forHTTPHeaderField: "Origin") == "https://" + PlaybackFixture.host,
+            request.value(forHTTPHeaderField: "Origin") == nil,
             request.value(forHTTPHeaderField: "User-Agent") == "KazumiFixture/1.0",
             request.value(forHTTPHeaderField: "Authorization") == nil,
             request.value(forHTTPHeaderField: "Cookie") == nil,
             ["m3u8", "mp4", "m4s", "vtt"].contains(url.pathExtension)
         else { throw PlaybackProbeFailure("测试来源收到错误的地址或请求头") }
-        let data = try await read(url.lastPathComponent)
+        if expires && url.lastPathComponent == "2.m4s" {
+            expiredRequests.withLock { $0 += 1 }
+            return HLSResponse(data: Data(), status: 410, proxyObserved: true)
+        }
+        var data = try await read(url.lastPathComponent)
+        if url.lastPathComponent == "Tracks.m3u8" {
+            let text = String(decoding: data, as: UTF8.self)
+                .replacingOccurrences(of: "Dusk.m3u8", with: "https://" + Self.video + "/Dusk.m3u8")
+            data = Data(text.utf8)
+        } else if url.lastPathComponent == "Dusk.m3u8" {
+            let text = String(decoding: data, as: UTF8.self)
+                .components(separatedBy: "\n")
+                .map { $0.hasSuffix(".m4s") ? "https://" + Self.parts + "/" + $0 : $0 }
+                .joined(separator: "\n")
+            data = Data(text.utf8)
+        }
         guard data.count <= limit else { throw MediaError.tooLarge }
         _ = visited.withLock { $0.insert(url.lastPathComponent) }
-        return HLSResponse(data: data, status: 200)
+        // Simulate only the upstream HTTPS transport and its proxy observation.
+        return HLSResponse(data: data, status: 200, proxyObserved: true)
+    }
+
+    private static func expectedHost(for url: URL) -> String {
+        let file = url.lastPathComponent
+        if file == "Dusk.m3u8" || file == "init.mp4" { return video }
+        if file.hasSuffix(".m4s"), file.first?.isNumber == true { return parts }
+        return master
     }
 
     func stop() { closed.withLock { $0 = true } }
 }
 
 extension PlaybackLab {
-    func relayPlayback(read: @escaping @Sendable (String) async throws -> Data) async throws {
+    func relayPlayback(expiring: Bool = false, read: @escaping @Sendable (String) async throws -> Data) async throws
+    {
         var fields = try PlaybackFixture.makeRule("本机分轨").raw.object
         let base = "https://" + PlaybackFixture.host + "/"
+        fields["useWebview"] = .bool(true)
         fields["referer"] = .string(base)
         fields["userAgent"] = .string("KazumiFixture/1.0")
         let rule = try SourceRule(.object(fields))
         try app.ruleStore.install([rule])
-        let url = try WebAddress.checked(base + "Tracks.m3u8")
-        let tracks = [
-            PlayTrack(number: 1, name: "测试分轨", url: url, rule: rule, provider: rule.name),
-            PlayTrack(number: 2, name: "本地文件", url: sample, rule: nil, provider: "本机"),
-        ]
-        let queue = Playlist(request: PlayRequest(show), tracks: tracks, initial: 0)
-        let fixture = OwnedHLS(read)
+        let number = expiring ? 2 : 1
+        let page = try WebAddress.checked(base + "play/" + String(number))
+        let url = try WebAddress.checked("https://" + OwnedHLS.master + "/Tracks.m3u8")
+        let previous = CatalogRouting.shared.route
+        let resolve = app.resolveTrack
+        let proxy = try CatalogProxy(kind: .http, host: "127.0.0.1", port: 18374)
+        CatalogRouting.shared.select(.proxy(proxy))
+        defer {
+            app.resolveTrack = resolve
+            CatalogRouting.shared.select(previous)
+        }
+        let resolutions = Mutex(0)
+        app.resolveTrack = { track in
+            if track.url.isFileURL { return track.url }
+            guard track.url == page, track.number == number, track.rule == rule else { throw MediaError.badAddress }
+            guard expiring else { return url }
+            let revision = resolutions.withLock {
+                $0 += 1; return $0
+            }
+            return try WebAddress.checked("https://" + OwnedHLS.video + "/Dusk.m3u8?r=" + String(revision))
+        }
+        guard
+            let cookie = HTTPCookie(properties: [
+                .domain: PlaybackFixture.host, .path: "/", .name: "fixture", .value: "site", .secure: "TRUE",
+            ])
+        else { throw PlaybackProbeFailure("未能创建站内验证状态") }
+        let count = try await RuleConnections.shared.acceptVerification(
+            [cookie], for: rule, at: page, epoch: CatalogRouting.shared.snapshot.transportEpoch)
+        try Self.check(count == 1, "未写入站内验证状态")
+        var tracks = [PlayTrack(number: number, name: "测试分轨", url: page, rule: rule, provider: rule.name)]
+        if !expiring {
+            tracks.append(PlayTrack(number: 2, name: "本地文件", url: sample, rule: nil, provider: "本机"))
+        }
+        var queue = Playlist(request: PlayRequest(show, number: number), tracks: tracks, initial: 0)
+        if expiring {
+            var binding = RuleBinding(ruleID: rule.id, source: "/show/1", title: show.title, road: 0)
+            binding.requiresExplicitNumbers = true
+            queue.binding = binding
+            queue.lookup = lookup()
+        }
+        let fixture = OwnedHLS(read, expires: expiring)
+        let replacement = OwnedHLS(read)
         let session = PlaybackSession(
             queue: queue,
             openRelay: { grant in
-                try await PlaybackRelay.open(origin: HLSOrigin(grant: grant, routing: .shared, client: fixture))
+                guard grant.snapshot.route == .proxy(proxy) else {
+                    throw PlaybackProbeFailure("回环未使用指定代理策略")
+                }
+                let client = fixture.closed.withLock { $0 } ? replacement : fixture
+                return try await PlaybackRelay.open(
+                    origin: HLSOrigin(grant: grant, routing: .shared, client: client))
             })
         let engine = session.engine
         engine.player.isMuted = true
@@ -66,6 +141,23 @@ extension PlaybackLab {
         engine.surface.player = engine.player
         #endif
         session.start(app)
+        if expiring {
+            let old = session.playbackToken
+            try await Self.wait("分片过期后未能刷新同一集", timeout: .seconds(30)) {
+                fixture.closed.withLock { $0 } && engine.usesRelay && engine.ready && !engine.isSeeking
+                    && engine.playing
+            }
+            let resumed = engine.position
+            let saved = app.library.entries[show.id]?.progress[number]?.elapsed ?? 0
+            try Self.check(
+                saved >= 7 && abs(resumed - saved) < 1.5 && session.track.number == number && !session.accepts(old)
+                    && session.resolvedURL?.query == "r=2" && fixture.expiredRequests.withLock { $0 } == 1,
+                "分片失效后提前重开、重复请求或丢失续播点")
+            try await Self.wait("刷新后没有越过失效分片") { engine.playing && engine.position > max(10, resumed + 0.5) }
+            try Self.check(resolutions.withLock { $0 } == 2, "重复解析同一次故障")
+            print("KAZUMI_EXPIRY saved=\(saved) resumed=\(resumed) expired=1 refresh=1 retired=1")
+            return
+        }
         try await Self.wait("未进入受控播放", timeout: .seconds(12)) {
             session.issue != nil || (engine.playing && engine.subtitles.count == 2 && engine.audio.count == 2)
         }
@@ -77,6 +169,17 @@ extension PlaybackLab {
             let asset = engine.player.currentItem?.asset as? AVURLAsset, asset.url.host() == "127.0.0.1",
             session.resolvedURL == url
         else { throw PlaybackProbeFailure("媒体出口或外发边界错误") }
+        let current = engine.player.currentItem
+        current?.preferredForwardBufferDuration = 1
+        NotificationCenter.default.post(name: .NSProcessInfoPowerStateDidChange, object: ProcessInfo.processInfo)
+        try await Self.wait("电源状态变化后未刷新缓冲目标") {
+            let power = ProcessInfo.processInfo
+            let target = PlaybackNetwork.forwardBuffer(
+                CatalogRouting.shared.snapshot.path, lowPower: power.isLowPowerModeEnabled,
+                thermal: power.thermalState)
+            return current?.preferredForwardBufferDuration == target
+        }
+        try Self.check(engine.player.currentItem === current && engine.usesRelay, "更新缓冲时替换了播放项")
         engine.select(1, subtitles: false)
         engine.select(0, subtitles: true)
         session.seek(to: 8)
@@ -100,17 +203,59 @@ extension PlaybackLab {
         try Self.check(
             rows.contains { $0.step == .playback(.audio) && $0.result == .notObserved },
             "静音样片不能确认声音")
+        session.scrubbing(true)
+        let confirmed = engine.position
+        let length = engine.duration
+        session.seeking = 4
+        session.networkChanged(configurationChanged: false)
+        session.play(false)
+        session.cancelScrubbing()
+        try Self.check(
+            fixture.closed.withLock { $0 } && !engine.ready && engine.player.currentItem == nil
+                && engine.duration == length && session.recoveryPosition == confirmed && !session.allowsExport,
+            "切网后取消拖动改变了续播点或未注销旧回环")
+
+        session.scrubbing(true)
+        session.seeking = 4
+        session.scrubbing(false)
+        try Self.check(
+            session.recoveryPosition == 4 && app.library.entries[show.id]?.progress[1]?.elapsed == 4
+                && !engine.isSeeking && !engine.intendsPlayback && engine.player.currentItem == nil,
+            "暂停期间的定位未保存或触发了播放")
+        session.play(true)
+        try Self.check(session.recoveryPosition == 4, "打开新回环时丢失了定位")
+        var firstReady: Double?
+        var firstSettled: Double?
+        var firstPlaying: Double?
+        do {
+            try await Self.wait("新回环未从确认的位置续播", timeout: .seconds(12)) {
+                guard engine.usesRelay, engine.ready else { return false }
+                if firstReady == nil { firstReady = engine.position }
+                guard !engine.isSeeking else { return false }
+                if firstSettled == nil { firstSettled = engine.position }
+                guard engine.playing else { return false }
+                if firstPlaying == nil { firstPlaying = engine.position }
+                return abs(engine.position - 4) < 1.5
+            }
+        } catch {
+            print(
+                "KAZUMI_REOPEN ready=\(firstReady ?? -1) settled=\(firstSettled ?? -1) playing=\(firstPlaying ?? -1)"
+                    + " position=\(engine.position) media=\(engine.player.currentTime().seconds)"
+                    + " seek=\(engine.isSeeking) status=\(engine.player.timeControlStatus.rawValue)"
+                    + " failure=\(session.failure?.reason.kind.rawValue ?? "-")")
+            throw error
+        }
         let old = session.playbackToken
         session.select(1, fromBeginning: true)
         try await Self.wait("切集后本地文件未播放") { session.engine.playing && session.track.number == 2 }
         try Self.check(
-            !session.accepts(old) && !engine.usesRelay && fixture.closed.withLock { $0 },
+            !session.accepts(old) && !engine.usesRelay && replacement.closed.withLock { $0 },
             "旧回环未随切集注销")
         try Self.check(
             app.network.playback !== diagnostics
                 && app.network.playback?.summary.allSatisfy { $0.target == .local && !$0.proxyObserved } == true,
             "上一集的诊断记录污染本地播放")
-        print("KAZUMI_RELAY decoded=\(frame) audio=2 text=2 scoped=1 retired=1")
+        print("KAZUMI_RELAY decoded=\(frame) audio=2 text=2 scoped=1 cdn=1 simulated_proxy=1 retired=1")
     }
 }
 #endif
