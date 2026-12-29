@@ -13,12 +13,15 @@ final class CatalogPager {
     private(set) var loading = false
     private(set) var failure: String?
     private(set) var updated: Date?
+    private(set) var cachedAt: Date?
+    @ObservationIgnored private var validUntil: Date?
+    @ObservationIgnored private var firstCursor: CatalogCursor?
     @ObservationIgnored private var ids = Set<Int>()
     @ObservationIgnored private var current: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var replacing = false
     @ObservationIgnored private var retryCursor: CatalogCursor?
-    @ObservationIgnored private let fetch: Fetch
+    @ObservationIgnored private let fetch: Fetch?
     @ObservationIgnored private let cache: CatalogCache?
 
     init(_ feed: CatalogFeed, cache: CatalogCache? = .shared, fetch: Fetch? = nil) {
@@ -31,15 +34,37 @@ final class CatalogPager {
         }
         #endif
         self.cache = cache
-        self.fetch = fetch ?? { try await Bangumi.shared.catalog($0, refresh: $1) }
+        self.fetch = fetch
     }
 
     isolated deinit { current?.cancel() }
 
-    func open() async {
+    func open(at now: Date = Date()) async {
         if let current { await current.value; return }
-        guard updated == nil, failure == nil else { return }
-        await run(initial: true, refresh: false)
+        if let updated, let firstCursor {
+            let cursor = CatalogCursor(feed, now: now)
+            let state = CatalogFreshness.state(updated, now: now, validUntil: validUntil)
+            if state == .expired || !cursor.allowsSnapshot(from: firstCursor) {
+                self.updated = nil
+                self.firstCursor = nil
+                validUntil = nil
+                cachedAt = nil
+                next = nil
+                entries = []
+                ids.removeAll()
+            } else {
+                if state == .fresh, cursor == firstCursor { return }
+                cachedAt = updated
+            }
+            await run(initial: true, refresh: true)
+        } else if failure == nil {
+            await run(initial: true, refresh: false)
+        }
+    }
+
+    func recover() async {
+        guard loading || failure != nil else { return }
+        await run(initial: replacing, refresh: replacing, resuming: retryCursor)
     }
 
     func refresh() async {
@@ -89,20 +114,35 @@ final class CatalogPager {
             guard let start else { return }
             var cursor = resuming ?? start
             let began = Date()
+            let api = Bangumi.shared.scoped()
+            let epoch = CatalogRouting.shared.snapshot.epoch
             let saved = initial ? await cache?.catalog(cursor) : nil
             guard !Task.isCancelled, self?.generation == token else { return }
             if !refresh, let cached = saved?.page {
                 self?.apply(cached.page, replacing: true)
                 self?.updated = cached.date
-                if cached.cursor == cursor && (0..<1800).contains(began.timeIntervalSince(cached.date)) { return }
+                self?.validUntil = cached.validUntil
+                self?.firstCursor = cached.cursor
+                if cached.cursor == cursor
+                    && CatalogFreshness.state(cached.date, now: began, validUntil: cached.validUntil) == .fresh
+                {
+                    return
+                }
+                self?.cachedAt = cached.date
             }
             do {
                 // An empty month, duplicates across pages, or filtered future
                 // premieres must not turn the footer into a permanent dead end.
                 for _ in 0..<5 {
-                    let page = try await fetch(cursor, refresh)
+                    let page: CatalogPage
+                    if let fetch {
+                        page = try await fetch(cursor, refresh)
+                    } else {
+                        page = try await api.catalog(cursor, refresh: refresh)
+                    }
                     try Task.checkCancellation()
                     guard let self, self.generation == token else { return }
+                    guard api.operation?.current == true else { throw CancellationError() }
                     guard page.next != cursor, page.next == nil || page.next?.feed == self.feed else {
                         throw MediaError.unexpectedData
                     }
@@ -122,9 +162,14 @@ final class CatalogPager {
                     self.apply(page, replacing: initial)
                     if initial {
                         self.updated = began
+                        self.validUntil = api.operation?.cacheExpiry
+                        self.firstCursor = start
+                        self.cachedAt = nil
                         if let saved {
                             await cache?.store(
-                                .init(cursor: start, page: page, date: began), generation: saved.generation)
+                                .init(
+                                    cursor: start, page: page, date: began, validUntil: api.operation?.cacheExpiry),
+                                generation: saved.generation, epoch: epoch)
                         }
                     }
                     return
@@ -133,7 +178,7 @@ final class CatalogPager {
             } catch {
                 guard let self, !Task.isCancelled, self.generation == token else { return }
                 self.retryCursor = cursor
-                self.failure = readableError(error)
+                self.failure = error is CancellationError ? "网络已更改，可重新加载。" : readableError(error)
             }
         }
         current = work

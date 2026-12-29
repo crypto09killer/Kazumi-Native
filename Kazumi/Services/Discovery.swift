@@ -17,6 +17,7 @@ struct DiscoveryItems: Codable, Sendable {
     var days: [BroadcastDay] = []
     var fetched: Date?  // Older snapshots recorded one date for all four sections.
     var updates: [String: Date]?
+    var deadlines: [String: Date]?
     #if os(macOS)
     // Missing in older snapshots. Only the first page of each chart is persisted.
     var latest: [Show]?
@@ -37,6 +38,58 @@ struct DiscoveryItems: Codable, Sendable {
         }
     }
 
+    private func state(_ part: DiscoveryPart, at now: Date) -> CatalogFreshness {
+        guard let date = updates?[part.rawValue] ?? fetched else { return .expired }
+        return CatalogFreshness.state(date, now: now, validUntil: deadlines?[part.rawValue])
+    }
+
+    func oldestStaleDate(_ parts: Set<DiscoveryPart>, at now: Date = Date()) -> Date? {
+        parts.compactMap { part -> Date? in
+            guard hasContent(part), state(part, at: now) != .expired, !fresh(part, at: now) else { return nil }
+            return updates?[part.rawValue] ?? fetched
+        }.min()
+    }
+
+    @discardableResult
+    mutating func discardExpired(at now: Date = Date(), keepingUnstamped: Bool = false) -> Set<DiscoveryPart> {
+        var removed = Set<DiscoveryPart>()
+        for part in DiscoveryPart.allCases where state(part, at: now) == .expired {
+            if keepingUnstamped && updates?[part.rawValue] == nil && fetched == nil { continue }
+            if hasContent(part) { removed.insert(part) }
+            updates?[part.rawValue] = nil
+            deadlines?[part.rawValue] = nil
+            #if os(macOS)
+            cursors?[part.rawValue] = nil
+            #endif
+            switch part {
+            case .trends: trends = []
+            case .season: season = []
+            case .ranking: ranking = []
+            case .calendar: days = []
+            #if os(macOS)
+            case .latest: latest = nil
+            #endif
+            }
+        }
+        return removed
+    }
+
+    func matchingTitle(_ query: SearchOptions, at now: Date = Date()) -> [Show] {
+        guard query.simpleTitle else { return [] }
+        var visible = self
+        visible.discardExpired(at: now)
+        var values = visible.trends + visible.ranking + visible.season + visible.days.flatMap(\.shows)
+        #if os(macOS)
+        values += visible.latest ?? []
+        #endif
+        let word = query.keyword.trimmed
+        return values.filter {
+            $0.id > 0
+                && ($0.title.localizedCaseInsensitiveContains(word)
+                    || $0.original.localizedCaseInsensitiveContains(word))
+        }.unique()
+    }
+
     func fresh(_ part: DiscoveryPart, at now: Date = Date()) -> Bool {
         guard let date = updates?[part.rawValue] ?? fetched, hasContent(part) else { return false }
         if part == .calendar, !Calendar.current.isDate(date, inSameDayAs: now) { return false }
@@ -44,10 +97,12 @@ struct DiscoveryItems: Codable, Sendable {
         if part == .latest, !Calendar.current.isDate(date, inSameDayAs: now) { return false }
         #endif
         if part == .season, Season(date: date) != Season(date: now) { return false }
-        return (0..<1800).contains(now.timeIntervalSince(date))
+        return state(part, at: now) == .fresh
     }
 
-    mutating func merge(_ response: Discovery.Response, for part: DiscoveryPart, date: Date = Date()) throws {
+    mutating func merge(
+        _ response: Discovery.Response, for part: DiscoveryPart, date: Date = Date(), validUntil: Date? = nil
+    ) throws {
         // Public charts and the weekly schedule have no user filters. An empty
         // payload must not evict a populated snapshot or mark it as refreshed.
         switch (part, response) {
@@ -86,6 +141,8 @@ struct DiscoveryItems: Codable, Sendable {
         #endif
         if updates == nil { updates = [:] }
         updates?[part.rawValue] = date
+        if deadlines == nil { deadlines = [:] }
+        deadlines?[part.rawValue] = validUntil
     }
 }
 
@@ -96,7 +153,9 @@ private actor DiscoveryDisk {
 
     func read() -> DiscoveryItems? {
         guard let file, let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONDecoder().decode(DiscoveryItems.self, from: data)
+        var items = try? JSONDecoder().decode(DiscoveryItems.self, from: data)
+        items?.discardExpired()
+        return items
     }
 
     func write(_ items: DiscoveryItems, revision: Int) {
@@ -105,14 +164,7 @@ private actor DiscoveryDisk {
         // Unstamped records may still be visible after clearing the disk cache.
         // Avoid saving them again when a different tab fetches another section.
         var snapshot = items
-        if snapshot.updates?[DiscoveryPart.trends.rawValue] == nil { snapshot.trends = [] }
-        if snapshot.updates?[DiscoveryPart.season.rawValue] == nil { snapshot.season = [] }
-        if snapshot.updates?[DiscoveryPart.ranking.rawValue] == nil { snapshot.ranking = [] }
-        if snapshot.updates?[DiscoveryPart.calendar.rawValue] == nil { snapshot.days = [] }
-        #if os(macOS)
-        if snapshot.updates?[DiscoveryPart.latest.rawValue] == nil { snapshot.latest = nil }
-        snapshot.cursors = snapshot.cursors?.filter { snapshot.updates?[$0.key] != nil }
-        #endif
+        snapshot.discardExpired()
         try? FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
@@ -158,7 +210,7 @@ final class Discovery {
     @ObservationIgnored private var interrupted = Set<DiscoveryPart>()
     private(set) var epoch: NetworkEpoch
     @ObservationIgnored private let disk: DiscoveryDisk
-    @ObservationIgnored private let fetch: Fetch
+    @ObservationIgnored private let fetch: Fetch?
     @ObservationIgnored private var generation = UUID()
     #if os(macOS)
     @ObservationIgnored private var streams: [MacChart: MacCatalogStream] = [:]
@@ -181,7 +233,7 @@ final class Discovery {
         epoch = routes.snapshot.epoch
         let disk = DiscoveryDisk(file: cache)
         self.disk = disk
-        self.fetch = fetch ?? Self.fetchPart
+        self.fetch = fetch
         monitor = observePath ? NWPathMonitor() : nil
         if !observePath { standbyNetwork = .unmetered }
         if cache != nil { restoring = Task { await disk.read() } }
@@ -210,7 +262,7 @@ final class Discovery {
         for job in pending.values { job.cancel() }
         pending.removeAll()
         #if os(macOS)
-        for stream in streams.values { stream.cancel() }
+        for stream in streams.values { stream.networkChanged() }
         #endif
         guard !offline, snapshot.path?.status != .requiresConnection,
             !failures.isEmpty || !interrupted.isEmpty
@@ -263,6 +315,19 @@ final class Discovery {
                 restoring = nil
             }
         }
+        // A tab can outlive both the disk TTL and a shorter server deadline.
+        // Content left on screen by an explicit disk clear has no timestamp.
+        var visible = items
+        let expired = visible.discardExpired(keepingUnstamped: true)
+        if !expired.isEmpty {
+            items = visible
+            #if os(macOS)
+            for (chart, stream) in streams where expired.contains(chart.part) {
+                stream.reset(chart.seed(visible))
+            }
+            #endif
+            revision &+= 1
+        }
         updateNetwork(routing.snapshot)
         let requestEpoch = epoch
         var requests: [Task<Void, Never>] = []
@@ -283,13 +348,22 @@ final class Discovery {
             }
             failures[part] = nil
             cleared.remove(part)
+            let api = Bangumi.shared.scoped()
+            let began = Date()
             let job = Task { [weak self, fetch] in
                 do {
-                    let result = try await fetch(part)
+                    try Task.checkCancellation()
+                    guard self?.routing.snapshot.epoch == requestEpoch else { return }
+                    let result: Response
+                    if let fetch {
+                        result = try await fetch(part)
+                    } else {
+                        result = try await Self.fetchPart(part, api: api, epoch: requestEpoch)
+                    }
                     guard let self, self.generation == key, self.routing.snapshot.epoch == requestEpoch,
                         !Task.isCancelled
                     else { return }
-                    try self.items.merge(result, for: part)
+                    try self.items.merge(result, for: part, date: began, validUntil: api.operation?.cacheExpiry)
                     #if os(macOS)
                     for (chart, stream) in self.streams where chart.part == part {
                         stream.reset(chart.seed(self.items))
@@ -331,12 +405,14 @@ final class Discovery {
         cleared = Set(DiscoveryPart.allCases.filter { !items.hasContent($0) })
         items.fetched = nil
         items.updates = nil
+        items.deadlines = nil
         revision &+= 1
         try await disk.clear(revision: revision)
     }
 
-    private nonisolated static func fetchPart(_ part: DiscoveryPart) async throws -> Response {
-        let api = Bangumi.shared
+    private nonisolated static func fetchPart(
+        _ part: DiscoveryPart, api: Bangumi, epoch: NetworkEpoch
+    ) async throws -> Response {
         switch part {
         #if os(macOS)
         case .trends, .ranking, .latest:
@@ -356,11 +432,14 @@ final class Discovery {
                 let page = try await api.catalog(cursor, refresh: true)
                 try Task.checkCancellation()
                 guard !page.entries.isEmpty else { throw MediaError.unexpectedData }
-                await cache.store(.init(cursor: cursor, page: page, date: began), generation: saved.generation)
+                await cache.store(
+                    .init(
+                        cursor: cursor, page: page, date: began,
+                        validUntil: api.operation?.cacheExpiry), generation: saved.generation, epoch: epoch)
                 return .shows(page.entries.prefix(24).map(\.show))
             } catch {
                 try Task.checkCancellation()
-                guard part == .trends else { throw error }
+                guard part == .trends, NetworkFailure.classify(error).permitsAlternate else { throw error }
                 // General search heat has a different order, so never use
                 // this fallback as the starting cursor for the monthly chart.
                 return .shows(try await api.search(.init(sort: .heat)).items)

@@ -228,3 +228,144 @@ extension DiscoveryTests {
         XCTAssertEqual(feed.items.trends.first?.id, 180)
     }
 }
+
+extension DiscoveryTests {
+    func testStaleSectionsExpireIndependentlyAndLocalFallbackOnlyUsesPublicTitles() throws {
+        let now = Date()
+        let old = now.addingTimeInterval(-900)
+        let sample = Show(id: 21, title: "测试", original: "Example")
+        var feed = DiscoveryItems(
+            trends: [sample, Show(id: -1, title: "Example")], ranking: [sample], fetched: old)
+        XCTAssertFalse(feed.fresh(.ranking, at: now))
+        XCTAssertEqual(feed.oldestStaleDate([.ranking], at: now), old)
+        XCTAssertEqual(feed.matchingTitle(SearchOptions("example"), at: now), [sample])
+        XCTAssertTrue(feed.matchingTitle(SearchOptions("测试", year: 2025), at: now).isEmpty)
+        XCTAssertTrue(feed.matchingTitle(SearchOptions("example"), at: old.addingTimeInterval(86400)).isEmpty)
+        try feed.merge(.shows([sample]), for: .ranking, date: now, validUntil: now.addingTimeInterval(7))
+        feed.discardExpired(at: now.addingTimeInterval(7))
+        XCTAssertTrue(feed.ranking.isEmpty)
+        XCTAssertEqual(feed.trends.first, sample)
+        XCTAssertNil(feed.oldestStaleDate([.ranking], at: now.addingTimeInterval(7)))
+    }
+
+    func testViewAndRequestCompletionConsumeOneHandoverInEitherOrder() {
+        let routes = CatalogRouting()
+        routes.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        var observed = CatalogHandover(routes.snapshot.epoch)
+        XCTAssertFalse(observed.consume(routes.snapshot.epoch))
+        routes.observe(.init(status: .satisfied, interfaces: [.cellular]))
+        XCTAssertTrue(observed.consume(routes.snapshot.epoch))
+        let restarted = routes.snapshot.epoch
+        observed = CatalogHandover(restarted)
+        XCTAssertFalse(observed.consume(routes.snapshot.epoch))
+        routes.resetHealth()
+        XCTAssertTrue(observed.consume(routes.snapshot.epoch))
+        XCTAssertFalse(observed.consume(routes.snapshot.epoch))
+    }
+
+    func testLocalDetailSurvivesQueryClearWithoutBecomingAPublicLookup() async throws {
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let cache = CatalogCache(root: url)
+        let local = Show(id: -42, title: "离线条目")
+        let episode = Episode(id: 9, number: 2)
+        await cache.store(CachedDetail(show: local, episodes: [episode], date: Date()))
+        await cache.clear(queriesOnly: true)
+        let retained = await cache.detail(local.id)
+        XCTAssertEqual(retained?.episodes.first?.number, 2)
+        do {
+            _ = try await cache.episodeMetadata(local.id, known: local)
+            XCTFail("本地编号不能用作公开资料编号")
+        } catch {
+            XCTAssertEqual(error as? MediaError, .unexpectedData)
+        }
+    }
+
+    func testCreditFailuresAndServerExpiryDoNotDiscardFreshEpisodes() async throws {
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let cache = CatalogCache(root: url)
+        let show = Show(id: 49, title: "测试")
+        let now = Date()
+        let old = now.addingTimeInterval(-86390)
+        await cache.store(CachedDetail(show: show, episodes: [], date: old, related: [show]))
+        let episode = Episode(id: 7, number: 1)
+        await cache.store(CachedDetail(show: show, episodes: [episode], date: now))
+        let mixed = await cache.detail(show.id, at: now)
+        XCTAssertEqual(mixed?.date, now)
+        XCTAssertEqual(mixed?.episodes.first?.id, 7)
+        XCTAssertEqual(mixed?.related?.first?.id, show.id)
+        XCTAssertEqual(mixed?.supplementalState(at: now), .stale)
+        let expired = await cache.detail(show.id, at: now.addingTimeInterval(10))
+        XCTAssertNil(expired?.related)
+        XCTAssertEqual(expired?.episodes.first?.id, 7)
+        await cache.store(
+            CachedDetail(
+                show: show, episodes: [episode], date: now, related: [show],
+                creditsDate: now, creditsExpiry: now))
+        let limited = await cache.detail(show.id, at: now)
+        XCTAssertNil(limited?.related)
+        XCTAssertEqual(limited?.episodes.first?.id, 7)
+    }
+
+    func testMemoryExpiryPreservesOnlyLiveOrExplicitlyUnstampedContent() throws {
+        let now = Date()
+        let show = Show(id: 51, title: "测试")
+        var feed = DiscoveryItems(season: [show])
+        try feed.merge(.shows([show]), for: .ranking, date: now.addingTimeInterval(-86400))
+        try feed.merge(.shows([show]), for: .trends, date: now, validUntil: now)
+        let removed = feed.discardExpired(at: now, keepingUnstamped: true)
+        XCTAssertEqual(removed, [.trends, .ranking])
+        XCTAssertEqual(feed.season, [show])
+        XCTAssertTrue(feed.trends.isEmpty)
+        XCTAssertTrue(feed.ranking.isEmpty)
+        XCTAssertTrue(feed.discardExpired(at: now, keepingUnstamped: true).isEmpty)
+        XCTAssertEqual(feed.discardExpired(at: now), [.season])
+        XCTAssertTrue(feed.season.isEmpty)
+    }
+
+    func testExpiredDiscoveryDiskDoesNotReturnPersonalOrStaleSections() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path) }
+        let old = DiscoveryItems(
+            trends: [Show(id: 42, title: "outdated")], fetched: Date().addingTimeInterval(-86401))
+        try JSONEncoder().encode(old).write(to: path, options: .atomic)
+        let router = CatalogRouting(.invalid)
+        let feed = Discovery(cache: path, observePath: false, routing: router)
+        await feed.load([.trends])
+        XCTAssertFalse(feed.items.hasContent(.trends))
+        XCTAssertNotNil(feed.issue([.trends]))
+    }
+
+    func testClearWhileQueryIsRunningAndServerExpiryCannotRestoreOldEntries() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = CatalogCache(root: root)
+        let ticket = await cache.ticket()
+        let query = SearchOptions("示例")
+        let sample = Show(id: 42, title: "示例")
+        let now = Date()
+        let page = CachedSearch(limited: true, items: [sample], next: nil, date: now)
+        await cache.store(page, for: query, ticket: ticket)
+        let saved = await cache.search(query)
+        XCTAssertEqual(saved?.limited, true)
+        await cache.clear(queriesOnly: true)
+        await cache.store(page, for: query, ticket: ticket)
+        let afterClear = await cache.search(query)
+        XCTAssertNil(afterClear)
+        let fresh = await cache.ticket()
+        await cache.store(page, for: query, ticket: fresh)
+        var noStore = page
+        noStore.validUntil = now
+        await cache.store(noStore, for: query, ticket: fresh)
+        let afterResponse = await cache.search(query)
+        XCTAssertNil(afterResponse)
+        await cache.clear()
+        await cache.store(CachedDetail(show: sample, episodes: [], date: now), ticket: fresh)
+        let stale = await cache.detail(sample.id)
+        XCTAssertNil(stale)
+        await cache.store(CachedDetail(show: sample, episodes: [], date: now.addingTimeInterval(-86401)))
+        let expired = await cache.detail(sample.id)
+        XCTAssertNil(expired)
+    }
+}

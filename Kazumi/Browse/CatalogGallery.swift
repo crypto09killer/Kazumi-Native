@@ -64,6 +64,10 @@ struct CatalogGrid: View {
         let window = Window(
             last: visible.max() ?? -1, count: entries.count, mode: mode, active: phase == .active,
             prefetch: !lowPower && app.discovery.canPrefetchCovers)
+        if let cachedAt = pager.cachedAt {
+            Label("缓存内容 · 更新于 \(cachedAt.formatted(date: .abbreviated, time: .shortened))", systemImage: "clock")
+                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
+        }
         LazyVGrid(columns: columns, alignment: .leading, spacing: chart ? 0 : 20) {
             ForEach(entries.enumerated(), id: \.element.id) { index, entry in
                 Group {
@@ -83,6 +87,9 @@ struct CatalogGrid: View {
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
         .task { await pager.open() }
+        .onChange(of: app.discovery.epoch) { _, _ in
+            if !app.discovery.offline { Task { await pager.recover() } }
+        }
         .task(id: window) {
             guard window.active, window.last >= 0, window.last < entries.count else {
                 await ArtworkCache.shared.stopPrefetch(owner: owner)
