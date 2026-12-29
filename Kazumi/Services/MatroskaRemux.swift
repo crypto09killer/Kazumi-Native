@@ -3,13 +3,15 @@ import Foundation
 import KazumiCore
 
 /// Reads a stable private file. Every output track is a native MP4 track.
-/// The writer receives the original compressed video and audio access units.
+/// Preserve coded samples where possible. Opus is decoded into Apple Lossless.
 enum MatroskaRemux {
     private typealias Sample = CMReadySampleBuffer<CMSampleBuffer.DynamicContent>
     private typealias Packet = MatroskaMovie.Packet
 
     private enum Stream {
-        case video(MatroskaVideo, MatroskaVideoTimeline)
+        case video(MatroskaVideoTimeline, (Data, Bool) throws -> Data)
+        case dolby(MatroskaDolby)
+        case opus(MatroskaOpusDecoder)
         case audio(MatroskaAAC)
         case lossless(MatroskaFLAC)
         case subtitles([MatroskaCaption])
@@ -41,6 +43,7 @@ enum MatroskaRemux {
             self.origin = origin
             self.track = track
             let type: AVMediaType
+            var settings: [String: Any]?
             switch track.codec {
             case .avc, .hevc:
                 type = .video
@@ -54,7 +57,38 @@ enum MatroskaRemux {
                 guard (1...16384).contains(format.dimensions.width),
                     (1...16384).contains(format.dimensions.height)
                 else { throw MatroskaIssue.video }
-                stream = try .video(description, MatroskaVideoTimeline(track: track))
+                stream = try .video(MatroskaVideoTimeline(track: track)) { bytes, _ in
+                    try description.validate(bytes)
+                    return bytes
+                }
+                count = track.packets.count
+            case .av1:
+                type = .video
+                let config = try MatroskaAV1(
+                    configuration: track.configuration, width: track.width, height: track.height)
+                format = try av1Format(config)
+                stream = try .video(MatroskaVideoTimeline(track: track)) { try config.sample($0, first: $1) }
+                count = track.packets.count
+            case .ac3, .eac3:
+                type = .audio
+                guard let first = track.packets.first else { throw MatroskaIssue.audio }
+                try source.seek(toOffset: UInt64(first.offset))
+                let prefix = try source.read(upToCount: min(first.size, 8)) ?? Data()
+                let config = try MatroskaDolby(codec: track.codec, prefix: prefix, packetSize: first.size)
+                let audio = AudioStreamBasicDescription(
+                    mSampleRate: Double(config.frequency),
+                    mFormatID: config.enhanced ? kAudioFormatEnhancedAC3 : kAudioFormatAC3, mFormatFlags: 0,
+                    mBytesPerPacket: 0, mFramesPerPacket: UInt32(config.samples), mBytesPerFrame: 0,
+                    mChannelsPerFrame: UInt32(config.channels), mBitsPerChannel: 0, mReserved: 0)
+                format = try CMFormatDescription(audioStreamBasicDescription: audio)
+                stream = .dolby(config)
+                count = track.packets.count
+            case .opus:
+                type = .audio
+                let decoder = try MatroskaOpusDecoder(track)
+                format = decoder.format
+                settings = decoder.settings
+                stream = .opus(decoder)
                 count = track.packets.count
             case .aac:
                 type = .audio
@@ -89,7 +123,10 @@ enum MatroskaRemux {
                 format = try MatroskaCaption.format()
             }
             guard count > 0 else { throw MatroskaIssue.invalidFile }
-            let input = AVAssetWriterInput(mediaType: type, outputSettings: nil, sourceFormatHint: format)
+            if let settings, !writer.canApply(outputSettings: settings, forMediaType: type) {
+                throw MatroskaIssue.audio
+            }
+            let input = AVAssetWriterInput(mediaType: type, outputSettings: settings, sourceFormatHint: format)
             if let name = track.name, !name.isEmpty, name.utf8.count <= 256 {
                 let title = AVMutableMetadataItem()
                 title.identifier = .commonIdentifierTitle
@@ -144,21 +181,41 @@ enum MatroskaRemux {
                 presentationTimeStamp: start, decodeTimeStamp: .invalid)
         }
 
-        private func prepare() throws -> Sample {
+        private func prepare() throws -> Sample? {
+            var sampleCount = 1
             let data: Data
             let timing: CMSampleTimingInfo
             var flags = CMSampleBuffer.SampleAttachments()
             switch stream {
-            case .video(let config, let timeline):
+            case .video(let timeline, let prepareVideo):
                 let frame = track.packets[index]
-                data = try bytes(frame)
-                try config.validate(data)
+                data = try prepareVideo(bytes(frame), index == 0)
                 let clock = try timeline.clock(at: index)
                 timing = .init(
                     duration: ns(clock.duration), presentationTimeStamp: ns(frame.time - origin),
                     decodeTimeStamp: ns(clock.decode - origin))
                 flags.isNotSync = !frame.sync
                 flags.dependsOnOthers = !frame.sync
+            case .dolby(let config):
+                let frame = track.packets[index]
+                data = try bytes(frame)
+                let packet = try MatroskaDolby(codec: track.codec, prefix: data, packetSize: data.count)
+                guard config.frequency == packet.frequency, config.mode == packet.mode,
+                      config.lfe == packet.lfe, config.samples == packet.samples else { throw MatroskaIssue.audio }
+                timing = try audioTiming(frame, frequency: config.frequency, samples: packet.samples)
+            case .opus(let decoder):
+                let frame = track.packets[index]
+                let packet = try bytes(frame)
+                let length = try MatroskaOpus.validate(packet)
+                let clock = try audioTiming(frame, frequency: 48_000, samples: length)
+                guard let chunk = try decoder.decode(packet, samples: length, last: index + 1 == count) else {
+                    return nil
+                }
+                data = chunk.data
+                sampleCount = chunk.frames
+                let start = clock.presentationTimeStamp + CMTime(value: Int64(chunk.offset), timescale: 48_000)
+                timing = .init(duration: CMTime(value: 1, timescale: 48_000),
+                               presentationTimeStamp: start, decodeTimeStamp: .invalid)
             case .audio(let config):
                 let frame = track.packets[index]
                 data = try bytes(frame)
@@ -175,21 +232,40 @@ enum MatroskaRemux {
                     duration: ns(item.length), presentationTimeStamp: ns(item.start), decodeTimeStamp: .invalid)
             }
             let properties = CMSampleBuffer.SamplePropertiesCollection(
-                sampleCount: 1, sizes: .uniform(data.count),
+                sampleCount: sampleCount, sizes: .uniform(data.count / sampleCount),
                 timings: .sequential(startingAt: timing))
             var sample = CMReadySampleBuffer(
                 dataBuffer: CMReadOnlyDataBlockBuffer(data),
                 formatDescription: format, sampleProperties: properties)
             // Explicitly write dependency flags onto the actual sample. Missing
             // sync metadata prevents accurate random access with reordered frames.
-            sample.sampleProperties[0].attachments = flags
+            if case .video = stream { sample.sampleProperties[0].attachments = flags }
+            if track.codec != .opus && (track.trimStart > 0 || track.trimEnd > 0) {
+                let start = index == 0 ? track.trimStart : 0
+                let end = index + 1 == count ? track.trimEnd : 0
+                guard ns(start + end) < timing.duration else { throw MatroskaIssue.timing }
+                if #available(macOS 27, iOS 27, *) {
+                    if start > 0 { sample.attachments.trimDurationAtStart = ns(start) }
+                    if end > 0 { sample.attachments.trimDurationAtEnd = ns(end) }
+                } else {
+                    sample.withUnsafeSampleBuffer { buffer in
+                        func trim(_ key: CFString, _ value: Int64) {
+                            guard value > 0 else { return }
+                            CMSetAttachment(buffer, key: key, value: CMTimeCopyAsDictionary(ns(value), allocator: nil),
+                                            attachmentMode: kCMAttachmentMode_ShouldPropagate)
+                        }
+                        trim(kCMSampleBufferAttachmentKey_TrimDurationAtStart, start)
+                        trim(kCMSampleBufferAttachmentKey_TrimDurationAtEnd, end)
+                    }
+                }
+            }
             return CMReadySampleBuffer(sample)
         }
 
         func advance() throws -> Bool {
             guard !done else { return false }
             if ready == nil { ready = try prepare() }
-            guard let ready, try output.appendImmediately(ready) else { return false }
+            if let ready, try !output.appendImmediately(ready) { return false }
             self.ready = nil
             index += 1
             if done { output.finish() }
@@ -223,13 +299,16 @@ enum MatroskaRemux {
         }
     }
 
-    @concurrent static func convert(_ file: URL, to destination: URL, progress: Progress? = nil) async throws {
+    @concurrent static func convert(
+        _ file: URL, to destination: URL, skippingTracks: Set<Int> = [],
+        expected: MatroskaInspection? = nil, progress: Progress? = nil
+    ) async throws {
         guard file.isFileURL, destination.isFileURL, !FileManager.default.fileExists(atPath: destination.path)
         else {
             throw MatroskaIssue.write
         }
         try Task.checkCancellation()
-        let movie = try MatroskaMovie(file: file)
+        let movie = try MatroskaMovie(file: file, skippingTracks: skippingTracks, expected: expected)
         let volume = try? destination.deletingLastPathComponent().resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey
         ])
@@ -336,7 +415,7 @@ enum MatroskaRemux {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.maximumSize = CGSize(width: 128, height: 128)
         do { _ = try await generator.image(at: start) } catch { throw MatroskaIssue.verification }
-        for (source, track) in zip(expected.audio, sounds) where source.codec == .flac {
+        for (source, track) in zip(expected.audio, sounds) where source.codec != .aac {
             try Task.checkCancellation()
             let reader = try AVAssetReader(asset: asset)
             let audio = reader.outputProvider(
