@@ -22,12 +22,19 @@ import Testing
         let mapping: [String: HLSResponse]
         let requests = Mutex<[URLRequest]>([])
         let stopped = Mutex(false)
-        init(_ mapping: [String: HLSResponse]) { self.mapping = mapping }
+        let segmentClock: NetworkTestClock?
+        init(_ mapping: [String: HLSResponse], delayingSegmentsWith clock: NetworkTestClock? = nil) {
+            self.mapping = mapping
+            segmentClock = clock
+        }
         func stop() { stopped.withLock { $0 = true } }
         func send(_ request: URLRequest, limit: Int) async throws -> HLSResponse {
             requests.withLock { $0.append(request) }
             guard !stopped.withLock({ $0 }), let url = request.url, let value = mapping[url.path] else {
                 throw URLError(.badServerResponse)
+            }
+            if let segmentClock, url.path != "/entry.m3u8" {
+                try await segmentClock.clock.sleep(segmentClock.now + .seconds(1))
             }
             return value
         }
@@ -253,6 +260,58 @@ import Testing
         relay.stop()
         #expect(fixture.stopped.withLock { $0 })
         #expect(fixture.requests.withLock { $0.count } == 3)
+    }
+
+    @Test func seekingSharesOnlyTheRegisteredFragmentWhileItIsLoading() async throws {
+        let clock = NetworkTestClock()
+        var media = Data(repeating: 0, count: 188 * 4)
+        for i in 0..<4 { media[i * 188] = 0x47 }
+        media[751] = 42
+        let segment = HLSResponse(data: media, status: 200, proxyObserved: true)
+        let fixture = Fixture([
+            "/entry.m3u8": .init(data: Data(vod.utf8), status: 200, proxyObserved: true),
+            "/tile.jpg": segment, "/2.ts": segment,
+        ], delayingSegmentsWith: clock)
+        let registry = HLSRegistry(origin: try origin(fixture, route: explicit()))
+        func request(_ path: String, range: String = "") throws -> HLSLocalRequest {
+            let header = "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:12345\r\n\(range)\r\n"
+            return try HLSLocalRequest(Data(header.utf8), port: 12345)
+        }
+        let playlist = try await registry.respond(request(registry.rootPath))
+        let paths = String(decoding: playlist, as: UTF8.self).split(whereSeparator: \.isNewline)
+            .filter { $0.hasPrefix("/") }.map(String.init)
+        try #require(paths.count == 2)
+        let original = try request(paths[0])
+        let head = try request(paths[0], range: "Range: bytes=0-31\r\n")
+        let tail = try request(paths[0], range: "Range: bytes=-16\r\n")
+        let buffered = Task { try await registry.respond(original) }
+        try await eventually { clock.pending == 1 }
+        let first = Task { try await registry.respond(head) }
+        let last = Task { try await registry.respond(tail) }
+        try await eventually { await registry.readerCount == 3 }
+        buffered.cancel()
+        await #expect(throws: CancellationError.self) { try await buffered.value }
+        #expect(clock.pending == 1)
+        clock.advance(.seconds(1))
+        #expect(try await first.value == head.response(media, type: "video/mp2t"))
+        #expect(try await last.value == tail.response(media, type: "video/mp2t"))
+        #expect(fixture.requests.withLock { $0.compactMap { $0.url?.path } } == ["/entry.m3u8", "/tile.jpg"])
+
+        let other = try request(paths[1])
+        let skipped = Task { try await registry.respond(other) }
+        try await eventually { clock.pending == 1 }
+        skipped.cancel()
+        await #expect(throws: CancellationError.self) { try await skipped.value }
+        try await eventually { clock.pending == 0 }
+        #expect(await registry.readerCount == 0)
+
+        let pending = (0..<2).map { _ in Task { try await registry.respond(other) } }
+        try await eventually { await registry.readerCount == 2 && clock.pending == 1 }
+        await registry.stop()
+        for reader in pending {
+            await #expect(throws: CancellationError.self) { try await reader.value }
+        }
+        try await eventually { clock.pending == 0 }
     }
 
     @Test func requestGrammarOnlyAllowsLocalReads() throws {

@@ -83,6 +83,10 @@ public final class PlaybackRelay: Sendable {
             value = State(stopped: true, failure: active.failure)
             return active
         }
+        // An epoch change and the player can retire the same grant together.
+        // Both must close admission upstream before returning, even if the
+        // other caller took ownership of listener and channel cleanup.
+        origin.client.stop()
         guard let retired else { return }
         listener.cancel()
         retired.monitor?.cancel()
@@ -90,7 +94,6 @@ public final class PlaybackRelay: Sendable {
             channel.job?.cancel()
             channel.connection.cancel()
         }
-        origin.client.stop()
         Task { [registry] in await registry.stop() }
     }
 

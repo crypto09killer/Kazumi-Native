@@ -19,8 +19,22 @@ actor HLSRegistry {
     private var gone = [String: PlaybackFailure]()
     private var playlistBytes = 0
     private var recent: (path: String, data: Data, type: String)?
+    // A path identifies one object within this grant, including its byte
+    // range, track and credential scope.
+    private var transfers = [String: Transfer]()
+    var readerCount: Int { transfers.values.reduce(0) { $0 + $1.readers.count } }
     private var stopped = false
     private static let playlistType = "application/vnd.apple.mpegurl"
+
+    private typealias Payload = (Data, String)
+    private struct Transfer {
+        let task: Task<Void, Never>
+        var readers: [UUID: CheckedContinuation<Payload, Error>] = [:]
+
+        func finish(_ result: Result<Payload, Error>) {
+            for reader in readers.values { reader.resume(with: result) }
+        }
+    }
 
     init(origin: HLSOrigin) {
         self.origin = origin
@@ -39,6 +53,11 @@ actor HLSRegistry {
 
     func stop() {
         stopped = true
+        for transfer in transfers.values {
+            transfer.task.cancel()
+            transfer.finish(.failure(CancellationError()))
+        }
+        transfers.removeAll()
         resources.removeAll()
         paths.removeAll()
         playlists.removeAll()
@@ -53,18 +72,52 @@ actor HLSRegistry {
         return try request.response(data, type: type)
     }
 
-    private func load(_ path: String) async throws -> (Data, String) {
+    private func load(_ path: String) async throws -> Payload {
         try origin.check()
         guard !stopped, let resource = resources[path] else { throw HLSLocalRequest.Invalid.missing }
         if let saved = playlists[path] { return (saved, Self.playlistType) }
         if let recent, recent.path == path { return (recent.data, recent.type) }
 
         if let expired = gone[path] { throw expired }
+        // AVPlayer can seek into a fragment still being prefetched. Share
+        // the validated bytes, then apply each local Range in respond().
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { reader in
+                transfers[path, default: start(resource, at: path)].readers[id] = reader
+            }
+        } onCancel: {
+            Task { await self.cancelReader(id, at: path) }
+        }
+    }
+
+    private func start(_ resource: HLSResource, at path: String) -> Transfer {
+        let task = Task {
+            let result: Result<Payload, Error>
+            do { result = .success(try await fetch(resource, at: path)) }
+            catch { result = .failure(error) }
+            // The last reader may have left and a new request started at the same path.
+            guard !Task.isCancelled else { return }
+            transfers.removeValue(forKey: path)?.finish(result)
+        }
+        return Transfer(task: task)
+    }
+
+    private func cancelReader(_ id: UUID, at path: String) {
+        guard let reader = transfers[path]?.readers.removeValue(forKey: id) else { return }
+        if transfers[path]?.readers.isEmpty == true {
+            transfers.removeValue(forKey: path)?.task.cancel()
+        }
+        reader.resume(throwing: CancellationError())
+    }
+
+    private func fetch(_ resource: HLSResource, at path: String) async throws -> Payload {
         let data: Data
         let finalURL: URL
         do {
             (data, finalURL) = try await origin.fetch(resource, gate: gate)
         } catch let failure as PlaybackFailure where failure.reason.status == 410 {
+            try origin.check()
             if !stopped {
                 gone[path] = failure
                 if resource.coversResume {
@@ -76,7 +129,6 @@ actor HLSRegistry {
         try origin.check()
         guard !stopped else { throw CancellationError() }
         if resource.kind == .playlist {
-            if let saved = playlists[path] { return (saved, Self.playlistType) }
             return (try publish(data, at: path, parent: resource, base: finalURL), Self.playlistType)
         }
         let type = try HLSPayload.type(of: data, for: resource)
