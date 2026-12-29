@@ -14,6 +14,7 @@ public final class CatalogOperation: Sendable {
             || ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
+    public var epoch: NetworkEpoch { snapshot.epoch }
     public var current: Bool { routing.snapshot.epoch == snapshot.epoch }
 
     public init(routing: CatalogRouting = .shared, budget: RequestBudget = .init(.seconds(8))) {
@@ -66,6 +67,17 @@ enum PublicCatalogPolicy {
 }
 
 extension Bangumi {
+    /// Independent resources on the same detail page share a network snapshot,
+    /// not a deadline. A resource's own pagination and retries keep its deadline.
+    public func independentResource() throws -> Self {
+        guard let operation else { return scoped() }
+        try Task.checkCancellation()
+        let child = CatalogOperation(
+            routing: http.routing, budget: RequestBudget(.seconds(8), clock: operation.budget.clock))
+        guard operation.routing === http.routing, child.epoch == operation.epoch else { throw CancellationError() }
+        return Self(http: http, operation: child)
+    }
+
     func read<Value: Sendable>(
         _ request: URLRequest, category: RequestCategory = .publicCatalog,
         reserve: Duration = .zero, retry: Bool = true,

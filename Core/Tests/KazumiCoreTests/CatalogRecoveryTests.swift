@@ -34,6 +34,27 @@ private actor CatalogServer {
 }
 
 @Suite struct CatalogRecoveryTests {
+    @Test func serialDetailRequestsGetIndependentDeadlinesWithoutCrossingEpochs() async throws {
+        let clock = NetworkTestClock()
+        let server = CatalogServer(
+            Array(repeating: .success("[]"), count: 5), clock: clock,
+            advance: Array(repeating: .seconds(3), count: 5))
+        let root = server.api(clock: clock)
+        for _ in 0..<5 {
+            let resource = try root.independentResource()
+            #expect(resource.operation?.budget.remaining == .seconds(8))
+            #expect(resource.operation?.epoch == root.operation?.epoch)
+            _ = try await resource.credits(1, staff: false)
+            #expect(resource.operation?.budget.remaining == .seconds(5))
+            #expect(resource.operation?.cacheExpiry != nil)
+        }
+        #expect(await server.calls.count == 5)
+        #expect(root.operation?.budget.remaining == .zero)
+        #expect(root.operation?.cacheExpiry == nil)
+        root.operation?.routing.resetHealth()
+        #expect(throws: CancellationError.self) { try root.independentResource() }
+    }
+
     @Test func simpleTitleFallbackSharesDeadlineAndDoesNotMixPagination() async throws {
         let timer = NetworkTestClock()
         let server = CatalogServer(
