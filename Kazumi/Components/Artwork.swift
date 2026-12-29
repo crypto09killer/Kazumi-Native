@@ -7,12 +7,21 @@ actor ArtworkCache {
     typealias Fetch = @Sendable (URLRequest) async throws -> Data
     private let fetch: Fetch
     private let images = NSCache<NSString, WillDisplay>()
-    // Index already decoded images without retaining any extra pixel data.
-    private let recentlyDisplayed = NSCache<NSString, NSString>()
+    // System cache eviction must not hide a cover that the view still owns.
+    // The bounded lookup never retains pixel data or initiates a new fetch.
+    private struct DisplayedCover {
+        let identity: String
+        weak var image: CGImage?
+    }
+    private var recentlyDisplayed: [DisplayedCover] = []
     private var lastDirectSuccess = Date.distantPast
     private var lastDirectFailure = Date.distantPast
     private var inFlight: [String: Task<CGImage, Error>] = [:]
     private var generation = UUID()
+    #if DEBUG
+    // Tests can hold the fetch until the visible caller actually joins it.
+    private(set) var visibleJoinCount = 0
+    #endif
     private final class WillDisplay {
         let image: CGImage
         init(_ image: CGImage) { self.image = image }
@@ -21,7 +30,6 @@ actor ArtworkCache {
     init(fetch: @escaping Fetch = { try await HTTPClient.shared.data(for: $0, limit: 18 << 20, retry: false) }) {
         self.fetch = fetch
         images.totalCostLimit = 85 << 20
-        recentlyDisplayed.countLimit = 256
     }
 
     /// Control Center only reuses a cover the user has already seen. Do not
@@ -29,9 +37,9 @@ actor ArtworkCache {
     func displayedCover(for show: Show, mode: String) -> CGImage? {
         guard !show.isPersonal else { return nil }
         for url in [show.image, show.thumbnail].compactMap({ $0 }) {
-            let id = "\(mode)@\(url.absoluteString)" as NSString
-            if let key = recentlyDisplayed.object(forKey: id), let image = images.object(forKey: key) {
-                return image.image
+            let id = "\(mode)@\(url.absoluteString)"
+            if let image = recentlyDisplayed.last(where: { $0.identity == id })?.image {
+                return image
             }
         }
         return nil
@@ -44,7 +52,7 @@ actor ArtworkCache {
         for task in inFlight.values { task.cancel() }
         inFlight = [:]
         images.removeAllObjects()
-        recentlyDisplayed.removeAllObjects()
+        recentlyDisplayed.removeAll()
         lastDirectSuccess = .distantPast
         lastDirectFailure = .distantPast
     }
@@ -68,22 +76,26 @@ actor ArtworkCache {
     func load(_ url: URL, maxPixels: Int, mode: String, prefetch: Bool = false) async throws -> CGImage {
         try Task.checkCancellation()
         let key = "\(mode):\(maxPixels)@\(url.absoluteString)"
-        let identity = "\(mode)@\(url.absoluteString)" as NSString
         // A speculative download is not a displayed cover for Now Playing.
-        func displayed() {
-            if !prefetch && !Task.isCancelled {
-                recentlyDisplayed.setObject(key as NSString, forKey: identity)
-            }
+        func displayed(_ image: CGImage) {
+            guard !prefetch, !Task.isCancelled else { return }
+            let identity = "\(mode)@\(url.absoluteString)"
+            recentlyDisplayed.removeAll { $0.identity == identity }
+            if recentlyDisplayed.count >= 256 { recentlyDisplayed.removeFirst() }
+            recentlyDisplayed.append(DisplayedCover(identity: identity, image: image))
         }
         if let cached = images.object(forKey: key as NSString) {
-            displayed()
+            displayed(cached.image)
             return cached.image
         }
         let started = generation
         if let active = inFlight[key] {
+            #if DEBUG
+            if !prefetch { visibleJoinCount += 1 }
+            #endif
             let image = try await active.value
             guard started == generation else { throw CancellationError() }
-            displayed()
+            displayed(image)
             return image
         }
         let task = Task { () throws -> CGImage in
@@ -114,7 +126,12 @@ actor ArtworkCache {
                             kCGImageSourceShouldCacheImmediately: true,
                         ] as CFDictionary)
                 else { continue }
-                if automatic && generation == started { lastDirectSuccess = Date() }
+                guard generation == started else { throw CancellationError() }
+                if automatic { lastDirectSuccess = Date() }
+                // A visible waiter can resume before the prefetch caller. Publish
+                // the pixels before completing the shared task in either order.
+                images.setObject(
+                    WillDisplay(image), forKey: key as NSString, cost: image.height * image.bytesPerRow)
                 return image
             }
             throw MediaError.unexpectedData
@@ -123,8 +140,7 @@ actor ArtworkCache {
         defer { if started == generation { inFlight[key] = nil } }
         let image = try await task.value
         guard started == generation, !task.isCancelled else { throw CancellationError() }
-        images.setObject(WillDisplay(image), forKey: key as NSString, cost: image.height * image.bytesPerRow)
-        displayed()
+        displayed(image)
         return image
     }
 

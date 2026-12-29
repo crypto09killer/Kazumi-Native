@@ -1,6 +1,7 @@
 """Exercise fresh install and an in-place upgrade with two iOS simulator builds."""
 import argparse
 import json
+import math
 from pathlib import Path
 import plistlib
 import subprocess
@@ -63,9 +64,24 @@ def saved(device, identifier):
     if len(entries) != 1:
         raise ValueError("旧版媒体库应只有一部测试作品")
     entry = next(iter(entries.values()))
-    if (entry["shelf"] != 3 or len(entry["files"]) != 2
-            or entry["progress"]["1"]["elapsed"] < 12):
-        raise ValueError("追番、进度或视频数量与测试样本不符")
+    shelf = entry.get("shelf")
+    files = entry.get("files")
+    count = len(files) if isinstance(files, dict) else "未知"
+    progress = entry.get("progress")
+    first = progress.get("1") if isinstance(progress, dict) else None
+    elapsed = first.get("elapsed") if isinstance(first, dict) else None
+    valid = type(elapsed) in (int, float) and math.isfinite(elapsed)
+    state = shelf if type(shelf) is int else "未知"
+    position = f"{elapsed} 秒" if valid else "未知"
+    print(f"测试库追番状态 {state}，视频记录 {count}，第 1 集进度 {position}", flush=True)
+    if state != 3:
+        raise ValueError("追番状态应为在看（3）")
+    if count != 2:
+        raise ValueError(f"媒体库应有 2 条视频记录，实际为 {count}")
+    if not valid:
+        raise ValueError("第 1 集进度缺失或无效")
+    if elapsed < 12:
+        raise ValueError(f"第 1 集进度应至少为 12 秒，实际为 {elapsed} 秒")
     movies = {f.relative_to(root): digest(f) for f in (root / "Media").rglob("*.mp4")}
     if len(movies) != 2:
         raise ValueError("未保留两个媒体库视频副本")

@@ -21,6 +21,9 @@ struct KazumiApp: App {
 }
 
 private struct KazumiRoot: View {
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var startedAdaptiveFixture = false
+    #endif
     @State private var model: AppModel = {
         #if DEBUG && targetEnvironment(simulator)
         if PlaybackFixture.active { return PlaybackFixture.makeApp() }
@@ -35,6 +38,12 @@ private struct KazumiRoot: View {
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-diagnostics") {
                 NavigationStack { PlaybackDiagnostics() }
+            } else if PlaybackFixture.active, ProcessInfo.processInfo.arguments.contains("-fixtureAdaptivePlayback"),
+                !startedAdaptiveFixture
+            {
+                // On a cold simulator XCTest can attach after the first stall and recovery.
+                Button("开始换线测试") { startedAdaptiveFixture = true }
+                    .accessibilityIdentifier("startAdaptivePlayback")
             } else {
                 AppShell()
             }

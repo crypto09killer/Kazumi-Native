@@ -330,8 +330,18 @@ final class KazumiUITests: XCTestCase {
         tap(open, "本地媒体快捷指令", timeout: 18)
         tap(app.buttons["fixtureLibrary"].firstMatch, "导入两集")
         let play = app.buttons["playPause"].firstMatch
-        tap(play, "暂停", timeout: 16)
-        app.sliders["timeline"].firstMatch.adjust(toNormalizedSliderPosition: 0.5)
+        // Exercise fading controls from the start of the clip. After a cold
+        // resume, waiting for them to fade can let autoplay reach episode 2.
+        let surface = app.descendants(matching: .any)["videoGestures"].firstMatch
+        XCTAssertTrue(surface.waitForExistence(timeout: 16))
+        XCTAssertTrue(play.waitForNonExistence(timeout: 7), "自动播放时控制栏应隐藏")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 8), "轻点画面后应重新显示播放控制栏")
+        app.pauseAutoplayingVideo(timeout: 8)
+        let timeline = app.sliders["timeline"].firstMatch
+        XCTAssertTrue(timeline.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        timeline.adjust(toNormalizedSliderPosition: 0.5)
+        XCTAssertEqual(try app.elapsedPlaybackSeconds(), 20, accuracy: 3, "旧进度应位于样片中点")
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
         XCTAssertTrue(open.waitForExistence(timeout: 8))
         app.terminate()
@@ -340,12 +350,9 @@ final class KazumiUITests: XCTestCase {
             "resume",
         ]
         app.launch()
-        let surface = app.descendants(matching: .any)["videoGestures"].firstMatch
-        XCTAssertTrue(surface.waitForExistence(timeout: 18))
-        if play.exists { _ = play.waitForNonExistence(timeout: 7) }
-        if !play.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        tap(play, "重新显示控制后暂停")
-        XCTAssertTrue(app.staticTexts["playingChapter"].firstMatch.label.contains("第 1 集"))
+        app.pauseAutoplayingVideo(timeout: 18)
+        let chapter = app.staticTexts["playingChapter"].firstMatch.label
+        XCTAssertTrue(chapter.contains("第 1 集"), "快捷续播实际集名为 \(chapter)")
         XCTAssertGreaterThanOrEqual(try app.elapsedPlaybackSeconds(), 12)
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
     }
@@ -428,6 +435,7 @@ final class KazumiUITests: XCTestCase {
         let app = launch(["-fixtureLibrary", "-TestRunId", UUID().uuidString])
         tap(app.buttons["openMedia"].firstMatch, "打开视频", timeout: 24)
         tap(app.buttons["fixtureLibrary"].firstMatch, "导入本地测试片")
+        app.pauseAutoplayingVideo(timeout: 16)
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器", timeout: 16)
         tab(app, "搜索")
         let query = app.searchFields.firstMatch
@@ -688,6 +696,7 @@ final class KazumiUITests: XCTestCase {
             "-fixtureSources", "-fixtureAdaptivePlayback", "-fixtureHomeRotation", "-TestRunId", UUID().uuidString,
         ])
         defer { app.terminate() }
+        tap(app.buttons["startAdaptivePlayback"].firstMatch, "开始换线测试", timeout: 20)
         let play = app.buttons["playPause"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 20))
         XCTAssertTrue(play.waitForNonExistence(timeout: 12))

@@ -4,7 +4,7 @@
 
 ## 选择开发入口
 
-iPhone、iPad 和 Mac 在同一个 [Xcode 工程](Kazumi.xcodeproj)中开发，共用 [Core](Core/Package.swift)。整合期间按[基础检查](https://github.com/styxyyc/Kazumi-Native/pull/1)、[共享核心](https://github.com/styxyyc/Kazumi-Native/pull/2)、[版本管理](https://github.com/styxyyc/Kazumi-Native/pull/3)的顺序审阅。需要完整工程可从[含三项改动的分支](https://github.com/styxyyc/Kazumi-Native/tree/integration/apple-release-validation)检出。合并后统一以 main 为基础开 PR。旧 macos 分支和平台标签用于复现历史版本。
+iPhone、iPad 和 Mac 在同一个 [Xcode 工程](Kazumi.xcodeproj)中开发，共用 [Core](Core/Package.swift)。日常从最新的 `main` 检出。旧 macos 分支和平台标签用于复现历史版本。
 
 | 设备 | Xcode 方案 | 本地验收 |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ iPhone、iPad 和 Mac 在同一个 [Xcode 工程](Kazumi.xcodeproj)中开发，�
 
 ## 提交修改
 
-1. 每个 PR 聚焦一个问题。涉及数据格式或跨平台行为时，建议先开 Issue 讨论兼容性。
+1. 一个完整小目标使用一个独立分支，向 `main` 开一个 PR。等 `Apple CI Gate` 通过并合入后再从最新的 `main` 开下一个分支，不堆叠相互依赖的 PR。涉及数据格式或跨平台行为时，建议先开 Issue 讨论兼容性。
 2. 所有平台在 Mac 上先运行 `xcrun swift test --package-path Core --scratch-path .builds/core --jobs 2`。首次构建应用前执行 `python3 Scripts/PrepareAssets.py`。修改共享代码时请同时验证移动端与 Mac。
 3. 说明改动原因、测试环境和未验证的场景。布局改动请附脱敏截图。文档修改可运行 `python3 Scripts/CheckDocumentation.py`。
 4. 提交前核对差异、[许可与归属](NOTICE.md)和[隐私说明](Documentation/Privacy.md)。使用 AI 辅助时请自行审阅并验证提交内容。

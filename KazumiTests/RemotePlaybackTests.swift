@@ -104,12 +104,23 @@ private actor CoverFixture {
         try await wait { await fixture.calls == 1 }
         let before = await cache.displayedCover(for: show, mode: "direct")
         XCTAssertNil(before)
-        let visible = Task { try await cache.load(url, maxPixels: 540, mode: "direct") }
+        let visible = Task.detached(priority: .high) {
+            let loaded = try await cache.load(url, maxPixels: 540, mode: "direct")
+            return await cache.displayedCover(for: show, mode: "direct") === loaded
+        }
+        #if DEBUG
+        do {
+            try await wait { await cache.visibleJoinCount == 1 }
+        } catch {
+            visible.cancel()
+            await fixture.release()
+            throw error
+        }
+        #endif
         await cache.stopPrefetch(owner: owner)
         await fixture.release()
-        _ = try await visible.value
-        let after = await cache.displayedCover(for: show, mode: "direct")
-        XCTAssertNotNil(after)
+        let displayedImmediately = try await visible.value
+        XCTAssertTrue(displayedImmediately, "可见请求返回时应已缓存同一张封面")
         await cache.prefetch([url], mode: "direct", owner: owner)
         _ = try await cache.load(url, maxPixels: 540, mode: "direct")
         let requests = await fixture.calls

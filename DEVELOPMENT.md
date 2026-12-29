@@ -22,7 +22,7 @@ bash Scripts/CI/check.sh mac
 
 手机和平板检查在本机创建临时设备并在结束时移除。Mac 命令编译应用和 XCTest，再在独立进程中用随包静音短片校验播放和回环 HLS。[CI](Documentation/CI.md) 只在 GitHub 托管隔离运行器并明确启用 KAZUMI_MAC_XCTEST 时，复用 .builds/mac-background 下唯一的测试计划运行宿主。自托管或缺少授权的 Actions 作业会报缺项并失败，个人桌面不启动宿主。KazumiMacUI-Foreground 会接管前台输入，只适合专用环境。额外的公开服务抽检可单独运行 bash Scripts/CI/check.sh network。
 
-只编译 Mac 时可用 `python3 Scripts/PrepareAssets.py --mac` 生成主图标蒙版。桌面设置页使用随源码提供的四套深浅色预览。手机和平板的启动图与设置页预览在单独的 HomeIcons.xcassets 中，需要 Xcode 27 生成，Mac 目标不编译该资源目录。从旧分支切换时，若旧目录 Assets.xcassets/HomeIcons 仅剩本地生成的图片，可将这些图片移到工程外，避免 Xcode 报告未分配的资源。
+两个应用均使用 Xcode 27 编译共享的 `Kazumi.icon`。Mac 的最低部署目标为 macOS 26.0。只编译 Mac 时可用 `python3 Scripts/PrepareAssets.py --mac` 生成主图标蒙版。桌面设置页使用随源码提供的四套深浅色预览。手机和平板的启动图与设置页预览在单独的 HomeIcons.xcassets 中，需要 Xcode 27 生成，Mac 目标不编译该资源目录。从旧分支切换时，若旧目录 Assets.xcassets/HomeIcons 仅剩本地生成的图片，可将这些图片移到工程外，避免 Xcode 报告未分配的资源。
 
 ## 从源码构建
 

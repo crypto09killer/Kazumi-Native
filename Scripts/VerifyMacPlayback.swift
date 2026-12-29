@@ -416,7 +416,23 @@ struct VerifyMacPlayback {
             try check(
                 engine.player === original && engine.surface === old && probe.attempts == 1,
                 "不可用或剪辑不符的源接管了原视频")
-            print(scenario == .wrongCut ? "已拒绝时长相差 20 秒的不同剪辑。" : "备用源失败，保留原播放器并避免立即重试。")
+            if scenario == .unavailable {
+                try await eventually("冷却后没有按预期重试一次", seconds: 24) {
+                    probe.attempts == 2 && !session.recoveringSource
+                }
+                let frozen = original.currentTime().seconds
+                try check(abs(frozen - checkpoint) < 0.75, "两次失败没有停在同一位置")
+                session.scrubbing(true)
+                session.seeking = frozen
+                session.scrubbing(false)
+                try await eventually("拖回同一位置后未重新允许自动恢复", seconds: 24) { probe.attempts == 3 }
+                try check(
+                    engine.player === original && abs(original.currentTime().seconds - frozen) < 0.75,
+                    "拖动回归没有保留原播放器和冻结位置")
+                print("备用源失败，保留原播放器并避免立即重试。连续两次失败后，拖回同一位置可重新试播。")
+            } else {
+                print("已拒绝时长相差 20 秒的不同剪辑。")
+            }
             return
         } else if scenario == .pause || scenario == .scrub {
             if scenario == .pause { session.play(false) } else { session.scrubbing(true) }

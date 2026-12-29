@@ -14,6 +14,8 @@ SHARED = (
 )
 MOBILE = tuple(f"KazumiTests/{name}" for name in SHARED) + (
     "KazumiTests/CatalogPagerTests",
+    "KazumiTests/RemotePlaybackTests/testPrefetchJoinsDisplayAndCannotPublishAnUnseenCover",
+    "KazumiTests/RemotePlaybackTests/testCancelledPosterCannotOverwriteNewRequestAfterClearing",
     "KazumiTests/HomeIconTests/testCompiledIconDeclarationsAndPreviews",
     "KazumiTests/HomeIconTests/testLaunchAssetsContainOnlyTheFoldAndTheLightFadesBeforeThePage",
     "KazumiTests/StorageTests",
