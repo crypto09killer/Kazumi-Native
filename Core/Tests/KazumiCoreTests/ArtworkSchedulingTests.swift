@@ -1,4 +1,7 @@
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import Testing
 @testable import KazumiCore
 
@@ -166,6 +169,50 @@ private actor ArtworkFixture {
         #expect(
             try await http.executor.health.acquire(.init(router.snapshot, .artwork, host), service: .artwork) != nil
         )
+    }
+
+    @Test func imageIORejectsHTMLThenDecodesTheAlternateThumbnail() async throws {
+        let context = try #require(
+            CGContext(
+                data: nil, width: 12, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 0.25, green: 0.5, blue: 0.75, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 12, height: 8))
+        let encoded = NSMutableData()
+        let destination = try #require(
+            CGImageDestinationCreateWithData(
+                encoded, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+        try #require(CGImageDestinationFinalize(destination))
+        let url = try WebAddress.checked("https://lain.bgm.tv/pic/cover/m/ab/cd/42_test.png")
+        let load = Task {
+            try await scheduler.load(url, allowAcceleration: true, lowPower: false) { data -> CGSize? in
+                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                    let thumbnail = CGImageSourceCreateThumbnailAtIndex(
+                        source, 0,
+                        [
+                            kCGImageSourceCreateThumbnailFromImageAlways: true,
+                            kCGImageSourceThumbnailMaxPixelSize: 6,
+                            kCGImageSourceCreateThumbnailWithTransform: true,
+                            kCGImageSourceShouldCacheImmediately: true,
+                        ] as CFDictionary)
+                else { return nil }
+                return CGSize(width: thumbnail.width, height: thumbnail.height)
+            }
+        }
+        defer { load.cancel() }
+        try await eventually { await fixture.requests.count == 1 }
+        await fixture.reply(0, body: "<html>unavailable</html>")
+        try await eventually { await fixture.requests.count == 2 }
+        let requests = await fixture.requests
+        #expect(requests.map { $0.url?.host } == [host, "wsrv.nl"])
+        await fixture.resolve(1, .success(HTTPPayload(data: encoded as Data)))
+        let result = try await load.value
+        #expect(result.source == .accelerator)
+        #expect(result.image == CGSize(width: 6, height: 4))
+        let health = http.executor.health
+        #expect(await health.success(.init(router.snapshot, .artwork, host)) == nil)
+        #expect(await health.success(.init(router.snapshot, .artwork, "wsrv.nl")) != nil)
     }
 
     @Test func relayPreferenceSurvivesOriginSuccessButCannotOverrideConsent() async throws {
