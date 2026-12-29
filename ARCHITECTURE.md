@@ -64,7 +64,7 @@ MovieFolder 在选择器返回的[文件夹授权](https://developer.apple.com/d
 
 ## 本机 MKV
 
-MatroskaReader 按区间读取 EBML，MatroskaMovie 建立轨道与数据包索引，MatroskaVideoTimeline 为含 B 帧的视频推导解码时间。MatroskaAAC 和 MatroskaFLAC 负责读取音频配置与帧长。应用层 MatroskaRemux 将原始压缩数据及转换后的文字交给 AVAssetWriter。AVPlayer 与其他本机媒体共用一套控制和媒体选择逻辑。导入事务先取得原文件的受协调副本，换封装后复验首帧及轨道，最后登记到媒体库。取消或验证失败时释放尚未登记的文件。详细限制见 [MKV 导入说明](Documentation/Matroska.md)。
+MovieImport 统一管理轨道确认和整批取消。LocalFiles 在文件访问授权内读取 MatroskaInspection，释放文件协调锁后再等待确认。MatroskaMovie 对暂存副本重新比对轨道表，只有明确获准的副轨和已停用轨道可以跳过。MatroskaVideoTimeline 重建解码时间，MatroskaRemux 借助 AVAssetWriter 写入视频、音频和文字轨。Opus 经系统转换器逐包解码，再以 Apple Lossless 写入。验证成功后才登记媒体库。详见 [MKV 导入说明](Documentation/Matroska.md)。
 
 ## 视频副本管理
 

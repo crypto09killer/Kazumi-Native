@@ -20,7 +20,7 @@
 | 网站播放页 | services/video_source，webview/video/impl/video_webview_apple_impl | 隔离 WKWebView，只解析公开媒体元素，无法访问时换源 | 高 | 超时、重定向、取消、无可播地址 |
 | 多源与分集 | services/plugin/plugin_search_service，pages/video/episode_road_picker | 分离条目与视频端剧集，明确重选，限制并发 | 高 | 线路、集号可核对，错误可恢复 |
 | 播放 | pages/player/controller/player_playback_controller，media_kit/mpv | AVPlayer，按设备能力解码，容器/编码和请求头受限 | 高 | 实测 MP4/HLS、拖动、倍速、旋转 |
-| 本地 MKV | media_kit/mpv 解复用 | [本地 Swift 索引与 AVAssetWriter 换封装](Documentation/Matroska.md)，单路 H.264 或 HEVC、AAC-LC、符合条件的 FLAC、文字字幕 | 高 | 同步帧、音轨载荷、重叠字幕、取消清理和重开续播 |
+| 本地 MKV | media_kit/mpv 解复用 | [本地 Swift 索引与 AVAssetWriter 换封装](Documentation/Matroska.md)，H.264、HEVC、硬件 AV1、AAC-LC、FLAC、Opus、独立杜比音轨与文字字幕，跳轨需确认 | 高 | 同步帧、音轨载荷、重叠字幕、取消清理和重开续播 |
 | 交互与系统功能 | pages/player/player_gesture_detector，services/player/pip_utils，audio_controller | AVKit、MediaPlayer、手势、辅助功能、锁屏隐私和后台音频 | 高 | 已测暂停、双击、缓冲恢复和系统信息发布。画中画、刷新率和物理控制需真机 |
 | 字幕音轨 | pages/player/player_item_panel，player_controller | AVMediaSelectionGroup 与本地字幕，取决于媒体 | 中 | 切换、关闭、拖动同步 |
 | 弹幕 | request/apis/danmaku_api，pages/player/controller/player_danmaku_controller，canvas_danmaku | 按播放时钟渲染与过滤、文件和网址导入、可选的弹弹play 选集匹配与本地保留 | 高 | 暂停、跳转、偏移、密度、屏蔽、切集期间取消及无结果保护 |

@@ -116,7 +116,7 @@ struct MatroskaFixture {
 
     @concurrent static func make(
         video: URL, folder: URL, flacBits: Int? = nil, flacChannels: Int = 2, episode: Bool = false,
-        captions: [(Int, String)]? = nil
+        captions: [(Int, String)]? = nil, sideTracks: Bool = false
     ) async throws -> URL {
         let repetitions = episode ? 36 : 1
         let duration = 40 * repetitions
@@ -176,7 +176,24 @@ struct MatroskaFixture {
         }
         let audio2 = int(0xD7, 3) + int(0x73C5, 3) + str(0x22B59C, "eng") + int(0x88, 0) + other
         let text = int(0xD7, 4) + int(0x73C5, 4) + int(0x83, 17) + str(0x22B59C, "zho") + str(0x86, "S_TEXT/UTF8")
-        let allTracks = element(0xAE, vid) + element(0xAE, audio1) + element(0xAE, audio2) + element(0xAE, text)
+        var allTracks = element(0xAE, vid) + element(0xAE, audio1) + element(0xAE, audio2) + element(0xAE, text)
+        var sidePackets: [Packet] = []
+        if sideTracks {
+            // A 20 ms Opus silence packet. Add one packet to cover pre-skip and
+            // discard the remaining 648 samples at the end of the stream.
+            let head = Data("OpusHead".utf8) + Data([1, 2, 0x38, 1, 0x80, 0xbb, 0, 0, 0, 0, 0])
+            var opus = int(0xd7, 5) + int(0x73c5, 5) + int(0x83, 2) + str(0x86, "A_OPUS")
+            opus += str(0x22b59c, "fra") + int(0x88, 0) + element(0x63a2, head)
+            opus += int(0x56aa, 6_500_000) + int(0x56bb, 80_000_000)
+            opus += element(0xe1, double(0xb5, 48_000) + int(0x9f, 2))
+            allTracks += element(0xae, opus)
+            let pgs = int(0xd7, 6) + int(0x73c5, 6) + int(0x83, 17) + str(0x86, "S_HDMV/PGS")
+            allTracks += element(0xae, pgs + int(0x88, 0))
+            sidePackets = stride(from: 0, through: duration * 1000, by: 20).map { time in
+                Packet(pts: time, dts: time, key: true, track: 5, data: Data([0xf8, 0xff, 0xfe]))
+            }
+            sidePackets.append(Packet(pts: 100, dts: 100, key: true, track: 6, data: Data([0])))
+        }
         var segment = element(0x1549A966, common) + element(0x1654AE6B, allTracks)
         var clusterTime = 0
         var cluster = int(0xE7, clusterTime)
@@ -184,7 +201,7 @@ struct MatroskaFixture {
         let words = lines.map {
             Packet(pts: $0.0, dts: $0.0, key: true, track: 4, data: Data($0.1.utf8))
         }
-        let all = repeatClip(pictures) + frames + more + repeatClip(words)
+        let all = repeatClip(pictures) + frames + more + repeatClip(words) + sidePackets
         for frame in all.sorted(by: { $0.dts < $1.dts }) {
             if frame.pts - clusterTime >= 4000 {
                 segment += element(0x1F43B675, cluster)
@@ -196,7 +213,10 @@ struct MatroskaFixture {
                 UInt8(0x80 + frame.track), UInt8(tick >> 8), UInt8(tick & 0xff), frame.key ? 0x80 : 0,
             ])
             block += frame.data
-            if frame.track == 4 {
+            if frame.track == 5 && frame.pts == duration * 1000 {
+                block[3] = 0
+                cluster += element(0xa0, element(0xa1, block) + element(0x75a2, bytes(13_500_000, 4)))
+            } else if frame.track == 4 {
                 block[3] = 0
                 cluster += element(0xA0, element(0xA1, block) + int(0x9B, captions == nil ? 10000 : 3900))
             } else {

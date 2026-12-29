@@ -92,6 +92,17 @@ final class MatroskaReader {
         return value
     }
 
+    func signed(_ element: Element) throws -> Int64 {
+        guard element.size <= 8 else { throw MatroskaIssue.invalidFile }
+        var position = element.payload.lowerBound
+        var value: Int64 = 0
+        while position < element.payload.upperBound {
+            value = value << 8 | Int64(try byte(at: &position, until: element.payload.upperBound))
+        }
+        let shift = (8 - element.size) * 8
+        return (value << shift) >> shift
+    }
+
     func text(_ element: Element) throws -> String {
         let bytes = try read(element.payload.lowerBound, count: element.size, limit: 1024)
         guard let result = String(data: bytes.prefix { $0 != 0 }, encoding: .utf8) else {
@@ -103,14 +114,19 @@ final class MatroskaReader {
 
 public enum MatroskaIssue: LocalizedError, Sendable, Equatable {
     case invalidFile, resourceLimit, unsupportedLayout, encoded, video, audio, subtitle, timing, write, verification
+    case file(String, String), selectionChanged, openGOP, unsupportedDevice
     public var errorDescription: String? {
         switch self {
+        case .file(let name, let reason): "“\(name)”\n\(reason)"
+        case .selectionChanged: "轨道与确认时不一致，请重新选择文件。"
+        case .openGOP: "开头缺少可独立解码的首帧，无法安全保留起始画面。"
+        case .unsupportedDevice: "当前设备无法硬件解码此 AV1 视频。"
         case .invalidFile: "MKV 文件不完整或内部结构无效。请检查原文件。"
         case .resourceLimit: "MKV 文件的轨道、分段或单帧超出处理范围。"
         case .unsupportedLayout: "这种 MKV 封装暂不支持，请使用兼容的 MP4 或 MOV 文件。"
-        case .encoded: "无法导入带加密或轨道压缩的 MKV。"
-        case .video: "MKV 需要单路 H.264 或 HEVC 视频，并且设备必须支持解码。"
-        case .audio: "MKV 的音轨不兼容。请选择 AAC-LC 或支持的单声道、立体声 FLAC 版本。"
+        case .encoded: "此轨道带有压缩或加密，无法保留。"
+        case .video: "请使用设备能解码的 H.264、HEVC 或 AV1 视频，并检查编码配置。"
+        case .audio: "音轨格式或配置不兼容。请使用支持的 AAC-LC、FLAC、Opus、AC-3 或 E-AC-3 音轨。"
         case .subtitle: "MKV 包含无法保留的字幕轨，请使用兼容版本。"
         case .timing: "无法还原 MKV 的播放时间，请使用其他版本。"
         case .write: "无法保存 MKV 的本机播放副本，请检查剩余空间和编码。"

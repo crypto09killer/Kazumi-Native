@@ -112,11 +112,11 @@ enum LocalFiles {
         return data
     }
 
-    static func copyMovie(_ source: URL, to target: URL) throws {
-        guard source.isFileURL, target.isFileURL else { throw MediaError.badAddress }
+    private static func readMovie<T>(_ source: URL, _ read: (URL) throws -> T) throws -> T {
+        guard source.isFileURL else { throw MediaError.badAddress }
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordination: NSError?
-        var copyError: Error?
+        var result: Result<T, Error>?
         coordinator.coordinate(readingItemAt: source, options: .withoutChanges, error: &coordination) { location in
             do {
                 try Task.checkCancellation()
@@ -124,16 +124,35 @@ enum LocalFiles {
                 guard values.isRegularFile == true, values.isSymbolicLink != true else {
                     throw MediaError.message("请选择单个视频文件或多集视频。")
                 }
-                try FileManager.default.copyItem(at: location, to: target)
+                result = .success(try read(location))
                 try Task.checkCancellation()
-            } catch { copyError = error }
+            } catch { result = .failure(error) }
         }
         if let coordination { throw coordination }
-        if let copyError { throw copyError }
+        guard let result else { throw MediaError.unexpectedData }
+        return try result.get()
+    }
+
+    static func copyMovie(_ source: URL, to target: URL) throws {
+        guard target.isFileURL else { throw MediaError.badAddress }
+        try readMovie(source) { try FileManager.default.copyItem(at: $0, to: target) }
+    }
+
+    struct ConfirmTracks: Sendable {
+        let choose: @MainActor @Sendable (MatroskaInspection) async throws -> Set<Int>
+    }
+
+    /// The caller holds security-scoped access. Never retain a file coordination
+    /// lock across the asynchronous user decision.
+    static func inspectMovie(_ source: URL) throws -> MatroskaInspection {
+        let report = try readMovie(source) { try MatroskaMovie.inspect(file: $0) }
+        try report.validate(skippingTracks: report.proposedSkips)
+        try MatroskaRemux.requireDeviceSupport(report)
+        return report
     }
 
     static func importMovie(
-        _ source: URL, progress: (@Sendable (Double) async -> Void)? = nil
+        _ source: URL, confirmTracks: ConfirmTracks? = nil, progress: (@Sendable (Double) async -> Void)? = nil
     ) async throws -> SavedFile {
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
@@ -150,11 +169,19 @@ enum LocalFiles {
                 .appendingPathExtension(matroska ? "mp4" : suffix)
             do {
                 if matroska {
+                    let report = try inspectMovie(source)
+                    var skipping = Set<Int>()
+                    if !report.proposedSkips.isEmpty, let confirmTracks {
+                        skipping = try await confirmTracks.choose(report)
+                    }
+                    try Task.checkCancellation()
+                    try report.validate(skippingTracks: skipping)
                     let staging = FileManager.default.temporaryDirectory
                         .appendingPathComponent(UUID().uuidString).appendingPathExtension("mkv")
                     defer { try? FileManager.default.removeItem(at: staging) }
                     try copyMovie(source, to: staging)
-                    try await MatroskaRemux.convert(staging, to: target, progress: progress)
+                    try await MatroskaRemux.convert(
+                        staging, to: target, skippingTracks: skipping, expected: report, progress: progress)
                 } else {
                     try copyMovie(source, to: target)
                 }

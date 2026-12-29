@@ -199,6 +199,69 @@ import XCTest
         XCTAssertEqual(engine.position, 40, accuracy: 0.3)
     }
 
+    func testUnsupportedSubtitleNeedsConfirmationAndCanCancel() async throws {
+        let directory = fm.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let clip = try XCTUnwrap(Bundle.main.url(forResource: "Dusk", withExtension: "mp4"))
+        let app = AppModel(store: directory.appending(path: "library.json"))
+        let show = Show(id: -1192, title: "轨道确认", episodeCount: 1)
+        let process = MovieImport()
+        defer {
+            process.cancel()
+            if let saved = app.library.entries[show.id]?.files[1], let copy = LocalFiles.location(saved) {
+                try? fm.removeItem(at: copy)
+            }
+            try? fm.removeItem(at: directory)
+        }
+        let file = try await MatroskaFixture.make(video: clip, folder: directory, sideTracks: true)
+        let media = try LocalFiles.mediaDirectory()
+        let before = Set(try fm.contentsOfDirectory(atPath: media.path))
+        do {
+            _ = try await LocalFiles.importMovie(file)
+            XCTFail("无确认回调时不能丢轨")
+        } catch MatroskaIssue.file(let name, let detail) {
+            XCTAssertEqual(name, file.lastPathComponent)
+            XCTAssertTrue(detail.contains("S_HDMV/PGS"))
+        }
+
+        func start() async throws {
+            process.start([file], in: app, show: show, first: 1)
+            let limit = ContinuousClock.now.advanced(by: .seconds(5))
+            while process.running, process.question == nil, ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let report = try XCTUnwrap(process.question)
+            XCTAssertEqual(report.proposedSkips, [6])
+            XCTAssertEqual(report.kept.map(\.id), [1, 2, 3, 4, 5])
+            XCTAssertTrue(app.library.entries.isEmpty)
+        }
+
+        func finish() async throws {
+            let limit = ContinuousClock.now.advanced(by: .seconds(25))
+            while process.running, ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertFalse(process.running)
+            XCTAssertNil(process.question)
+            XCTAssertNil(process.issue)
+        }
+
+        try await start()
+        process.cancel()
+        try await finish()
+        XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: media.path)), before)
+        XCTAssertTrue(app.library.entries.isEmpty)
+        try await start()
+        process.acceptSkippedTracks()
+        try await finish()
+        let saved = try XCTUnwrap(app.library.entries[show.id]?.files[1])
+        let asset = AVURLAsset(url: try XCTUnwrap(LocalFiles.location(saved)))
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        let captions = try await asset.loadTracks(withMediaType: .subtitle)
+        XCTAssertEqual(audio.count, 3)
+        XCTAssertEqual(captions.count, 1)
+        XCTAssertTrue(fm.fileExists(atPath: file.path))
+    }
+
     func testNoMediaLeftAfterCorruptFileOrCancelledPreparation() async throws {
         let directory = fm.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try fm.createDirectory(at: directory, withIntermediateDirectories: false)

@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import KazumiCore
+import VideoToolbox
 @main struct VerifyMatroska {
     static func main() async {
         let folder = FileManager.default.temporaryDirectory.appending(
@@ -11,9 +12,14 @@ import KazumiCore
             defer { try? FileManager.default.removeItem(at: folder) }
             let demo = CommandLine.arguments.contains("--demo")
             let clip = URL(filePath: demo ? ".builds/MoonTrain.mp4" : "Kazumi/Resources/Dusk.mp4")
-            let useHEVC = CommandLine.arguments.contains("--hevc")
+            let main10 = CommandLine.arguments.contains("--main10")
+            let useHEVC = main10 || CommandLine.arguments.contains("--hevc")
             var source = clip
-            if useHEVC {
+            if main10 {
+                source = folder.appendingPathComponent("HEVC10.mov")
+                try await makeMain10(AVURLAsset(url: clip), to: source)
+                try await checkMain10(AVURLAsset(url: source))
+            } else if useHEVC {
                 let asset = AVURLAsset(url: clip)
                 guard
                     let session = AVAssetExportSession(
@@ -29,15 +35,32 @@ import KazumiCore
                 ? 16 : demo || CommandLine.arguments.contains("--flac") ? 24 : nil
             let channels = CommandLine.arguments.contains("--mono") ? 1 : 2
             let episode = CommandLine.arguments.contains("--episode")
+            let sideTracks = CommandLine.arguments.contains("--side-tracks")
             let length = episode ? 1440 : 40
             if demo && (episode || bits != 24 || channels != 2 || useHEVC) { throw MediaError.unexpectedData }
             let input = try await MatroskaFixture.make(
                 video: source, folder: folder, flacBits: bits, flacChannels: channels,
-                episode: episode, captions: demo ? nightCaptions : nil)
-            let scan = try MatroskaMovie(file: input)
+                episode: episode, captions: demo ? nightCaptions : nil, sideTracks: sideTracks)
+            let report = try MatroskaMovie.inspect(file: input)
+            try MatroskaRemux.requireDeviceSupport(report)
+            guard report.proposedSkips == (sideTracks ? Set([6]) : Set<Int>()) else {
+                throw MatroskaIssue.verification
+            }
+            if sideTracks {
+                do {
+                    try report.validate()
+                    throw MatroskaIssue.verification
+                } catch MatroskaIssue.file { }
+                print("confirmed", report.incompatible.map(\.summary))
+            }
+            let scan = try MatroskaMovie(file: input, skippingTracks: report.proposedSkips, expected: report)
             guard scan.video.codec == (useHEVC ? .hevc : .avc) else { throw MatroskaIssue.video }
-            guard scan.audio.last?.codec == (bits != nil ? .flac : .aac) else { throw MatroskaIssue.audio }
-            if let bits, let track = scan.audio.last {
+            if main10 { try requireMain10(scan.video.configuration) }
+            guard scan.audio.count == (sideTracks ? 3 : 2),
+                  scan.audio[1].codec == (bits != nil ? .flac : .aac),
+                  !sideTracks || scan.audio.last?.codec == .opus else { throw MatroskaIssue.audio }
+            if let bits {
+                let track = scan.audio[1]
                 let flac = try MatroskaFLAC(configuration: track.configuration)
                 guard flac.bits == bits, flac.channels == channels else { throw MatroskaIssue.audio }
                 print("FLAC", bits, "bits,", channels, "channel(s)")
@@ -45,15 +68,16 @@ import KazumiCore
             print("codec", scan.video.codec, "samples", scan.video.packets.count)
             guard scan.video.packets.count == length * 24 else { throw MatroskaIssue.video }
             let start = ContinuousClock.now
-            try await MatroskaRemux.convert(input, to: file)
+            try await MatroskaRemux.convert(input, to: file, skippingTracks: report.proposedSkips, expected: report)
             print("conversion", start.duration(to: .now))
             let asset = AVURLAsset(url: file)
+            if main10 { try await checkMain10(asset) }
             let time = try await asset.load(.duration).seconds
             let video = try await asset.loadTracks(withMediaType: .video)
             let audio = try await asset.loadTracks(withMediaType: .audio)
             let subs = try await asset.loadTracks(withMediaType: .subtitle)
             print(file.lastPathComponent, time, "video", video.count, "audio", audio.count, "text", subs.count)
-            guard abs(time - Double(length)) < 0.06, video.count == 1, audio.count == 2, subs.count == 1 else {
+            guard abs(time - Double(length)) < 0.06, video.count == 1, audio.count == scan.audio.count, subs.count == 1 else {
                 throw MatroskaIssue.verification
             }
             let generator = AVAssetImageGenerator(asset: asset)
@@ -82,6 +106,12 @@ import KazumiCore
                 }
                 let duration = try await track.load(.timeRange).duration.seconds
                 print("decoded", original.codec, count, duration)
+                if original.codec == .opus {
+                    let output = try await track.load(.formatDescriptions).first
+                    guard output?.audioStreamBasicDescription?.mFormatID == kAudioFormatAppleLossless else {
+                        throw MatroskaIssue.verification
+                    }
+                }
                 let expected = length * 48_000
                 guard count == expected || (original.codec == .aac && count == expected - 2112),
                     abs(duration - Double(length)) <= (original.codec == .flac ? 0.001 : 0.05)
@@ -94,6 +124,91 @@ import KazumiCore
                 try makeDemo(second: input, temporary: folder)
             }
         } catch { print("failure", error); exit(1) }
+    }
+
+    /// Make a 10-bit SDR test stream from the bundled clip. This exercises the container
+    /// and decoder, not the visual quality of native 10-bit or HDR footage.
+    private static func makeMain10(_ asset: AVAsset, to url: URL) async throws {
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw MatroskaIssue.video
+        }
+        let dimensions = try await track.load(.naturalSize)
+        let reader = try AVAssetReader(asset: asset)
+        let source = AVAssetReaderTrackOutput(
+            track: track, outputSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            ])
+        guard reader.canAdd(source) else { throw MatroskaIssue.video }
+        let samples = reader.outputProvider(for: source)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let properties: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.hevc,
+            AVVideoWidthKey: Int(dimensions.width), AVVideoHeightKey: Int(dimensions.height),
+            AVVideoCompressionPropertiesKey: [
+                AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel,
+                AVVideoAverageBitRateKey: 2_000_000,
+                AVVideoMaxKeyFrameIntervalKey: 48,
+            ] as [String: Any],
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
+        ]
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: properties)
+        guard writer.canAdd(input) else { throw MatroskaIssue.video }
+        let receiver = writer.inputReceiver(for: input)
+        try reader.start()
+        try writer.start()
+        writer.startSession(atSourceTime: .zero)
+        do {
+            while let sample = try await samples.next() {
+                try Task.checkCancellation()
+                try await receiver.append(sample)
+            }
+            receiver.finish()
+            await writer.finishWriting()
+            guard writer.status == .completed else { throw writer.error ?? MatroskaIssue.write }
+        } catch {
+            reader.cancelReading()
+            if writer.status == .writing { writer.cancelWriting() }
+            throw error
+        }
+    }
+
+    private static func requireMain10(_ data: Data) throws {
+        // ISO/IEC 14496-15 HEVCDecoderConfigurationRecord. Profile 2,
+        // 4:2:0 and luma / chroma bit-depth-minus-eight equal to two.
+        let c = Array(data.prefix(23))
+        guard c.count == 23, c[0] == 1, c[1] & 31 == 2, c[16] & 3 == 1,
+            c[17] & 7 == 2, c[18] & 7 == 2
+        else { throw MatroskaIssue.video }
+    }
+
+    private static func checkMain10(_ asset: AVAsset) async throws {
+        guard let video = try await asset.loadTracks(withMediaType: .video).first,
+            let format = try await video.load(.formatDescriptions).first,
+            let atoms = CMFormatDescriptionGetExtension(
+                format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms)
+                as? [String: Data], let configuration = atoms["hvcC"]
+        else { throw MatroskaIssue.video }
+        try requireMain10(configuration)
+        let keys = [
+            kCMFormatDescriptionExtension_ColorPrimaries, kCMFormatDescriptionExtension_TransferFunction,
+            kCMFormatDescriptionExtension_YCbCrMatrix,
+        ]
+        let values = keys.map { CMFormatDescriptionGetExtension(format, extensionKey: $0) as? String }
+        print("HEVC Main10 4:2:0 10/10", values.map { $0 ?? "absent" })
+        let expected: [String?] = [
+            AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrix_ITU_R_709_2,
+        ]
+        guard values == expected else { throw MatroskaIssue.verification }
+        let first = AVAssetImageGenerator(asset: asset)
+        first.requestedTimeToleranceBefore = .zero
+        first.requestedTimeToleranceAfter = .zero
+        let (image, time) = try await first.image(at: .zero)
+        guard time == .zero, image.width > 0, image.height > 0 else { throw MatroskaIssue.verification }
+        print("first frame", image.width, image.height, time.seconds)
     }
 
     private static let nightCaptions = [

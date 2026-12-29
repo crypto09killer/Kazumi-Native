@@ -523,7 +523,7 @@ final class AppModel {
 
     func importFiles(
         _ urls: [URL], to show: Show, from start: Int, replacing: [Int: SavedFile] = [:],
-        folder: FolderSelection? = nil, storage: OverlayFiles = .shared,
+        folder: FolderSelection? = nil, storage: OverlayFiles = .shared, confirmTracks: LocalFiles.ConfirmTracks? = nil,
         progress: ((Int) -> Void)? = nil, preparing: (@MainActor @Sendable (Double) -> Void)? = nil
     ) async throws {
         guard !urls.isEmpty else { throw MediaError.message("请选择要导入的视频。") }
@@ -550,9 +550,8 @@ final class AppModel {
             for (index, url) in urls.sorted(by: MovieFolder.before).enumerated() {
                 try Task.checkCancellation()
                 let number = order?.numbers[url] ?? (start + index)
-                added[number] = try await LocalFiles.importMovie(url) { value in
-                    await preparing?(value)
-                }
+                added[number] = try await LocalFiles.importMovie(
+                    url, confirmTracks: confirmTracks, progress: { value in await preparing?(value) })
                 if let caption = folder?.subtitles[url] {
                     let key = OverlayKey(show: show.id, episode: number, kind: .subtitle)
                     tracks[key] = try await storage.importSubtitle(caption, at: key)

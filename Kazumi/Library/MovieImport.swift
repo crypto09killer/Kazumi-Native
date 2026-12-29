@@ -5,7 +5,9 @@ import SwiftUI
 /// save is allowed to finish. Cancelling before that point rolls the whole batch back.
 @MainActor @Observable
 final class MovieImport {
-    static let matroskaNote = "MKV 会生成 MP4 播放副本。支持 H.264 或 HEVC 视频、AAC-LC 和固定帧长的单声道或立体声 FLAC 音轨。文字字幕保留对白和时间。"
+    static let matroskaNote = "MKV 将生成 MP4 播放副本。会先检查设备和轨道，遇到无法保留的副轨会请你确认。文字字幕保留对白和时间。"
+    private(set) var question: MatroskaInspection?
+    @ObservationIgnored private var decision: CheckedContinuation<Set<Int>, Error>?
     private(set) var count = 0
     private(set) var completed = 0
     private(set) var fraction = 0.0
@@ -38,6 +40,7 @@ final class MovieImport {
             do {
                 try await app.importFiles(
                     files, to: show, from: first, replacing: replacing, folder: folder,
+                    confirmTracks: .init(choose: { try await self.confirm($0) }),
                     progress: {
                         self.completed = $0; self.fraction = 0
                     },
@@ -49,10 +52,30 @@ final class MovieImport {
         }
     }
 
+    private func confirm(_ report: MatroskaInspection) async throws -> Set<Int> {
+        try Task.checkCancellation()
+        guard running, !cancelling, decision == nil else { throw CancellationError() }
+        return try await withCheckedThrowingContinuation { continuation in
+            decision = continuation
+            question = report
+        }
+    }
+
+    func acceptSkippedTracks() {
+        guard !cancelling, let question, let decision else { return }
+        self.decision = nil
+        self.question = nil
+        decision.resume(returning: question.proposedSkips)
+    }
+
     func cancel() {
         guard running, completed < count, !cancelling else { return }
         cancelling = true
         task?.cancel()
+        let pending = decision
+        decision = nil
+        question = nil
+        pending?.resume(throwing: CancellationError())
     }
 }
 
@@ -68,8 +91,11 @@ private struct MovieImportProgress: ViewModifier {
         content
             .disabled(process.running)
             .interactiveDismissDisabled(process.running)
+            .accessibilityHidden(process.running)
             .overlay {
-                if process.running {
+                if let report = process.question {
+                    MovieTrackReview(process: process, report: report)
+                } else if process.running {
                     VStack(spacing: 16) {
                         if process.cancelling {
                             ProgressView("正在取消导入")
@@ -107,5 +133,58 @@ private struct MovieImportProgress: ViewModifier {
             }
             .onDisappear { process.cancel() }
             .statusMessage($process.issue)
+    }
+}
+
+private struct MovieTrackReview: View {
+    let process: MovieImport
+    let report: MatroskaInspection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("确认跳过不兼容的副轨").font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: report.fileName).font(.subheadline.weight(.medium))
+                    Text("以下选择只影响这份播放副本，原文件保持不变。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Label("保留的轨道", systemImage: "checkmark.circle").font(.subheadline.bold())
+                    ForEach(report.kept) { item in
+                        Text(verbatim: item.summary).font(.callout)
+                    }
+                    Divider()
+                    Label("需要跳过的轨道", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline.bold()).foregroundStyle(.orange)
+                    ForEach(report.incompatible) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: item.summary).font(.callout)
+                            Text(item.issue?.errorDescription ?? "无法保留此轨道。")
+                                .foregroundStyle(.secondary).font(.footnote)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            Button(action: process.acceptSkippedTracks) {
+                Text("跳过所列副轨并继续").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("confirmMovieTrackSkip")
+            Button(role: .cancel, action: process.cancel) {
+                Text(process.count > 1 ? "取消整批导入" : "取消导入").frame(maxWidth: .infinity)
+            }
+            .accessibilityIdentifier("cancelMovieImport")
+        }
+        .padding(20)
+        .frame(maxWidth: 510, maxHeight: 580)
+        .background(.regularMaterial, in: .rect(cornerRadius: 22))
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black.opacity(0.16))
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("movieTrackReview")
     }
 }
