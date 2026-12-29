@@ -55,6 +55,7 @@ struct ProviderVerification: View {
     var saving = false
     var issue: String?
     private var base: URL?
+    private var mainNavigation: WKNavigation?
     private let snapshot = CatalogRouting.shared.snapshot
 
     func open(_ rule: SourceRule) async {
@@ -70,7 +71,8 @@ struct ProviderVerification: View {
             web = view
             view.customUserAgent = rule.userAgent
             view.navigationDelegate = self
-            view.load(URLRequest(url: root, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+            mainNavigation = view.load(
+                URLRequest(url: root, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
             for await _ in CatalogRouting.shared.changes() {
                 if Task.isCancelled { break }
                 if snapshot.epoch != CatalogRouting.shared.snapshot.epoch {
@@ -88,6 +90,7 @@ struct ProviderVerification: View {
         web?.stopLoading()
         web?.navigationDelegate = nil
         web = nil
+        mainNavigation = nil
         ready = false
     }
 
@@ -111,21 +114,38 @@ struct ProviderVerification: View {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy
     {
         guard web === webView, let base, let target = action.targetFrame, let url = action.request.url,
-            WebAddress.sameOrigin(base, url), CatalogRouting.shared.snapshot.epoch == snapshot.epoch
+            CatalogRouting.shared.snapshot.epoch == snapshot.epoch
         else { return .cancel }
-        if target.isMainFrame { ready = false }
+        if target.isMainFrame {
+            guard WebAddress.sameOrigin(base, url) else { return .cancel }
+            ready = false
+            return .allow
+        }
+        if WebAddress.sameOrigin(base, url) { return .allow }
+        guard action.sourceFrame.isMainFrame, let parent = action.sourceFrame.request.url,
+            WebAddress.sameOrigin(base, parent), action.request.httpMethod == "GET",
+            WebAddress.allowed(url) || url.absoluteString == "about:blank"
+        else { return .cancel }
         return .allow
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if web === webView { mainNavigation = navigation }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard web === webView, let base, let url = webView.url else { return }
+        guard web === webView, let navigation, navigation === mainNavigation, let base, let url = webView.url else {
+            return
+        }
         ready = WebAddress.sameOrigin(base, url)
     }
 
     func webView(
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error
     ) {
-        guard web === webView, (error as? URLError)?.code != .cancelled else { return }
+        guard web === webView, let navigation, navigation === mainNavigation,
+            (error as? URLError)?.code != .cancelled
+        else { return }
         issue = NetworkFailure.classify(error, proxy: snapshot.route != .system).localizedDescription
         close()
     }
