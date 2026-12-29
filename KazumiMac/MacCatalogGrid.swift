@@ -127,13 +127,14 @@ struct MacCatalogGrid: View {
     @Environment(\.macBrowserLayout) private var layout
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var textSize
-    @AppStorage("imageMode") private var mode = "automatic"
+    private var settings = ArtworkNetworkPreferences()
     @State private var visible = Set<Int>()
     @State private var owner = UUID()
 
     private struct Viewport: Equatable {
         let next: MacPosterGrid.Lookahead?
-        let mode: String
+        let options: ArtworkOptions
+        let prefetch: Bool
         let stamp: Date?
         let epoch: NetworkEpoch
     }
@@ -143,7 +144,8 @@ struct MacCatalogGrid: View {
         let grid = MacPosterGrid(layout: layout, accessibility: textSize.isAccessibilitySize)
         let next = !offline && phase == .active ? grid.lookahead(visible: visible, count: stream.shows.count) : nil
         let window = Viewport(
-            next: next, mode: mode, stamp: app.discovery.items.updates?[chart.part.rawValue],
+            next: next, options: settings.options, prefetch: app.discovery.canPrefetchCovers,
+            stamp: app.discovery.items.updates?[chart.part.rawValue],
             epoch: app.discovery.epoch)
         LazyVGrid(
             columns: [GridItem(.adaptive(minimum: grid.minimum), spacing: grid.spacing, alignment: .top)],
@@ -164,7 +166,7 @@ struct MacCatalogGrid: View {
                 return
             }
             if next.needsPage && stream.issue == nil && !stream.shows.isEmpty { stream.more() }
-            guard !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+            guard window.prefetch, !ProcessInfo.processInfo.isLowPowerModeEnabled else {
                 await ArtworkCache.shared.stopPrefetch(owner: owner)
                 return
             }
@@ -172,7 +174,9 @@ struct MacCatalogGrid: View {
             try? await Task.sleep(for: .milliseconds(65))
             guard !Task.isCancelled, next.covers.upperBound <= stream.shows.count else { return }
             let urls = stream.shows[next.covers].compactMap(\.posterURL)
-            await ArtworkCache.shared.prefetch(urls, mode: mode, owner: owner)
+            await ArtworkCache.shared.prefetch(
+                urls, mode: window.options.mode, permitted: window.options.permitted, owner: owner,
+                epoch: window.epoch)
         }
         .onDisappear {
             stream.cancel()

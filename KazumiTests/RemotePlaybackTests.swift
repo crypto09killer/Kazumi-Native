@@ -10,6 +10,7 @@ private actor CoverFixture {
     private let holdFirst: Bool
     private var continuation: CheckedContinuation<Data, Never>?
     private(set) var calls = 0
+    private(set) var cancellations = 0
 
     init(_ data: Data, holdFirst: Bool = false) {
         self.data = data
@@ -19,10 +20,16 @@ private actor CoverFixture {
     func load(_ request: URLRequest) async -> Data {
         calls += 1
         if holdFirst && calls == 1 {
-            return await withCheckedContinuation { continuation = $0 }
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation = $0 }
+            } onCancel: {
+                Task { await self.recordCancellation() }
+            }
         }
         return data
     }
+
+    private func recordCancellation() { cancellations += 1 }
 
     func release() {
         continuation?.resume(returning: data)
@@ -143,6 +150,167 @@ private actor CoverFixture {
         do { _ = try await old.value; XCTFail("清除缓存后收到过期图片") } catch is CancellationError {}
         let kept = await cache.displayedCover(for: show, mode: "direct")
         XCTAssertTrue(kept === recent)
+        let calls = await fixture.calls
+        XCTAssertEqual(calls, 2)
+    }
+
+    func testAccelerationRequiresBothPermissionAndACanonicalImage() throws {
+        let cover = try WebAddress.checked("https://lain.bgm.tv/r/400/pic/cover/l/aa/bb/100_demo.jpg")
+        XCTAssertTrue(ArtworkCache.canWarm(cover))
+        for mode in ["automatic", "relay"] {
+            XCTAssertFalse(ArtworkOptions(mode: mode, permitted: false).allowsAcceleration(for: cover))
+            let options = ArtworkOptions(mode: mode, permitted: true)
+            XCTAssertTrue(options.allowsAcceleration(for: cover))
+            for raw in [
+                "https://image.tmdb.org/t/p/w300/still.jpg",
+                "https://lain.bgm.tv/pic/cover/l/0.png",
+                "https://lain.bgm.tv/pic/cover/l/aa/bb/100_demo.jpg?private=1",
+                "https://catalog.example.org/pic/cover/l/aa/bb/100_demo.jpg",
+            ] {
+                XCTAssertFalse(options.allowsAcceleration(for: try WebAddress.checked(raw)))
+            }
+        }
+        for mode in ["direct", "unexpected"] {
+            XCTAssertFalse(ArtworkOptions(mode: mode, permitted: true).allowsAcceleration(for: cover))
+        }
+    }
+
+    func testInjectedNetworkUsesItsOwnEpochAndRealImageCacheBeforeStrictProxy() async throws {
+        let routing = CatalogRouting()
+        routing.select(.invalid)
+        routing.resetHealth()
+        let version = routing.snapshot.epoch
+        let storage = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0)
+        let cache = ArtworkCache(routing: routing, responseCache: storage)
+        let url = try WebAddress.checked("https://lain.bgm.tv/r/400/pic/cover/l/aa/bb/102_demo.png")
+        var request = URLRequest(url: url)
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        let date = DateFormatter()
+        date.locale = Locale(identifier: "en_US_POSIX")
+        date.timeZone = TimeZone(secondsFromGMT: 0)
+        date.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss 'GMT'"
+        let response = try XCTUnwrap(
+            HTTPURLResponse(
+                url: url, statusCode: 200, httpVersion: nil,
+                headerFields: [
+                    "Date": date.string(from: Date().addingTimeInterval(-1)),
+                    "Cache-Control": "max-age=180",
+                ]))
+        storage.storeCachedResponse(CachedURLResponse(response: response, data: poster()), for: request)
+
+        let decoded = try await cache.load(url, maxPixels: 240, mode: "direct", epoch: version)
+        XCTAssertEqual(decoded.width, 80)
+        XCTAssertEqual(decoded.height, 134)
+        storage.removeAllCachedResponses()
+        let same = try await cache.load(url, maxPixels: 240, mode: "direct", epoch: version)
+        XCTAssertTrue(decoded === same)
+        await cache.clear()
+        do {
+            _ = try await cache.load(url, maxPixels: 240, mode: "direct", epoch: version)
+            XCTFail("清空两级缓存后无效代理不得回落到系统连接")
+        } catch let error as NetworkFailure {
+            XCTAssertEqual(error.kind, .policy)
+            XCTAssertTrue(error.proxy)
+        }
+    }
+
+    func testOnlineHandoffReplacesPendingImageAndKeepsDisplayedPixels() async throws {
+        let routing = CatalogRouting()
+        routing.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        let first = routing.snapshot.epoch
+        let fixture = CoverFixture(poster(), holdFirst: true)
+        let cache = ArtworkCache(routing: routing) { await fixture.load($0) }
+        let url = try WebAddress.checked("https://catalog.example.org/episode.png")
+        let show = Show(id: 15, title: "剧照", image: url)
+        let late = Task { try await cache.load(url, maxPixels: 240, mode: "automatic", epoch: first) }
+        try await wait { await fixture.calls == 1 }
+        routing.observe(.init(status: .satisfied, interfaces: [.ethernet]))
+        try await wait { await fixture.cancellations == 1 }
+        do {
+            _ = try await cache.load(url, maxPixels: 240, mode: "automatic", epoch: first)
+            XCTFail("旧代次不应再次发起请求")
+        } catch is CancellationError {}
+        let fresh = try await cache.load(url, maxPixels: 240, mode: "automatic", epoch: routing.snapshot.epoch)
+        await fixture.release()
+        do { _ = try await late.value; XCTFail("旧网络返回了图片") } catch is CancellationError {}
+        routing.resetHealth()
+        let kept = await cache.displayedCover(for: show, mode: "automatic")
+        XCTAssertTrue(fresh === kept)
+        let calls = await fixture.calls
+        XCTAssertEqual(calls, 2)
+    }
+
+    func testOnlyLastVisibleCancellationStopsSharedFetch() async throws {
+        let fixture = CoverFixture(poster(), holdFirst: true)
+        let cache = ArtworkCache(routing: CatalogRouting()) { await fixture.load($0) }
+        let url = try WebAddress.checked("https://catalog.example.org/fragment.png")
+        let first = Task { try await cache.load(url, maxPixels: 240, mode: "direct") }
+        try await wait { await fixture.calls == 1 }
+        let second = Task { try await cache.load(url, maxPixels: 240, mode: "direct") }
+        #if DEBUG
+        try await wait { await cache.visibleJoinCount == 1 }
+        #endif
+        first.cancel()
+        do { _ = try await first.value; XCTFail("已取消的读者仍收到图片") } catch is CancellationError {}
+        let before = await fixture.cancellations
+        XCTAssertEqual(before, 0)
+        second.cancel()
+        try await wait { await fixture.cancellations == 1 }
+        await fixture.release()
+        do { _ = try await second.value; XCTFail("最后一位读者仍收到图片") } catch is CancellationError {}
+        let show = Show(id: 18, title: "封面", image: url)
+        let image = await cache.displayedCover(for: show, mode: "direct")
+        XCTAssertNil(image)
+        _ = try await cache.load(url, maxPixels: 240, mode: "direct")
+        let calls = await fixture.calls
+        XCTAssertEqual(calls, 2)
+    }
+
+    func testRevokedPermissionCancelsAccelerationAndIsolatesOriginal() async throws {
+        let url = try WebAddress.checked("https://lain.bgm.tv/pic/cover/l/aa/bb/100_demo.jpg")
+        let fixture = CoverFixture(poster(), holdFirst: true)
+        let cache = ArtworkCache(routing: CatalogRouting()) { await fixture.load($0) }
+        let stale = Task { try await cache.load(url, maxPixels: 240, mode: "automatic", permitted: true) }
+        try await wait { await fixture.calls == 1 }
+        await cache.selectionChanged(to: .init(mode: "automatic", permitted: false))
+        try await wait { await fixture.cancellations == 1 }
+        let original = try await cache.load(url, maxPixels: 240, mode: "automatic")
+        await fixture.release()
+        do { _ = try await stale.value; XCTFail("撤销后收到旧图片") } catch is CancellationError {}
+        let show = Show(id: 100, title: "封面", image: url)
+        let current = await cache.displayedCover(for: show, mode: "automatic")
+        let old = await cache.displayedCover(for: show, mode: "automatic", permitted: true)
+        XCTAssertTrue(original === current)
+        XCTAssertNil(old)
+        let calls = await fixture.calls
+        XCTAssertEqual(calls, 2)
+    }
+
+    func testConstrainedNetworkStopsWarmingAndLeavesVisibleReaderAlone() async throws {
+        let routing = CatalogRouting()
+        let fixture = CoverFixture(poster(), holdFirst: true)
+        let cache = ArtworkCache(routing: routing) { await fixture.load($0) }
+        let url = try WebAddress.checked("https://lain.bgm.tv/r/400/pic/cover/l/aa/bb/100_demo.jpg")
+        let owner = UUID()
+        routing.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        await cache.prefetch([url], mode: "automatic", owner: owner)
+        try await wait { await fixture.calls == 1 }
+        routing.observe(.init(status: .satisfied, interfaces: [.wifi], constrained: true))
+        try await wait { await fixture.cancellations == 1 }
+        await fixture.release()
+        for path: NetworkPathFingerprint in [
+            .init(status: .satisfied, interfaces: [.wifi], constrained: true),
+            .init(status: .satisfied, interfaces: [.wifi], expensive: true),
+            .init(status: .satisfied, interfaces: [.cellular]),
+        ] {
+            routing.observe(path)
+            await cache.prefetch([url], mode: "automatic", owner: owner)
+            #if DEBUG
+            let warming = await cache.warmingCount
+            XCTAssertEqual(warming, 0)
+            #endif
+        }
+        _ = try await cache.load(url, maxPixels: 540, mode: "automatic")
         let calls = await fixture.calls
         XCTAssertEqual(calls, 2)
     }

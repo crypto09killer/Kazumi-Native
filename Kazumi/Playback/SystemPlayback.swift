@@ -57,8 +57,9 @@ final class RemotePlayback {
         let show = player.show
         guard showDetails, !show.isPersonal, show.image != nil || show.thumbnail != nil else { return }
         let mode = defaults.string(forKey: "imageMode") ?? "automatic"
+        let permitted = defaults.bool(forKey: ArtworkNetworkPreferences.permissionKey)
         artworkRequest = Task { [weak self, weak player, images] in
-            guard let image = await images.displayedCover(for: show, mode: mode),
+            guard let image = await images.displayedCover(for: show, mode: mode, permitted: permitted),
                 !Task.isCancelled, let self, let player
             else { return }
             self.artwork = NowPlayingCover(image)?.artwork()
