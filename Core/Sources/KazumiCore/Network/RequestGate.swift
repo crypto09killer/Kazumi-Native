@@ -2,7 +2,7 @@ import Foundation
 
 /// A queued download consumes the caller's budget, but is not a connection
 /// attempt. Transfer a freed slot to the oldest outstanding request.
-actor RequestGate {
+public actor RequestGate {
     private struct Waiter {
         let id: UUID
         let continuation: CheckedContinuation<Void, Error>
@@ -12,12 +12,12 @@ actor RequestGate {
     private var waiters: [Waiter] = []
     var waiting: Int { waiters.count }
 
-    init(slots: Int) {
+    public init(slots: Int) {
         precondition(slots > 0)
         self.slots = slots
     }
 
-    func perform<Value: Sendable>(_ operation: @Sendable () async throws -> Value) async throws -> Value {
+    public func perform<Value: Sendable>(_ operation: @Sendable () async throws -> Value) async throws -> Value {
         try Task.checkCancellation()
         if slots > 0 {
             slots -= 1

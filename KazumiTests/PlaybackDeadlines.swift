@@ -14,6 +14,7 @@ extension PlaybackLab {
         binding.road = 1
         binding.roadName = nil
         let spare = try Playlist.provider(seed.request, rule: rule, match: binding, roads: seed.roads)
+        try await sharedPage(spare.tracks[spare.initial])
         let retired = PlaybackRetirement()
         try await compareWarm(seed, spare, target, early: true, retired: retired)
         try await retired.drain()
@@ -38,13 +39,28 @@ extension PlaybackLab {
             do { try await clock.sleep(until: warmAt) } catch { return nil }
             return .init(queue: spare, preview: candidate)
         }
+        let work = PlaybackSourceWork()
+        // Hold the new decoder after it has reserved the *same* URL. The
+        // already decoded warm player must remain eligible at 701 ms.
+        let gate = PlaybackTestClock()
+        let stopAt = gate.now + .seconds(30)
+        let blockers = (0..<2).map { _ in
+            Task {
+                try? await work.decoders.perform { try await gate.clock.sleep(until: stopAt) }
+            }
+        }
+        defer { blockers.forEach { $0.cancel() } }
+        let width =
+            ProcessInfo.processInfo.isLowPowerModeEnabled
+                || CatalogRouting.shared.snapshot.path.map { $0.constrained || $0.metered } == true ? 1 : 2
+        try await Self.wait("解码门控未就绪") { gate.pending == width }
         var starts: [Duration] = []
         let race = SourceSelection(
             search: lookup(),
-            resolve: { _ in
+            resolve: { [sample] _ in
                 starts.append(clock.now - start)
-                throw URLError(.timedOut)
-            }, target: target, excluding: [], blocked: [], clock: clock)
+                return sample
+            }, target: target, excluding: [], blocked: [], clock: clock, work: work)
         let job = Task { await race.recover(seed: seed, warm: warm, busy: true, avoiding: [], retry: nil) }
         defer {
             warm.cancel()
@@ -58,7 +74,9 @@ extension PlaybackLab {
         try Self.check(starts.isEmpty, "备用查找过早")
         if !early {
             timeline.advance(.milliseconds(1))
-            try await Self.wait("备用查找未在 700 毫秒触发") { !starts.isEmpty }
+            try await Self.wait("备用查找未在 700 毫秒触发") {
+                work.isDecoding(spare.tracks[spare.initial])
+            }
             timeline.advance(.milliseconds(1))
         }
         let result = await job.value
@@ -67,6 +85,32 @@ extension PlaybackLab {
                 && candidate.player.rate == 0 && candidate.player.isMuted && timeline.pending == 0,
             "静音预热未按时交接或取消")
         print("KAZUMI_RACE warmMs=\(early ? 699 : 701) alternate=\(starts.count) aligned=1")
+    }
+
+    private func sharedPage(_ track: PlayTrack) async throws {
+        let work = PlaybackSourceWork()
+        let timeline = PlaybackTestClock()
+        let end = timeline.now + .seconds(9)
+        var attempts = 0
+        let resolve: @MainActor (PlayTrack) async throws -> URL = { [sample] _ in
+            attempts += 1
+            try await timeline.clock.sleep(until: end)
+            return sample
+        }
+        let warm = Task { try await work.resolve(track, using: resolve) }
+        let fresh = Task { try await work.resolve(track, using: resolve) }
+        defer { warm.cancel(); fresh.cancel(); work.invalidate() }
+        try await Self.wait("未共享在途页面") { work.readerCount == 2 && timeline.pending == 1 }
+        timeline.advance(.seconds(8))
+        warm.cancel()
+        _ = await warm.result
+        try Self.check(work.readerCount == 1 && attempts == 1, "预热取消中断另一个消费者")
+        timeline.advance(.seconds(1))
+        let value = try await fresh.value
+        try Self.check(value == sample && work.readerCount == 0, "恢复没有收到共享结果")
+        _ = try await work.resolve(track, using: resolve)
+        try Self.check(attempts == 2, "已完成的临时地址被复用")
+        print("KAZUMI_RACE readers=passed")
     }
 
     private func checkCutoff(_ seed: Playlist, target: MediaPreview.Target, warming: Bool) async throws {

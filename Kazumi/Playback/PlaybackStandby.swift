@@ -24,21 +24,30 @@ final class PlaybackStandby {
     private(set) var ready: Candidate?
     private(set) var pending: Work?
     @ObservationIgnored private var generation = UUID()
-    @ObservationIgnored private var expires = ContinuousClock.now
+    @ObservationIgnored private var expires: ContinuousClock.Instant
     @ObservationIgnored private var retryQueue: Playlist?
-    @ObservationIgnored private var prepareAfter = ContinuousClock.now
-    @ObservationIgnored private var alignAfter = ContinuousClock.now
+    @ObservationIgnored private var prepareAfter: ContinuousClock.Instant
+    @ObservationIgnored private var alignAfter: ContinuousClock.Instant
     @ObservationIgnored private var seekAfter: ContinuousClock.Instant?
     @ObservationIgnored private var stableEnd: (point: Double, since: ContinuousClock.Instant)?
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var usedWarning = false
+
+    private let clock: PlaybackClock
+
+    init(clock: PlaybackClock = .init()) {
+        self.clock = clock
+        expires = clock.now
+        prepareAfter = clock.now
+        alignAfter = clock.now
+    }
 
     var active: Bool { ready != nil || pending != nil }
     var provider: String? { ready.map { $0.queue.tracks[$0.queue.initial].provider } }
 
     func start() {
         reset()
-        let now = ContinuousClock.now
+        let now = clock.now
         prepareAfter = now + .milliseconds(1250)
         alignAfter = now
         failures = 0
@@ -86,7 +95,8 @@ final class PlaybackStandby {
         if ready == nil { retryQueue = nil }
     }
 
-    func didSeek(now: ContinuousClock.Instant = .now) {
+    func didSeek(now: ContinuousClock.Instant? = nil) {
+        let now = now ?? clock.now
         stableEnd = nil
         seekAfter = now + .milliseconds(750)
         alignAfter = now
@@ -111,7 +121,8 @@ final class PlaybackStandby {
     /// An old decoder may lose the ability to seek while the same episode
     /// is still available. Reopen its exact road once, without retaining
     /// that decoder, a resolved playback URL or a previous lookup.
-    func takeRetry(now: ContinuousClock.Instant = .now) -> Playlist? {
+    func takeRetry(now: ContinuousClock.Instant? = nil) -> Playlist? {
+        let now = now ?? clock.now
         defer { retryQueue = nil }
         return now < expires ? retryQueue : nil
     }
@@ -123,7 +134,7 @@ final class PlaybackStandby {
         guard retryQueue == nil, ready == nil else { return }
         retryQueue = queue
         retryQueue?.lookup = nil
-        expires = .now + .seconds(300)
+        expires = clock.now + .seconds(300)
     }
 
     func canPrepare(now: ContinuousClock.Instant) -> Bool {
@@ -147,7 +158,7 @@ final class PlaybackStandby {
         retryQueue = candidate.queue
         retryQueue?.lookup = nil
         failures = 0
-        expires = .now + .seconds(300)
+        expires = clock.now + .seconds(300)
     }
 
     func prepare(inherited: Bool = false, _ work: @escaping @MainActor () async -> Candidate?) {
@@ -166,7 +177,7 @@ final class PlaybackStandby {
                     self.failures += 1
                     // One bounded retry covers a transient catalogue failure
                     // while the primary is still playing. Never poll a site.
-                    self.prepareAfter = .now + .milliseconds(2500)
+                    self.prepareAfter = self.clock.now + .milliseconds(2500)
                 }
             }
             return value

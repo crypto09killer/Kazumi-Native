@@ -39,19 +39,23 @@ final class SourceSelection {
     private let search: PlaybackLookup
     private let resolve: @MainActor (PlayTrack) async throws -> URL
     private let target: MediaPreview.Target
-    private var seen: Set<URL>
+    private let work: PlaybackSourceWork
+    private let excluded: Set<URL>
+    private var seen = Set<URL>()
+    private var deferredWarm: Playlist?
     private let blocked: Set<Route>
     private let clock: PlaybackClock
 
     init(
         search: PlaybackLookup, resolve: @escaping @MainActor (PlayTrack) async throws -> URL,
         target: MediaPreview.Target, excluding: Set<URL>, blocked: Set<Route>,
-        clock: PlaybackClock = .init()
+        clock: PlaybackClock = .init(), work: PlaybackSourceWork = .init()
     ) {
         self.search = search
         self.resolve = resolve
         self.target = target
-        self.seen = excluding
+        self.excluded = excluding
+        self.work = work
         self.blocked = blocked
         self.clock = clock
     }
@@ -96,22 +100,27 @@ final class SourceSelection {
         guard !Task.isCancelled, let rule = track.rule, search.permits(rule),
             let route = Route(queue.binding), !blocked.contains(route)
         else { return nil }
+        if work.isDecoding(track) { deferredWarm = queue; return nil }
         attempted.insert(route)
         let began = ContinuousClock.now
-        guard let url = try? await resolve(track), !Task.isCancelled, search.permits(rule),
-            seen.insert(url).inserted
+        guard let url = try? await work.resolve(track, using: resolve), !Task.isCancelled,
+            search.permits(rule), !excluded.contains(url), !seen.contains(url)
         else { return nil }
+        guard work.claim(track) else { deferredWarm = queue; return nil }
+        seen.insert(url)
         if queue.id == seed { resolvedSeed = true }
         stages[slot] = .loading
-        let decode: @MainActor () async -> Candidate? = { [weak self, target, search] in
+        let decode: @MainActor () async -> Candidate? = { [weak self, target, search, work] in
+            defer { work.release(track) }
             guard
-                let preview = try? await MediaPreview.prepare(
-                    url: url, userAgent: rule.userAgent, target: target, began: began,
-                    onReady: { [weak self] in
-                        self?.stages[slot] = .seeking
-                        if target.recovering { self?.interruptedSeek = queue }
-                    }),
-                !Task.isCancelled, search.permits(rule)
+                let preview = try? await work.decoders.perform({ @MainActor [weak self] in
+                    try await MediaPreview.prepare(
+                        url: url, userAgent: rule.userAgent, target: target, began: began,
+                        onReady: { [weak self] in
+                            self?.stages[slot] = .seeking
+                            if target.recovering { self?.interruptedSeek = queue }
+                        })
+                }), work.valid, !Task.isCancelled, search.permits(rule)
             else { return nil }
             if self?.interruptedSeek?.id == queue.id { self?.interruptedSeek = nil }
             if target.recovering, !preview.canTakeOver(target) { return nil }
@@ -135,9 +144,10 @@ final class SourceSelection {
     ) async -> Candidate? {
         guard let warm else { return try? await best(seed: seed, avoiding: avoiding, retry: retry) }
         let clock = self.clock
-        return await withTaskGroup(of: Candidate?.self) { group in
+        let cutoff = clock.now + target.budget
+        let winner = await withTaskGroup(of: Candidate?.self, returning: Candidate?.self) { group in
             defer { group.cancelAll() }
-            group.addTask { await self.align(warm) }
+            group.addTask { await self.align(warm, seed: seed, pending: busy) }
             group.addTask {
                 do {
                     try await clock.sleep(for: .milliseconds(700))
@@ -151,18 +161,42 @@ final class SourceSelection {
             }
             return nil
         }
+        guard winner == nil, !Task.isCancelled, clock.now < cutoff,
+            let queue = eligibleRetry(deferredWarm, for: seed)
+        else { return winner }
+        // The busy decoder finally failed. Only this deferred page can reopen,
+        // with the remaining time of the original recovery attempt.
+        return await withTaskGroup(of: Candidate?.self) { group in
+            defer { group.cancelAll() }
+            group.addTask {
+                await self.measure(queue, slot: 0, seed: seed.id, transferable: false)
+            }
+            group.addTask {
+                try? await clock.sleep(until: cutoff)
+                return nil
+            }
+            return await group.next() ?? nil
+        }
     }
 
-    private func align(_ warm: PlaybackStandby.Work) async -> Candidate? {
+    private func align(_ warm: PlaybackStandby.Work, seed: Playlist, pending: Bool) async -> Candidate? {
         let candidate = await withTaskCancellationHandler {
             await warm.value
         } onCancel: {
             warm.cancel()
         }
-        guard !Task.isCancelled, let candidate, let rule = candidate.queue.tracks[candidate.queue.initial].rule,
-            search.permits(rule), let route = Route(candidate.queue.binding),
-            !blocked.contains(route), !seen.contains(candidate.preview.url),
-            let preview = try? await candidate.preview.aligned(to: target)
+        guard !Task.isCancelled, work.valid, let candidate,
+            candidate.queue.show.id == seed.show.id,
+            candidate.queue.tracks[candidate.queue.initial].number == seed.tracks[seed.initial].number,
+            let route = Route(candidate.queue.binding), !blocked.contains(route),
+            !excluded.contains(candidate.preview.url)
+        else { return nil }
+        let track = candidate.queue.tracks[candidate.queue.initial]
+        guard let rule = track.rule, search.permits(rule) else { return nil }
+        let claimed = pending && work.claim(track)
+        defer { if claimed { work.release(track) } }
+        guard let preview = try? await candidate.preview.aligned(to: target),
+            work.valid, !Task.isCancelled, search.permits(rule)
         else { return nil }
         return Candidate(queue: candidate.queue, preview: preview)
     }
