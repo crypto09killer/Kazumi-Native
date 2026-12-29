@@ -1,0 +1,144 @@
+import Foundation
+import Testing
+@testable import KazumiCore
+
+private actor CatalogServer {
+    typealias Reply = Result<String, NetworkFailure>
+    private var replies: [Reply]
+    private let clock: NetworkTestClock?
+    private let advance: [Duration]
+    private(set) var calls: [URLRequest] = []
+
+    init(_ replies: [Reply], clock: NetworkTestClock? = nil, advance: [Duration] = []) {
+        self.replies = replies
+        self.clock = clock
+        self.advance = advance
+    }
+
+    func send(_ request: URLRequest, _ snapshot: NetworkSnapshot) throws -> HTTPPayload {
+        let index = calls.count
+        calls.append(request)
+        if advance.indices.contains(index) { clock?.advance(advance[index]) }
+        guard !replies.isEmpty else { throw NetworkFailure(.policy) }
+        let reply = try replies.removeFirst().get()
+        return HTTPPayload(data: Data(reply.utf8), cacheControl: "max-age=60")
+    }
+
+    nonisolated func api(clock: NetworkTestClock? = nil, route: CatalogRoute = .system) -> Bangumi {
+        let router = CatalogRouting(route)
+        let timer = clock?.clock ?? NetworkClock()
+        let http = HTTPClient(routing: router, clock: timer, transport: { try await self.send($0, $1) })
+        return Bangumi(
+            http: http, operation: CatalogOperation(routing: router, budget: .init(.seconds(8), clock: timer)))
+    }
+}
+
+@Suite struct CatalogRecoveryTests {
+    @Test func simpleTitleFallbackSharesDeadlineAndDoesNotMixPagination() async throws {
+        let timer = NetworkTestClock()
+        let server = CatalogServer(
+            [
+                .failure(.init(.connect)), .success(#"{"list":[{"id":42,"name":"Test"}],"results":96}"#),
+            ], clock: timer, advance: [.seconds(4), .seconds(1)])
+        let api = server.api(clock: timer)
+        let page = try await api.search(.init("测试 文字"))
+        #expect(page.items.map(\.id) == [42])
+        #expect(page.limited && page.next == nil)
+        let requests = await server.calls
+        #expect(requests.map(\.httpMethod) == ["POST", "GET"])
+        #expect(requests.allSatisfy { $0.url?.host == "api.bgm.tv" })
+        #expect(requests.map(\.timeoutInterval) == [5, 4])
+        #expect(requests.last?.value(forHTTPHeaderField: "Cache-Control") == "no-store")
+        #expect(api.operation?.cacheExpiry != nil)
+        #expect(api.operation?.budget.remaining == .seconds(3))
+    }
+
+    @Test func filtersAndLaterPagesNeverLoseSearchCriteria() async throws {
+        for options in [
+            SearchOptions("Term", tag: "A"), .init("Term", year: 2024),
+            .init("Term", sort: .heat), .init("Term"),
+        ] {
+            let server = CatalogServer([.failure(.init(.connect))])
+            await #expect(throws: NetworkFailure(.connect)) {
+                try await server.api().search(options, offset: options.simpleTitle ? 24 : 0)
+            }
+            #expect(await server.calls.count == 1)
+        }
+    }
+
+    @Test func authTLSAndRateLimitsAreTerminal() async throws {
+        for error in [NetworkFailure(.tls), .http(401), .http(403), .http(429), .init(.verify)] {
+            let server = CatalogServer([.failure(error)])
+            let api = server.api()
+            await #expect(throws: error) { try await api.trending() }
+            if error.kind == .rateLimit {
+                await #expect(throws: NetworkFailure.self) { try await api.calendar() }
+            }
+            #expect(await server.calls.count == 1)
+        }
+    }
+
+    @Test func wrongSubjectOrInvalidCalendarDoesNotImproveHealth() async throws {
+        for value in [#"{"id":43,"name":"wrong"}"#, "<html>error</html>"] {
+            let server = CatalogServer([.success(value)])
+            let api = server.api()
+            await #expect(throws: NetworkFailure(.invalidData)) { try await api.detail(42) }
+            let key = EndpointHealth.Key(api.http.routing.snapshot, .publicCatalog, "api.bgm.tv")
+            #expect(await api.http.executor.health.success(key) == nil)
+        }
+        let server = CatalogServer([.success(#"[{"weekday":{"id":8},"items":[{"id":42,"name":"show"}]}]"#)])
+        await #expect(throws: NetworkFailure(.invalidData)) { try await server.api().calendar() }
+    }
+
+    @Test func episodesRejectMismatchedOrRepeatedPages() async throws {
+        let first = #"{"data":[{"id":9,"subject_id":42,"type":0}],"total":2}"#
+        for second in [
+            first, #"{"data":[{"id":10,"subject_id":19}],"total":2}"#,
+            #"{"data":[{"id":10,"type":3}],"total":2}"#, #"{"data":[],"total":2}"#,
+        ] {
+            let server = CatalogServer([.success(first), .success(second)])
+            await #expect(throws: NetworkFailure(.invalidData)) { try await server.api().episodes(42) }
+            #expect(await server.calls.count == 2)
+        }
+    }
+
+    @Test func invalidProxyOrNewEpochStopsBeforeTransport() async throws {
+        let server = CatalogServer([])
+        let invalid = server.api(route: .invalid)
+        await #expect(throws: NetworkFailure(.policy, proxy: true)) { try await invalid.detail(1) }
+        let api = server.api()
+        api.http.routing.resetHealth()
+        await #expect(throws: CancellationError.self) { try await api.detail(1) }
+        #expect(await server.calls.isEmpty)
+    }
+
+    @Test func cacheDeadlinesAreBoundedByTheServer() throws {
+        let now = Date(timeIntervalSince1970: 1_600_000_000)
+        func state(_ age: TimeInterval) -> CatalogFreshness {
+            CatalogFreshness.state(now.addingTimeInterval(-age), now: now)
+        }
+        #expect(state(-1) == .expired && state(899) == .fresh)
+        #expect(state(900) == .stale && state(86400) == .expired)
+        for header in ["no-store", "no-cache", "private", "max-age=0", "max-age=invalid"] {
+            #expect(HTTPPayload(data: Data(), cacheControl: header).cacheExpiry(at: now) == now)
+        }
+        let response = HTTPPayload(data: Data(), cacheControl: "public, max-age=30", age: "17")
+        #expect(response.cacheExpiry(at: now) == now.addingTimeInterval(13))
+        let expiring = HTTPPayload(
+            data: Data(), expires: "Sun, 13 Sep 2020 12:27:00 GMT",
+            serverDate: "Sun, 13 Sep 2020 12:26:40 GMT")
+        #expect(expiring.cacheExpiry(at: now) == now.addingTimeInterval(20))
+    }
+
+    @Test func onlyApprovedCatalogRoutesCanBeConsidered() throws {
+        let api = Bangumi()
+        for request in [
+            try api.request("/v0/me"), try api.request("/calendar", parameters: ["token": "sample"]),
+            try api.request("/search/subject/query"), try api.request("/calendar", token: "fixture"),
+        ] {
+            #expect(throws: NetworkFailure.self) {
+                try PublicCatalogPolicy.candidates(for: request, category: .publicCatalog)
+            }
+        }
+    }
+}
