@@ -149,7 +149,7 @@ public struct PublicNetworkProbes: Sendable {
             let repository = try RuleRepository(
                 address.trimmed, mode: mode,
                 refresh: true, http: run.http, publication: .reviewed)
-            let catalog = try await repository.catalog()
+            let catalog = try await repository.catalog(pinnedTo: run.snapshot.epoch)
             if let previous { try catalog.checkVersions(against: previous) }
             guard let item = catalog.rules.first, catalog.invalidCount == 0 else {
                 throw NetworkFailure(.invalidData)

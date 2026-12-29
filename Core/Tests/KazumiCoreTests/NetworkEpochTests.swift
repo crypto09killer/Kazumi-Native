@@ -19,12 +19,19 @@ import Testing
             .init(status: .unsatisfied, interfaces: []),
             wifi,
         ].enumerated() {
+            let previous = router.snapshot
             router.observe(sample)
             router.observe(sample)
+            let stayedOnline = previous.path?.status == .satisfied && sample.status == .satisfied
+            #expect(router.snapshot.isOnlineHandover(from: previous) == stayedOnline)
             #expect(router.snapshot.epoch.generation == UInt64(index + 1))
             #expect(router.snapshot.epoch.configurationVersion == 0)
             #expect(router.snapshot.path == sample)
         }
+        let prior = router.snapshot
+        router.setRuleMode(.ghFast)
+        router.observe(.init(status: .satisfied, interfaces: [.cellular]))
+        #expect(!router.snapshot.isOnlineHandover(from: prior))
     }
 
     @Test func snapshotsAndChangeSignals() async throws {
