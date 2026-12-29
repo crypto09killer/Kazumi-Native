@@ -56,7 +56,11 @@ struct RequestExecutor: Sendable {
         guard snapshot.route != .invalid else { throw NetworkFailure(.policy, proxy: true) }
         guard snapshot.path?.status != .unsatisfied else { throw NetworkFailure(.offline) }
         let proxy = snapshot.route != .system
-        let serial = lowPower || snapshot.path?.constrained == true || snapshot.path?.metered == true
+        // The first path sample may only arrive after the user opens a page.
+        // Leave time for a serial fallback without racing on a possibly metered link.
+        let serial =
+            lowPower || snapshot.path?.status != .satisfied || snapshot.path?.constrained == true
+            || snapshot.path?.metered == true
         let (events, sender) = AsyncStream<Event<Value>>.makeStream()
         let changes = routing.changes()
         let observer = Task {

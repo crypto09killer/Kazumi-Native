@@ -257,7 +257,8 @@ actor ArtworkCache {
     }
 
     private func canPrefetch(_ path: NetworkPathFingerprint?) -> Bool {
-        if let path, path.status != .satisfied || path.constrained || path.metered { return false }
+        guard let path else { return fetch != nil }
+        if path.status != .satisfied || path.constrained || path.metered { return false }
         return fetch != nil || !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 

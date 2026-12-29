@@ -70,6 +70,7 @@ private actor ArtworkFixture {
     }
 
     @Test func delayedHedgeChoosesDecodedResponseAndCachedDisplayDoesNotResetMemory() async throws {
+        router.observe(.init(status: .satisfied, interfaces: [.wifi]))
         let attempt = start()
         try await eventually { await fixture.requests.count == 1 && clock.pending == 2 }
         clock.advance(.milliseconds(599))

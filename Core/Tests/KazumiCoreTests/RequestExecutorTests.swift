@@ -65,6 +65,7 @@ func eventually(_ ready: () async -> Bool) async throws {
     }
 
     @Test func delayedWinnerCancelsUncooperativeLoser() async throws {
+        router.observe(.init(status: .satisfied, interfaces: [.wifi]))
         let task = start([a, b])
         try await eventually { await gate.started == [a] && clock.pending == 2 }
         clock.advance(.milliseconds(799))
@@ -95,6 +96,23 @@ func eventually(_ ready: () async -> Bool) async throws {
         #expect(try await task.value == 3)
     }
 
+    @Test func pendingFirstPathSampleReservesFallbackWithoutHedging() async throws {
+        let epoch = router.snapshot.epoch
+        let task = start([a, b])
+        try await eventually { await gate.started == [a] && clock.pending == 1 }
+        router.observe(.init(status: .satisfied, interfaces: [.cellular], constrained: true))
+        #expect(router.snapshot.epoch == epoch)
+        clock.advance(.milliseconds(3999))
+        #expect(await gate.started == [a])
+        clock.advance(.milliseconds(1))
+        try await eventually { await gate.started == [a, b] }
+        try await eventually { await gate.cancelled.contains(a) }
+        await gate.complete(a, .success(1))
+        await gate.complete(b, .success(2))
+        #expect(try await task.value == 2)
+        try await eventually { clock.pending == 0 }
+    }
+
     @Test func constrainedAndLowPowerReserveTimeForFallback() async throws {
         for (index, path) in [
             NetworkPathFingerprint(status: .satisfied, interfaces: [.wifi], constrained: true),
@@ -116,6 +134,7 @@ func eventually(_ ready: () async -> Bool) async throws {
     }
 
     @Test func deadlineDoesNotWaitForTransportAcknowledgement() async throws {
+        router.observe(.init(status: .satisfied, interfaces: [.wifi]))
         let task = start([a, b])
         try await eventually { await gate.started == [a] && clock.pending == 2 }
         clock.advance(.milliseconds(800))

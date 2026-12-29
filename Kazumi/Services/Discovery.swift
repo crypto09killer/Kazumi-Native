@@ -197,7 +197,7 @@ final class Discovery {
     private(set) var items = DiscoveryItems()
     private(set) var revision = 0
     private(set) var offline = false
-    private(set) var canPrefetchCovers = true
+    private(set) var canPrefetchCovers = false
     private(set) var standbyNetwork: StandbyNetwork = .unavailable
     private var failures: [DiscoveryPart: String] = [:]
     private var cleared = Set<DiscoveryPart>()
@@ -235,7 +235,10 @@ final class Discovery {
         self.disk = disk
         self.fetch = fetch
         monitor = observePath ? NWPathMonitor() : nil
-        if !observePath { standbyNetwork = .unmetered }
+        if !observePath {
+            standbyNetwork = .unmetered
+            canPrefetchCovers = true
+        }
         if cache != nil { restoring = Task { await disk.read() } }
         let signals = routes.changes()
         networkObserver = Task { [weak self] in
