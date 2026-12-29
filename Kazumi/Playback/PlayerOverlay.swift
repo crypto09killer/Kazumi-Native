@@ -6,6 +6,8 @@ import SwiftUI
 /// of its visible video and the controls' safe content area.
 struct OverlayBounds {
     let video: CGRect
+    let presentation: CGRect
+    let captionArea: CGRect
     let comments: CGRect
     let captionBottom: CGFloat
 
@@ -14,14 +16,31 @@ struct OverlayBounds {
         let player = CGRect(
             x: -safe.leading, y: -safe.top, width: size.width + safe.leading + safe.trailing,
             height: size.height + safe.top + safe.bottom)
-        let natural =
-            source.width > 0 && source.height > 0 && !fill
-            ? AVMakeRect(aspectRatio: source, insideRect: player) : player
-        let fitted = natural.intersection(visible)
+        if source.width > 0, source.height > 0, !player.isEmpty {
+            if fill {
+                // Keep the cropped part of the picture in the script coordinate system.
+                let scale = max(player.width / source.width, player.height / source.height)
+                let width = source.width * scale
+                let height = source.height * scale
+                presentation = CGRect(
+                    x: player.midX - width / 2, y: player.midY - height / 2, width: width, height: height)
+            } else {
+                presentation = AVMakeRect(aspectRatio: source, insideRect: player)
+            }
+        } else {
+            presentation = player
+        }
+        let fitted = presentation.intersection(visible)
         let frame = fitted.isNull ? visible : fitted
         video = frame
         let top = max(frame.minY + 8, controls ? 70 : 8)
         let bottom = max(0, size.height - (controls ? 144 : 14))
+        let inset = min(12, frame.width * 0.04)
+        let available = min(frame.maxY - 8, bottom) - top
+        captionArea =
+            available >= min(frame.height * 0.6, max(48, captionHeight))
+            ? CGRect(x: frame.minX + inset, y: top, width: frame.width - 2 * inset, height: available)
+            : frame.insetBy(dx: inset, dy: min(8, frame.height * 0.04))
         // Use a small part of the lower letterbox on a portrait phone, if present.
         let line =
             frame.maxY + captionHeight + 8 <= bottom ? frame.maxY + captionHeight + 8 : min(frame.maxY - 10, bottom)
@@ -36,24 +55,36 @@ struct PlayerOverlay: View {
     @AppStorage("showBullets") private var showBullets = true
     @AppStorage("subtitleSize") private var subtitleSize = 19.0
     @AppStorage("subtitleOutline") private var subtitleOutline = true
+    private var script = ScriptCaptionPreferences()
 
     var body: some View {
+        let external = session.overlays.externalSubtitle && session.overlays.subtitle != nil
+        let scripted = external && session.overlays.subtitle?.format == .script
+        let first = scripted ? session.overlays.subtitle?.cues.first : nil
         GeometryReader { proxy in
-            let external = session.overlays.externalSubtitle && session.overlays.subtitle != nil
             let captions = external || session.engine.subtitleIndex != nil
+            let reserved = scripted ? max(subtitleSize, script.secondSize) : subtitleSize
             let bounds = OverlayBounds(
                 size: proxy.size, safe: proxy.safeAreaInsets, source: session.engine.videoSize,
                 fill: session.fill, controls: session.controls && !session.locked,
-                captionHeight: captions ? subtitleSize * 2.5 + 8 : 0)
+                captionHeight: captions ? reserved * 2.5 + 8 : 0)
             if let track = session.overlays.bullets, showBullets, bounds.comments.height > 24 {
                 BulletCanvas(track: track, session: session)
                     .frame(width: bounds.comments.width, height: bounds.comments.height)
                     .clipped()
                     .position(x: bounds.comments.midX, y: bounds.comments.midY)
             }
-            if external, let subtitles = session.overlays.subtitle,
-                let text = subtitles.text(at: session.engine.position - session.overlays.subtitleOffset)
+            let time = session.engine.position - session.overlays.subtitleOffset
+            if scripted,
+                let captions = session.overlays.subtitle?.scriptCaptions(at: time, secondaryStyle: script.secondaryStyle)
             {
+                ScriptCaptionCanvas(
+                    captions: captions, renderer: script.renderer(size: subtitleSize, background: subtitleOutline),
+                    video: bounds.presentation, visible: bounds.video, safe: bounds.captionArea
+                )
+                .equatable()
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            } else if external, !scripted, let text = session.overlays.subtitle?.text(at: time) {
                 Text(text)
                     .accessibilityIdentifier("externalCaption")
                     .multilineTextAlignment(.center)
@@ -66,7 +97,32 @@ struct PlayerOverlay: View {
                     .padding(.bottom, bounds.captionBottom)
                     .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
             }
-        }.allowsHitTesting(false)
+        }
+        .allowsHitTesting(false)
+        .task(id: first, priority: .utility) {
+            guard let first, session.engine.position - session.overlays.subtitleOffset < first.start else { return }
+            await ScriptCaptionRenderer.prepare(first.text, size: subtitleSize)
+        }
+    }
+}
+
+private struct ScriptCaptionCanvas: View, Equatable {
+    let captions: ScriptCaptions
+    let renderer: ScriptCaptionRenderer
+    let video: CGRect
+    let visible: CGRect
+    let safe: CGRect
+
+    var body: some View {
+        Canvas(rendersAsynchronously: true) { context, _ in
+            context.withCGContext { cg in
+                renderer.draw(captions, video: video, visible: visible, safe: safe, in: cg)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: captions.cues.map(\.text).joined(separator: "\n")))
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityIdentifier("externalCaption")
     }
 }
 

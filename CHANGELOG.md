@@ -3,7 +3,7 @@
 ## 开发中 · Apple 三端整合
 
 - [本地 MKV](Documentation/Matroska.md) 导入前可核对需要跳过的副轨，添加 Opus、AC-3、E-AC-3 和硬件 AV1 的导入路径，补充 HEVC Main10 验证。
-
+- 外挂 [ASS / SSA](Documentation/Danmaku.md) 支持对齐、画面定位、双语字号与配色、描边、阴影和重叠避让。
 - 手机、平板和桌面应用共用一份 [KazumiCore](Core/Package.swift)。追番分页、断流恢复和进度保护有对应的[三端回归](TEST_REPORT.md#apple-工程整合验证)。
 - **新 Mac 包只支持 Apple 芯片（arm64），最低 macOS 26。** iPhone 和 iPad 仍需 iOS 或 iPadOS 27 及以上。此前发布的 0.2.4 保留原包和原标签。
 - 版本号和构建号改为统一配置，安装包、校验清单和源码使用相同提交。升级前请保留原始视频及媒体库备份，详见[历史版本、升级和回退](Documentation/Releases.md)。

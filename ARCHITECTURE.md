@@ -10,6 +10,12 @@
 4. PlaybackSession 持有 AppleEngine、媒体控制、画中画、定时器、字幕与弹幕。更换视频时取消上一轮取址任务，并按播放代次忽略过期的观察回调。AVPlayerLayer 输出画面，SwiftUI 控件通过 PlaybackSession 操作 AVPlayer。
 5. LibraryDisk 作为独立 actor 串行写入按版本编码的 JSON，拒绝次序过旧的写入。播放进度以作品和集号为键。备份按单集时间合并，排除站点绑定、地址、文件、搜索记录。手动导入的媒体只在应用沙盒保留副本。
 
+## 字幕排版
+
+[SubtitleTrack](Core/Sources/KazumiCore/Playback/TimedText.swift) 按当前时间从区间索引取出可见对白。外挂 ASS / SSA 只把文本、静态位置和边距交给 [ScriptCaptions](Core/Sources/KazumiCore/Playback/ScriptCaptions.swift)。[PlayerOverlay](Kazumi/Playback/PlayerOverlay.swift) 分开计算完整视频、画面可见部分和控制栏安全区。
+
+[原生渲染](Kazumi/Playback/ScriptCaptionRenderer.swift)用 [Core Text 断行](https://developer.apple.com/documentation/coretext/cttypesettersuggestlinebreak(_:_:_:))测量系统字体，先固定有坐标的标牌，再把自动定位的对白移至最近的空位。无法容纳时仅对自动排版的对白尝试最多三档缩放，固定标牌保留原位置与大小。SwiftUI 仅在可见内容、样式或几何发生变化时更新等值画布，画布允许异步绘制。画布沿用外挂字幕的辅助功能标识并提供纯文字。
+
 ## 存储与排错
 
 - 应用支持目录 Kazumi 下的 library-v1.json、sources-v1.json 分别存储媒体库和用户安装的规则，Media 子目录从系统备份排除。缓存目录中的 catalog-v1.json 为可丢弃的公开目录。

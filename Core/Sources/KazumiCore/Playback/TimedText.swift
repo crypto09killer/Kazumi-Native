@@ -28,13 +28,16 @@ public struct SubtitleCue: Hashable, Sendable {
     public let start: Double
     public let end: Double
     public let text: String
+    var script = ASSStyle()
 }
 
 public struct SubtitleTrack: Sendable {
     public enum Format: String, Sendable { case timed = "SRT / WebVTT", script = "ASS / SSA" }
     public let cues: [SubtitleCue]
     public let format: Format
+    public let dialogueStyles: [String]
     private let ends: [Double]
+    private let canvas: ASSCanvas?
 
     public init(data: Data, encoding: SubtitleEncoding = .automatic) throws {
         guard data.count <= 6 << 20 else { throw MediaError.tooLarge }
@@ -50,7 +53,15 @@ public struct SubtitleTrack: Sendable {
         let lines = normalized.components(separatedBy: "\n")
         let script = lines.contains { $0.trimmed.caseInsensitiveCompare("[Events]") == .orderedSame }
         format = script ? .script : .timed
-        let parsed = script ? try Self.parseScript(lines) : try Self.parseTimedText(lines)
+        if script {
+            let header = normalized.utf8.prefix(256 * 1024)
+            canvas = ASSCanvas(header: String(decoding: header, as: UTF8.self))
+        } else {
+            canvas = nil
+        }
+        var choices: [String: String] = [:]
+        let parsed = script ? try Self.parseScript(lines, choices: &choices) : try Self.parseTimedText(lines)
+        dialogueStyles = choices.values.sorted()
         guard !parsed.isEmpty else { throw MediaError.message("没有找到有效的 SRT、WebVTT、ASS 或 SSA 字幕时间轴。") }
         cues = parsed.sorted { $0.start < $1.start }
         // Max end times allow long-running dialogue to survive seeks past many shorter captions.
@@ -87,8 +98,9 @@ public struct SubtitleTrack: Sendable {
         return parsed
     }
 
-    private static func parseScript(_ lines: [String]) throws -> [SubtitleCue] {
+    private static func parseScript(_ lines: [String], choices: inout [String: String]) throws -> [SubtitleCue] {
         var parsed: [SubtitleCue] = []
+        let styles = ASSStyle.read(lines)
         var inEvents = false
         var columns = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
         for raw in lines {
@@ -109,9 +121,22 @@ public struct SubtitleTrack: Sendable {
             let row = body.split(separator: ",", maxSplits: columns.count - 1, omittingEmptySubsequences: false)
             guard row.count == columns.count, let start = timestamp(String(row[a])),
                 let end = timestamp(String(row[b])),
-                end > start, let last = row.last, let text = scriptText(String(last))
+                end > start, let last = row.last
             else { continue }
-            parsed.append(SubtitleCue(start: start, end: end, text: text))
+            let effect = columns.firstIndex(of: "effect").map { String(row[$0]) } ?? ""
+            guard let dialogue = ASSLine(textField: String(last), effect: effect) else { continue }
+            let label = columns.firstIndex(of: "style").map { String(row[$0]).trimmed } ?? "Default"
+            let name = label.lowercased()
+            var style = styles[name] ?? styles["default"] ?? ASSStyle()
+            if dialogue.allowsStyleChoice, !label.isEmpty, label.utf8.count <= 128,
+                label.rangeOfCharacter(from: .controlCharacters) == nil,
+                choices[name] != nil || choices.count < 32
+            {
+                if choices[name] == nil { choices[name] = label }
+                style.dialogueName = name
+            }
+            style.apply(dialogue.placement, fields: row, columns: columns)
+            parsed.append(SubtitleCue(start: start, end: end, text: dialogue.text, script: style))
             if parsed.count > 100_000 { throw MediaError.tooLarge }
         }
         return parsed
@@ -155,17 +180,30 @@ public struct SubtitleTrack: Sendable {
     }
 
     public func text(at time: Double) -> String? {
-        guard time.isFinite, time >= 0 else { return nil }
-        var active: [String] = []
+        let active = visibleCues(at: time)
+        return active.isEmpty ? nil : active.map(\.text).joined(separator: "\n")
+    }
+
+    public func scriptCaptions(at time: Double, secondaryStyle: String = "") -> ScriptCaptions? {
+        guard format == .script else { return nil }
+        let active = visibleCues(at: time)
+        guard !active.isEmpty else { return nil }
+        let key = dialogueStyles.count > 1 ? secondaryStyle.lowercased() : ""
+        return ScriptCaptions(cues: active, canvas: canvas, secondaryStyle: key)
+    }
+
+    private func visibleCues(at time: Double) -> [SubtitleCue] {
+        guard time.isFinite, time >= 0 else { return [] }
+        var active: [SubtitleCue] = []
         func collect(_ node: Int, _ index: Int, _ width: Int) {
             guard active.count < 8, index < cues.count, cues[index].start <= time, ends[node] > time else { return }
-            guard width > 1 else { active.append(cues[index].text); return }
+            guard width > 1 else { active.append(cues[index]); return }
             let half = width / 2
             collect(node * 2, index, half)
             collect(node * 2 + 1, index + half, half)
         }
         collect(1, 0, ends.count / 2)
-        return active.isEmpty ? nil : active.joined(separator: "\n")
+        return active
     }
 }
 
