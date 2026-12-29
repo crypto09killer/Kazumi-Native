@@ -68,6 +68,7 @@ struct HLSResponse: Sendable {
 
 protocol HLSFetching: Sendable {
     func send(_ request: URLRequest, limit: Int) async throws -> HLSResponse
+    /// Idempotent. Once this returns no new transfer may start.
     func stop()
 }
 
