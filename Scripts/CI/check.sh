@@ -37,6 +37,11 @@ case "$1" in
             echo "本地仅运行无窗口验证。Mac XCTest 宿主未执行。"
         fi
         ;;
+    release)
+        test "${GITHUB_REF_TYPE:-}" = tag || { echo "需要 GitHub 标签事件，演练请使用 release.py --rehearse" >&2; exit 2; }
+        python3 Scripts/CI/release.py build --tag "$GITHUB_REF_NAME"
+        python3 Scripts/CI/release.py verify --tag "$GITHUB_REF_NAME"
+        ;;
     network)
         echo "仅联网抽检。外部接口的状态不影响离线 PR 结果。"
         KAZUMI_NETWORK_TESTS=1 xcrun swift test --package-path Core --scratch-path .builds/network \

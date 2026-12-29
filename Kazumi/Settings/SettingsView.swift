@@ -460,8 +460,15 @@ struct AboutView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent(
-                    "版本", value: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "")
+                let info = Bundle.main.infoDictionary
+                LabeledContent("版本", value: info?["CFBundleShortVersionString"] as? String ?? "—")
+                LabeledContent("构建号", value: info?["CFBundleVersion"] as? String ?? "—")
+                if let commit = info?["KazumiSourceCommit"] as? String, commit.count == 40 {
+                    LabeledContent("源码提交") {
+                        Text(commit.prefix(12)).font(.body.monospaced()).textSelection(.enabled)
+                    }
+                    .accessibilityValue(commit)
+                }
                 Text("独立开发的原生客户端，未隶属于 Kazumi、Bangumi 或 Firecore。应用不提供番剧视频。")
             }
             Section("来源和许可") {

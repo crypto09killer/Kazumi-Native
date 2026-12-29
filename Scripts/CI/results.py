@@ -22,6 +22,7 @@ MOBILE = tuple(f"KazumiTests/{name}" for name in SHARED) + (
     "KazumiTests/RuleStoreTests/testStandbyRespectsNetworkAndPowerAndPersistsIndependently",
     "KazumiTests/MediaSelectionTests/testStaleStandbyRetriesItsExactRoadOnceAheadOfUnprovenSites",
     "KazumiTests/MediaSelectionTests/testClosingDuringPreviewDiscardsLateResults",
+    "KazumiUITests/PlaybackTimeTests/testElapsedTimeIncludesMinutesAndHours",
     "KazumiUITests/KazumiUITests/testLocalLibrarySearch",
     "KazumiUITests/KazumiUITests/testSearchAndRestartAnEpisode",
     "KazumiUITests/KazumiUITests/testShortcutColdLaunchAndResume",
@@ -37,9 +38,10 @@ def validate(summary):
     total = summary["totalTestCount"]
     passed = summary["passedTests"]
     skipped = summary["skippedTests"]
-    print(f"执行结果：{passed}/{total} 通过，{skipped} 跳过。")
+    message = f"执行结果为 {passed}/{total} 通过，{skipped} 跳过。"
     if summary["result"] != "Passed" or total != passed or skipped or not total:
-        raise ValueError("关键集成用例存在失败、未运行或跳过项")
+        raise ValueError(message + "关键集成用例存在失败、未运行或跳过项")
+    print(message)
     return passed
 
 
