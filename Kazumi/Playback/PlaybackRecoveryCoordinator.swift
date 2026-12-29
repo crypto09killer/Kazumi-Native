@@ -134,7 +134,7 @@ final class PlaybackRecoveryCoordinator {
 
     func prepareForSeek(_ session: PlaybackSession) {
         #if os(iOS)
-        if session.permitsAutomaticWork && session.mayPrepareStandby {
+        if session.mayKeepStandbyForSeek {
             cancelHandoff()
             policy.interrupt()
             standby.didSeek(now: clock.now)

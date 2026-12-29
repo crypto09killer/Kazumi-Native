@@ -965,12 +965,20 @@ extension PlaybackSession {
     }
 
     var mayRecover: Bool {
-        !engine.isSeeking && seeking == nil && permitsAutomaticWork
+        !engine.isSeeking && seeking == nil && intent.shouldPlay && permitsAutomaticWork
             && engine.failure?.blocksAutomaticRetry != true
     }
 
-    var permitsAutomaticWork: Bool {
-        guard !closed, !finished, intent.shouldPlay, engine.ready, !resolving,
+    // A watchdog tick during a long drag must not discard a paused decoder.
+    // Ignore only the scrub hold. Audio, sheet, handoff and user pause still win.
+    var mayKeepStandbyForSeek: Bool {
+        var afterSeek = intent
+        afterSeek.hold(.scrub, false)
+        return afterSeek.shouldPlay && permitsAutomaticWork && mayPrepareStandby
+    }
+
+    private var permitsAutomaticWork: Bool {
+        guard !closed, !finished, engine.ready, !resolving,
             !showingSheet, priorSpeed == nil,
             !renderer.active, !renderer.preparing, !together.active, !picture.active,
             !engine.player.isExternalPlaybackActive, engine.duration > engine.position + 2,
