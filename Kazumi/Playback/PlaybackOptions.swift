@@ -234,6 +234,62 @@ struct QualityOptions: View {
     }
 }
 
+struct ScriptCaptionPreferences: DynamicProperty {
+    @AppStorage("scriptSecondaryStyle") var secondaryStyle = ""
+    @AppStorage("scriptSecondSize") var secondSize = 16.0
+    @AppStorage("scriptPrimaryInk") var primary: ScriptCaptionRenderer.Ink = .white
+    @AppStorage("scriptSecondaryInk") var secondary: ScriptCaptionRenderer.Ink = .gold
+    @AppStorage("scriptStroke") var stroke = true
+    @AppStorage("scriptShadow") var shadow = true
+
+    func renderer(size: Double, background: Bool) -> ScriptCaptionRenderer {
+        .init(
+            size: size, secondSize: secondSize, primary: primary, secondary: secondary,
+            stroke: stroke, shadow: shadow, background: background)
+    }
+}
+
+private struct ScriptCaptionOptions: View {
+    let choices: [String]
+    private var script = ScriptCaptionPreferences()
+
+    private var selectedStyle: Binding<String> {
+        Binding(
+            get: { choices.contains { $0.lowercased() == script.secondaryStyle } ? script.secondaryStyle : "" },
+            set: { script.secondaryStyle = $0 })
+    }
+
+    var body: some View {
+        DisclosureGroup("ASS / SSA 样式") {
+            if choices.count > 1 {
+                Picker("次行对应样式", selection: selectedStyle) {
+                    Text("只按换行").tag("")
+                    ForEach(choices, id: \.self) { name in
+                        Text(verbatim: name).tag(name.lowercased())
+                    }
+                }
+                Text("双语分成两条对白时，可指定其中一种字幕样式使用次行字号和颜色。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            ink("首行颜色", selection: script.$primary)
+            Stepper("次行字号 \(Int(script.secondSize))", value: script.$secondSize, in: 12...36)
+            ink("次行颜色", selection: script.$secondary)
+            Toggle("文字描边", isOn: script.$stroke)
+            Toggle("文字阴影", isOn: script.$shadow)
+            Text("显式换行后的对白使用次行样式。自动折行保留原来的样式。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func ink(_ label: String, selection: Binding<ScriptCaptionRenderer.Ink>) -> some View {
+        Picker(label, selection: selection) {
+            ForEach(ScriptCaptionRenderer.Ink.allCases, id: \.self) { value in
+                Text(value.rawValue).tag(value)
+            }
+        }
+    }
+}
+
 struct OverlayOptions: View {
     static func title(_ engine: AppleEngine) -> String {
         engine.audio.count > 1 ? "音轨、字幕与弹幕" : "字幕与弹幕"
@@ -279,8 +335,10 @@ struct OverlayOptions: View {
                         in: -60...60, step: 0.5
                     )
                     .accessibilityIdentifier("subtitleDelay")
-                    Stepper("字幕字号 \(Int(subtitleSize))", value: $subtitleSize, in: 12...36)
+                    let sizeLabel = track.format == .script ? "首行字号" : "字幕字号"
+                    Stepper("\(sizeLabel) \(Int(subtitleSize))", value: $subtitleSize, in: 12...36)
                     Toggle("字幕底色", isOn: $subtitleOutline)
+                    if track.format == .script { ScriptCaptionOptions(choices: track.dialogueStyles) }
                 }
                 actions(.subtitle, exists: tracks.subtitle != nil)
                 Picker("导入编码", selection: $encoding) {
@@ -289,7 +347,7 @@ struct OverlayOptions: View {
             } header: {
                 Text(engine.subtitles.isEmpty ? "字幕" : "外挂字幕")
             } footer: {
-                Text("支持 SRT、WebVTT、ASS 和 SSA 对白，忽略复杂样式与绘图。自动识别 UTF-8、带标记的 UTF-16 和 GB18030。乱码时选择编码后重新导入。正偏移会延迟显示。")
+                Text("支持 SRT、WebVTT 和 ASS / SSA 静态对白。自动识别 UTF-8、带标记的 UTF-16 和 GB18030。遇到乱码可选择编码后重新导入。正偏移会延迟显示。")
             }
             Section {
                 if let bullets = tracks.bullets {

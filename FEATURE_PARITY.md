@@ -22,7 +22,7 @@
 | 播放 | pages/player/controller/player_playback_controller，media_kit/mpv | AVPlayer，按设备能力解码，容器/编码和请求头受限 | 高 | 实测 MP4/HLS、拖动、倍速、旋转 |
 | 本地 MKV | media_kit/mpv 解复用 | [本地 Swift 索引与 AVAssetWriter 换封装](Documentation/Matroska.md)，H.264、HEVC、硬件 AV1、AAC-LC、FLAC、Opus、独立杜比音轨与文字字幕，跳轨需确认 | 高 | 同步帧、音轨载荷、重叠字幕、取消清理和重开续播 |
 | 交互与系统功能 | pages/player/player_gesture_detector，services/player/pip_utils，audio_controller | AVKit、MediaPlayer、手势、辅助功能、锁屏隐私和后台音频 | 高 | 已测暂停、双击、缓冲恢复和系统信息发布。画中画、刷新率和物理控制需真机 |
-| 字幕音轨 | pages/player/player_item_panel，player_controller | AVMediaSelectionGroup 与本地字幕，取决于媒体 | 中 | 切换、关闭、拖动同步 |
+| 字幕音轨 | pages/player/player_item_panel，player_controller | AVMediaSelectionGroup 与[外挂字幕](Documentation/Danmaku.md)，支持 ASS / SSA 静态定位与双语样式 | 中 | 切换、关闭、拖动同步、裁切与避让 |
 | 弹幕 | request/apis/danmaku_api，pages/player/controller/player_danmaku_controller，canvas_danmaku | 按播放时钟渲染与过滤、文件和网址导入、可选的弹弹play 选集匹配与本地保留 | 高 | 暂停、跳转、偏移、密度、屏蔽、切集期间取消及无结果保护 |
 | 下载 | services/download/download_manager，background_download_service，分段与直接文件 | 选集、分页多选、受限并发解析，URLSession 下载及 AVAssetDownloadURLSession，限授权内容 | 高 | 本地回放、取消、去重、空间不足、删除 |
 | 外部播放器 | services/player/external_playback_launcher，platform channel | [Infuse 回调协议](https://support.firecore.com/hc/en-us/articles/215090997-API-for-Third-Party-Apps-Services)，要求安装 | 中 | 地址转义、秒数、回调验证与回退 |
