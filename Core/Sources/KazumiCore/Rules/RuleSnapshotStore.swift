@@ -32,9 +32,7 @@ public actor RuleSnapshotStore {
 
     public init(file: URL) { self.file = file }
 
-    func begin(at date: Date) -> Ticket {
-        request &+= 1
-        var baseline: RuleSnapshot?
+    private func read() -> RuleSnapshot? {
         let file = URL(fileURLWithPath: self.file.path)
         if let attributes = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]
         ),
@@ -43,17 +41,35 @@ public actor RuleSnapshotStore {
             let value = try? JSONDecoder().decode(RuleSnapshot.self, from: data), value.data.count <= 1 << 20,
             RulePublication.digest(value.data) == value.digest
         {
-            baseline = value
+            return value
         }
+        return nil
+    }
+
+    func begin(at date: Date) -> Ticket {
+        request &+= 1
+        let baseline = read()
         return Ticket(
             generation: generation, request: request, previous: baseline.flatMap { $0.usable(at: date) ? $0 : nil },
             baseline: baseline)
+    }
+
+    func fallback(for ticket: Ticket, at date: Date) -> RuleSnapshot? {
+        guard generation == ticket.generation, let current = read(), current.usable(at: date) else { return nil }
+        return current
     }
 
     func store(_ value: RuleSnapshot, ticket: Ticket, routing: CatalogRouting, epoch: NetworkEpoch) throws {
         guard !Task.isCancelled, generation == ticket.generation, ticket.request > latest,
             routing.snapshot.epoch == epoch
         else { return }
+        // Other windows can publish a newer version after this request began.
+        // Compare and replace inside the same actor turn (no intervening await).
+        if let current = read(), current.digest != ticket.baseline?.digest,
+            current.digest != value.digest, let baseline = try? RuleCatalogIndex(data: current.data)
+        {
+            try RuleCatalogIndex(data: value.data).checkVersions(against: baseline)
+        }
         if let limit = value.validUntil, limit <= value.date {
             try remove()
         } else {
@@ -76,5 +92,16 @@ public actor RuleSnapshotStore {
 
     public func bytes() -> Int64 {
         Int64((try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+}
+
+extension RuleCatalogIndex {
+    func checkVersions(against previous: Self) throws {
+        let incoming = Dictionary(uniqueKeysWithValues: rules.map { ($0.id, $0.version) })
+        for item in previous.rules {
+            if let version = incoming[item.id], item.newer(than: version) {
+                throw NetworkFailure(.ruleMismatch)
+            }
+        }
     }
 }

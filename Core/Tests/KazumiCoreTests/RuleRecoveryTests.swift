@@ -216,6 +216,47 @@ private actor RuleFixture {
         #expect(raw.source == "GitHub Raw" && !raw.cached)
     }
 
+    @Test func overlappingWindowsCannotReplaceANewerRuleWithAnOlderOne() async throws {
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = RuleSnapshotStore(file: url)
+        let router = CatalogRouting()
+        let epoch = router.snapshot.epoch
+        let now = Date()
+        let first = await store.begin(at: now)
+        let second = await store.begin(at: now)
+        let data = Data(#"[{"name":"Test","version":"2.0"}]"#.utf8)
+        let updated = RuleSnapshot(
+            data: data, source: .raw, digest: RulePublication.digest(data), date: now, validUntil: nil)
+        let stale = RuleSnapshot(data: index, source: .gitCode, digest: pin.index, date: now, validUntil: nil)
+        try await store.store(updated, ticket: first, routing: router, epoch: epoch)
+        await #expect(throws: NetworkFailure(.ruleMismatch)) {
+            try await store.store(stale, ticket: second, routing: router, epoch: epoch)
+        }
+        #expect(await store.fallback(for: second, at: now)?.digest == updated.digest)
+        #expect(await store.fallback(for: second, at: now.addingTimeInterval(7 * 86400)) == nil)
+        try await store.clear()
+        #expect(await store.fallback(for: second, at: now) == nil)
+        try await store.store(stale, ticket: second, routing: router, epoch: epoch)
+        #expect(await store.begin(at: now).previous == nil)
+    }
+
+    @Test func indexOriginWinsOverAnotherFilesHealthyMirrorAndMismatchSurvivesTimeout() async throws {
+        let server = RuleFixture()
+        await server.set(.raw, index: .success(index), file: .failure(.init(.connect)))
+        await server.set(.gitCode, index: .success(index), file: .success(file))
+        let repo = try server.repo()
+        let item = try #require(try await repo.index().first)
+        #expect(try await repo.download(item).name == "Test")
+        let count = await server.calls.count
+        await server.set(.raw, index: .success(index), file: .success(file))
+        #expect(try await repo.download(item).name == "Test")
+        #expect(await server.calls.dropFirst(count).elementsEqual([RuleEndpoint.raw.root + "Test.json"]))
+        await server.set(.raw, index: .success(index), file: .success(html))
+        await server.set(.gitCode, index: .failure(.init(.connect)))
+        await #expect(throws: NetworkFailure(.ruleMismatch)) { try await repo.download(item) }
+    }
+
     @Test func customRepositoryStillReportsInvalidExplicitProxyWithoutTransport() async throws {
         let server = RuleFixture()
         let http = HTTPClient(routing: CatalogRouting(.invalid), transport: { try await server.send($0, $1) })

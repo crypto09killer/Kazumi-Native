@@ -78,7 +78,10 @@ struct RequestExecutor: Sendable {
             let key = EndpointHealth.Key(snapshot, category, candidate.host)
             queue.append((candidate, key, await health.success(key)))
         }
-        queue.sort { a, b in
+        // A rule file starts on the origin that supplied its index. Health
+        // only reorders the other endpoints eligible for this publication.
+        let firstUnpinned = category == .ruleFile ? 1 : 0
+        queue[firstUnpinned...].sort { a, b in
             guard let date = a.date else { return false }
             return b.date.map { date > $0 } ?? true
         }
@@ -183,7 +186,8 @@ struct RequestExecutor: Sendable {
                             attempt.permit, attempt.started ? .failed(failure) : .ignored, service: service)
                         if failure.kind == .cancelled { throw CancellationError() }
                         guard failure.permitsAlternate else { throw failure }
-                        lastFailure = failure
+                        // A final timeout cannot explain a rejected publication.
+                        if lastFailure.kind != .ruleMismatch { lastFailure = failure }
                     }
                 }
             }

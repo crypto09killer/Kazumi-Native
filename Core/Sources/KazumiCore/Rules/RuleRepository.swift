@@ -85,14 +85,7 @@ public struct RuleRepository: Sendable {
                         digest: RulePublication.digest(response.data), date: date,
                         validUntil: response.cacheExpiry(at: date))
                     let index = try parse(value)
-                    if let previous = baseline {
-                        let incoming = Dictionary(uniqueKeysWithValues: index.rules.map { ($0.id, $0.version) })
-                        for item in previous.rules {
-                            if let version = incoming[item.id], item.newer(than: version) {
-                                throw NetworkFailure(.ruleMismatch)
-                            }
-                        }
-                    }
+                    if let baseline { try index.checkVersions(against: baseline) }
                     return ValidatedResponse(value: (value, index))
                 }
             }
@@ -100,7 +93,13 @@ public struct RuleRepository: Sendable {
                 candidates, original: original,
                 category: .ruleIndex, service: .rules, snapshot: snapshot, budget: budget, hedgeAfter: .seconds(1))
             if let ticket {
-                try? await store?.store(value, ticket: ticket, routing: http.routing, epoch: snapshot.epoch)
+                do {
+                    try await store?.store(value, ticket: ticket, routing: http.routing, epoch: snapshot.epoch)
+                } catch let failure as NetworkFailure {
+                    throw failure
+                } catch {
+                    // A filesystem error must not discard a verified online response.
+                }
             }
             try Task.checkCancellation()
             guard http.routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
@@ -111,9 +110,13 @@ public struct RuleRepository: Sendable {
             guard failure.kind != .cancelled, http.routing.snapshot.epoch == snapshot.epoch else {
                 throw CancellationError()
             }
-            if var previous {
-                previous.refreshFailure = failure
-                return previous
+            if let ticket, let latest = await store?.fallback(for: ticket, at: now()),
+                endpoints.contains(latest.source), var saved = try? parse(latest, cached: true)
+            {
+                try Task.checkCancellation()
+                guard http.routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
+                saved.refreshFailure = failure
+                return saved
             }
             throw failure
         }
