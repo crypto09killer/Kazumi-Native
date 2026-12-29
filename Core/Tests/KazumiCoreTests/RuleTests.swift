@@ -204,6 +204,50 @@ private let apiFixture = #"""
     #expect(await pool.client(rule) !== first)
 }
 
+@Test func episodeAttributesUseTheLinksLabelWithoutTreatingURLsOrRowOrderAsNumbers() throws {
+    let document = Data(
+        """
+        <ul>
+        <li><a href='/twelve'>第十二話</a></li>
+        <li><a href='/two' title='EP02' aria-label='第 2 集'><img src='/icon'></a></li>
+        <li><a href='/preview' title='第九话'>预告</a></li>
+        <li><a href='/ambiguous' title='第六集' aria-label='第七集'></a></li>
+        <li><a href='28'></a></li>
+        <li><a href='/split'>第 2 0 集</a></li>
+        </ul>
+        """.utf8)
+    let hit = RuleHit(title: "样例", source: "/show")
+    for selector in ["//li/a", "//li/a/@href"] {
+        var fields = try JSONValue(data: Data(fixture.utf8)).object
+        fields["chapterResult"] = .string(selector)
+        let roads = try SourceRule(.object(fields)).parseRoads(document, source: hit.source)
+        let episodes = try #require(roads.first?.episodes)
+        #expect(episodes.count == 6)
+        #expect(episodes.filter(\.explicitlyNumbered).compactMap(\.number) == [12, 2])
+        let match = try #require(AutomaticSourceMatch.binding(ruleID: "test", hit: hit, roads: roads, episode: 12))
+        let list = try SourceLineup(roads: roads, binding: match, episode: 12)
+        #expect(list.episodes.map(\.number) == [2, 12])
+        #expect(list.episodes[list.initial].source.url.path == "/twelve")
+        #expect(episodes.last?.number == nil)
+    }
+}
+
+@Test func writtenEpisodeOrdinalsRequireBothMarkersAndAUniqueNumber() throws {
+    #expect(SourceEpisode.bareNumber(in: "第一集") == 1)
+    #expect(SourceEpisode.bareNumber(in: "第十回") == 10)
+    #expect(SourceEpisode.bareNumber(in: "第 二十 话") == 20)
+    #expect(SourceEpisode.bareNumber(in: "第九十九話") == 99)
+    for label in ["十二", "第二季", "第十集预告", "第十十一话", "第一二集", "第九至十集"] {
+        #expect(SourceEpisode.bareNumber(in: label) == nil)
+    }
+    let hit = RuleHit(title: "样例", source: "/show")
+    let episodes = try ["第十二集", "EP12"].enumerated().map { index, word in
+        SourceEpisode(name: word, url: try WebAddress.checked("https://example.org/\(index)"))
+    }
+    let road = SourceRoad(name: "A", episodes: episodes)
+    #expect(AutomaticSourceMatch.binding(ruleID: "test", hit: hit, roads: [road], episode: 12) == nil)
+}
+
 @Test func sourceNumberBoundsAndOrdering() throws {
     let url = try #require(URL(string: "https://example.org/clip.mp4"))
     func episode(_ text: String) -> SourceEpisode { .init(name: text, url: url) }

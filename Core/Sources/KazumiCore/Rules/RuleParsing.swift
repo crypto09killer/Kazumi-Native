@@ -58,7 +58,7 @@ extension SourceRule {
             let episodes = nodes.enumerated().compactMap { i, node -> SourceEpisode? in
                 let href = html.text(node, attribute: "href")
                 guard !href.hasPrefix("#"), let url = try? resolve(href) else { return nil }
-                let title = html.text(node).filter { !$0.isWhitespace }
+                let title = html.episodeLabel(node)
                 return SourceEpisode(label: title, index: i, url: url)
             }.unique()
             if !episodes.isEmpty { roads.append(SourceRoad(name: "线路 \(roads.count + 1)", episodes: episodes)) }

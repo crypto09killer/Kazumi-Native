@@ -67,6 +67,23 @@ final class HTMLDocument {
         return String(cString: raw).trimmed
     }
 
+    func episodeLabel(_ node: OpaquePointer) -> String {
+        guard let link = kz_link_element(node) else { return "" }
+        let visible = text(link)
+        if !visible.isEmpty {
+            // Preserve boundaries between adjacent numbers. "2 0" does not mean 20.
+            return visible.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        // On an icon-only link use just an explicit episode label. Do not infer
+        // an episode from the URL, a row position or conflicting descriptions.
+        let labels = ["aria-label", "title"].map { text(link, attribute: $0) }.filter { !$0.isEmpty }
+        guard let first = labels.first, let number = SourceEpisode.bareNumber(in: first),
+            (1...100_000).contains(number),
+            labels.dropFirst().allSatisfy({ SourceEpisode.bareNumber(in: $0) == number })
+        else { return "" }
+        return first
+    }
+
     func text(_ node: OpaquePointer?, attribute: String? = nil) -> String {
         guard let node, let string = kz_read(node, attribute) else { return "" }
         defer { kz_free(string) }

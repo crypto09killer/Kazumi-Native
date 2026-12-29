@@ -19,10 +19,22 @@ public struct SourceEpisode: Codable, Hashable, Identifiable, Sendable {
         if title == nil { generatedName = true }
     }
 
+    /// Accept complete written ordinals only. Plain Chinese numerals can be
+    /// part of a title, a season or a special, so both markers are mandatory.
+    private static func writtenOrdinal(_ label: String) -> Int? {
+        guard label.first == "第",
+            let match = label.wholeMatch(of: /第\s*([一二三四五六七八九十]{1,3})\s*[集话話回]/)
+        else { return nil }
+        let parts = match.1.split(separator: "十", omittingEmptySubsequences: false)
+        if parts.count == 1, parts[0].count == 1 { return parts[0].first?.wholeNumberValue }
+        guard parts.count == 2, parts[0].count <= 1, parts[1].count <= 1 else { return nil }
+        return (parts[0].first?.wholeNumberValue ?? 1) * 10 + (parts[1].first?.wholeNumberValue ?? 0)
+    }
+
     public static func bareNumber(in name: String) -> Int? {
         let label = name.trimmed.folding(options: .widthInsensitive, locale: nil).lowercased()
         let ordinal = label.wholeMatch(of: /(?:第\s*|ep(?:isode)?\.?\s*)?([0-9]+)(?:\s*(?:集|话|話|回))?/)
-        return ordinal.flatMap { Int($0.1) }
+        return ordinal.flatMap { Int($0.1) } ?? writtenOrdinal(label)
     }
 
     /// A generated row number, trailer, range or special isn't proof of an episode.
@@ -32,6 +44,7 @@ public struct SourceEpisode: Codable, Hashable, Identifiable, Sendable {
 
     public var number: Int? {
         let text = name.trimmed.folding(options: .widthInsensitive, locale: nil).lowercased()
+        if let number = Self.writtenOrdinal(text) { return number }
         let prefix = text.replacingOccurrences(
             of: #"^(?:第\s*|ep(?:isode)?\.?\s*)"#, with: "", options: .regularExpression)
         let digits = prefix.prefix(while: { $0.isNumber })
@@ -41,7 +54,7 @@ public struct SourceEpisode: Codable, Hashable, Identifiable, Sendable {
         }
         let trimmed = rest.drop(while: \.isWhitespace)
         if let suffix = trimmed.first {
-            guard !"pki年月日×x".contains(suffix) else { return nil }
+            guard !suffix.isNumber, !".pki年月日×x".contains(suffix) else { return nil }
             if "-–—~至".contains(suffix), trimmed.dropFirst().drop(while: \.isWhitespace).first?.isNumber == true {
                 return nil
             }
