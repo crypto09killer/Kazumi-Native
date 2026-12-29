@@ -23,6 +23,18 @@ COLUMNS = [
     "日期", "样本代号", "画质", "备用线路", "首次文字ms", "首图ms", "索引ms", "首帧ms", "首次声音ms",
     "恢复ms", "进度偏差ms", "实播分钟", "物理内存MiB", "旧对象残留", "卡顿次数", "卡顿秒数", "流量MiB",
     "电量变化百分点", "能耗指标与单位", "热状态", "失败阶段", "复现步骤或不适用原因", "采集编号",
+    "来源设置", "检查动作", "请求顺序", "索引来源", "文件来源", "文件ms", "缓存状态", "出口观测", "错误分类",
+]
+
+# Keep the cold attempt and its immediate retry paired. Only instructions
+# are populated here. A planned source is never an observed result.
+RULE_CHECKS = [
+    ("故障注入", "自动（推荐）", "清除线路记录，前两入口不可达，核对第三入口"),
+    ("故障注入", "自动（推荐）", "清除线路记录，前三入口不可达，记录首次结果"),
+    ("故障注入", "自动（推荐）", "保持同一网络和故障，立即重试，核对未试入口"),
+    *(("单入口", source, "恢复网络，只读检查索引与文件，核对来源不变")
+      for source in ("仅 GitHub 原站", "GitCode", "jsDelivr", "gh-proxy", "ghfast")),
+    ("自定义仓库", "自定义", "只用已有授权的测试仓库，核对未请求默认入口"),
 ]
 
 
@@ -32,7 +44,11 @@ def cases():
             for case in ("N01", "N07"):
                 yield case, network, number
     for number in (2, 3, 4, 5, 6, 8, 9, 10):
-        yield f"N{number:02}", "故障注入", 1
+        if number == 3:
+            for index, (group, _, _) in enumerate(RULE_CHECKS, 1):
+                yield "N03", group, index
+        else:
+            yield f"N{number:02}", "故障注入", 1
     for condition in ("系统代理", "VPN", "指定代理"):
         yield "出口核对", condition, 1
     for name, count in (("切集", 30), ("主源断流", 10), ("备用失效", 10)):
@@ -58,6 +74,10 @@ def sheets():
             writer.writerow(COLUMNS)
             for case, network, index in cases():
                 row = [platform, case, network, index, "未测"] + [""] * (len(COLUMNS) - 5)
+                if case == "N03":
+                    _, choice, action = RULE_CHECKS[index - 1]
+                    row[COLUMNS.index("来源设置")] = choice
+                    row[COLUMNS.index("检查动作")] = action
                 if case == "连续播放":
                     row[3] = f"{index} 分钟"
                 if case in ("备用开", "备用关"):
