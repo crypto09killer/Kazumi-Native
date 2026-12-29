@@ -20,6 +20,37 @@
 - 范围限本机、无保护、单条视频轨、恒等变换、最高约 30 fps 的兼容 H.264 或 HEVC 视频。还需满足系统的视频合成与像素格式要求。网络流、HLS、带 HDR 或透明通道的内容、模拟器和系统未提供倍率的尺寸均沿用原画。SDK 直接在模拟器目标排除了这组类型。
 - Metal 可以针对动画迁移卷积、纹理采样、色彩转换与中间缓存，需要单独核对模型权重与开源许可、分辨率变化、帧时和功耗。普通 Core Image 缩放和锐化只能作为常规图像过滤。Apple 的低延迟模型适用于实时需求，其风格与上游 Anime4K 不同。没有声称两者画质一致，未触发额外大模型下载。
 
+## 低清 SDR 的独立 Metal 模块
+
+[SDRVideoOverlay](../Kazumi/Playback/SDRUpscaling/SDRVideoOverlay.swift) 已有独立实现，尚未接到应用开关。播放层合流前，线上播放继续使用系统原画，现有本地 VideoToolbox 功能保持原样。
+
+### 输入和显示
+
+- [媒体入口](../Kazumi/Playback/SDRUpscaling/SDRVideoSource.swift)接收播放器已获授权的本地文件或 HLS 媒体项。不重新解析网址，不切换码率，不发起额外下载。只处理短边至多 720、长边至多 1280 的偶数尺寸。带保护、已使用视频合成、正在显示内嵌字幕、检测到 HDR 或无法安全识别的帧使用原画。
+- [媒体时钟](../Kazumi/Playback/SDRUpscaling/SDRVideoFeed.swift)按帧率与倍速安排回调。HLS 缺少帧率时，先以最多每秒 60 次查询起步，取前几帧时间戳估计实际帧间隔。仅当[有新像素缓冲区](https://developer.apple.com/documentation/avfoundation/avplayeritemvideooutput/hasnewpixelbuffer%28foritemtime%3A%29)时取帧。暂停、等待和跳转时撤掉旧画面。[MTKView](https://developer.apple.com/documentation/metalkit/mtkview/) 采用显式绘制，不创建独立的显示刷新循环。
+- [恢复规则](../Core/Sources/KazumiCore/Playback/SDRScalePlan.swift)由系统通知和媒体项的画面尺寸变化触发。进入低电量模式、温度严重或危急、HLS 切到超出范围的画面时，立即退回原画，移除取帧输出与媒体时钟。电源和温度恢复后等待 5 秒，分辨率回到范围内等待 1 秒。两个条件同时变化时取较晚的时间，避免频繁闪切。一次只安排一个唤醒任务，恢复前重新核对媒体项和播放环境。
+- [窗口状态](../Kazumi/Playback/SDRUpscaling/SDRVideoSurface.swift)来自影片所在的窗口。Mac 窗口完全遮挡、iPad 或 iPhone 的对应场景失去活跃状态、画面移出窗口或当前显示模式无需放大时，移除取帧输出并停掉媒体时钟。可见性、窗口像素尺寸或裁切方式变化后重新判断。没有额外计时器。
+- [帧映射](../Kazumi/Playback/SDRUpscaling/SDRVideoFrame.swift)直接把 8 位 NV12 的 IOSurface 亮度与色度平面映射成 Metal 纹理，兼容设备压缩形式。应用侧无 CPU 像素复制或回读。按 [Core Video 的生命周期要求](https://developer.apple.com/documentation/corevideo/cvmetaltexturecachecreatetexturefromimage%28_%3A_%3A_%3A_%3A_%3A_%3A_%3A_%3A_%3A%29)，持有原帧和两张纹理直至命令完成。换源和尺寸变化时清理缓存，每次最多提交一帧。
+- 色彩转换保留帧声明的 SDR RGB 色彩空间。SMPTE C 与 EBU 3213 标清片源若只有原色和传递函数，则用 Core Video 合成配置，避免一律按 BT.709 显示。无法确定对应配置、使用扩展范围或只有色彩空间中标有 PQ、HLG 时保留系统原画。
+- [计算着色器](../Kazumi/Playback/SDRUpscaling/SDRBicubicFilter.swift)使用 Catmull-Rom 双三次亮度重采样、双线性色度采样以及 BT.601 或 BT.709 矩阵。只在需要放大时绘制，单边倍率最多 2 倍，整幅输出最多 2560 × 1440 个像素。采用[同一套取景计算](../Core/Sources/KazumiCore/Playback/SDRScalePlan.swift)处理完整画面与居中裁切。
+- 这是空间重采样。当前没有神经网络推理、Anime4K 权重或第三方着色器。以后可实现 `SDRComputeFilter`，在同一命令缓冲区加入其他计算步骤。时钟、回退和提交仍由显示层管理。
+
+### 接线边界
+
+每个原生视频容器保留一个[挂载对象](../Kazumi/Playback/SDRUpscaling/SDRVideoMount.swift)。异步创建 `SDRVideoOverlay.make()` 成功后，把它传给 `SDRVideoMount(overlay:)`。原生视频层由宿主安装。外挂字幕、手势和控制栏仍位于整个视频容器之上。
+
+- 媒体项就绪后调用 `display(in:video:source:picture:)`，传入容器、当前 AVPlayerLayer、已确认的媒体类型和对应画中画控制器。裁切取自原生层。不能同时启用两条增强路径。
+- 换源、切集或替换视频层时停止旧的帧驱动，卸载额外输出。旧的异步准备结果不能覆盖新的绑定。相同媒体项的布局刷新只更新裁切。
+- 关闭时传入空媒体类型，离开宿主时调用 `remove()`。两者都只移除增强视图，保留原生视频层。
+
+保持系统播放器[正常渲染](https://developer.apple.com/documentation/avfoundation/avplayeritemoutput/suppressesplayerrendering)。开启内嵌字幕、画中画或外接播放，或应用进入后台时，移除取帧输出并停止媒体时钟。只保留对当前媒体项和环境变化的观察。回到前台或关闭字幕后，重新检查其他限制、窗口和画面尺寸。所有条件都满足且新帧成功绘制后才显示增强画面。
+
+换源、受保护输出、解码格式不支持或 GPU 出错时结束绑定，移除观察与额外输出。后续的布局和恢复通知不会重试旧媒体项。
+
+### 已验证和待验证
+
+定向结果见[验证记录](../TEST_REPORT.md)。已验证本机回环 HLS 的分辨率变化，以及 Mac 离屏切换内嵌字幕后的取帧恢复。接线后再验证前后台、外接屏幕、画中画、字幕显示、真实网络下的动态码率与 HDR 变化。运行中原视频层仍在工作，需实测两条显示路径的总能耗。暂不对外宣称在线超分已可用。
+
 ## 复测
 
 在支持此模型的 Apple 芯片 Mac 上，先从仓库根目录执行以下命令。原始和增强视频均使用项目自制静音短片，硬件差异会影响可选倍率。测试输出写入未跟踪的 .builds 目录。

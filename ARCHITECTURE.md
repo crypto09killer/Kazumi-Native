@@ -89,6 +89,10 @@ LocalMedia 根据媒体库建立快照，按物理文件合并相同的引用。
 
 [PlaybackStandby](Kazumi/Playback/PlaybackStandby.swift) 管理一个同集的静音备用播放器。起播比较可移交已验证的次选或一个尚未完成的解码任务。网络计费、低数据、低电量和温控策略只影响提前准备。换源和拖动分开处理，拖动时放弃旧停顿点，真正接管前用新位置复核缓存、画面和时长。
 
+## 低清视频的独立渲染层
+
+[Metal 模块](Documentation/SuperResolution.md)通过现有媒体项的额外视频输出读取低清 SDR 帧。它只管理取帧、纹理、放大和回退，未接入播放器会话、换源与网络策略。现有本地硬件超分路径仍由 `ResolutionControl` 管理。
+
 ## 主屏幕图标
 
 应用按 [Xcode 备用图标配置](https://developer.apple.com/documentation/xcode/configuring-your-app-to-use-alternate-app-icons)编译四份 Icon Composer 资源。主图标名为 `Kazumi`，另有 `KazumiOcean`、`KazumiTeal`、`KazumiIndigo`。两种构建配置使用相同的主图标和备用名，设备声明交给资产编译器生成。
