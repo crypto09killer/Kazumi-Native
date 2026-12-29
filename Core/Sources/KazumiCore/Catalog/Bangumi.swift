@@ -176,7 +176,9 @@ public struct Bangumi: Sendable {
 
     public func related(_ id: Int) async throws -> [Show] {
         try await read(request("/v0/subjects/\(id)/subjects")) { data in
-            guard case .array(let rows) = data else { throw MediaError.unexpectedData }
+            guard case .array(let rows) = data,
+                rows.allSatisfy({ ($0["id"].int ?? 0) > 0 })
+            else { throw MediaError.unexpectedData }
             return rows.compactMap(Show.init(json:)).unique()
         }
     }
@@ -185,8 +187,9 @@ public struct Bangumi: Sendable {
         try await read(request("/v0/subjects/\(id)/" + (staff ? "persons" : "characters"))) { data in
             guard case .array(let rows) = data else { throw MediaError.unexpectedData }
             var seen = Set<Int>()
-            return rows.compactMap { node -> Credit? in
-                guard let id = node["id"].int, let name = node["name"].text.nonEmpty, seen.insert(id).inserted
+            let list = rows.compactMap { node -> Credit? in
+                guard let id = node["id"].int, id > 0, let name = node["name"].text.nonEmpty,
+                    seen.insert(id).inserted
                 else {
                     return nil
                 }
@@ -196,6 +199,8 @@ public struct Bangumi: Sendable {
                     id: id, name: name, job: job, avatar: Show.picture(node["images"]["medium"].text), person: staff
                 )
             }
+            guard rows.isEmpty || !list.isEmpty else { throw MediaError.unexpectedData }
+            return list
         }
     }
 
@@ -248,28 +253,41 @@ public struct Bangumi: Sendable {
         var results: [Episode] = []
         var seen = Set<Int>()
         var offset = 0
+        var expectedTotal: Int?
         repeat {
             let query = try request(
                 "/v0/episodes",
                 parameters: [
                     "subject_id": String(id), "type": "0", "limit": "100", "offset": String(offset),
                 ])
+            let position = offset
+            let expected = expectedTotal
+            let previousIDs = seen
             let page: (rows: [JSONValue], total: Int?) = try await read(
                 query, category: .publicEpisodes, reserve: offset == 0 ? .seconds(2) : .zero, retry: false
             ) { data in
+                var ids = previousIDs
                 guard case .array(let rows) = data["data"], rows.count <= 100,
+                    data["offset"] == .null || data["offset"].int == position,
                     rows.allSatisfy({ row in
-                        (row["id"].int ?? 0) > 0
-                            && (row["subject_id"] == .null || row["subject_id"].int == id)
+                        guard let episodeID = row["id"].int, episodeID > 0, ids.insert(episodeID).inserted else {
+                            return false
+                        }
+                        return (row["subject_id"] == .null || row["subject_id"].int == id)
                             && (row["type"] == .null || row["type"].int == 0)
                     })
                 else { throw MediaError.unexpectedData }
-                return (rows, data["total"].int)
+                let total = data["total"].int
+                guard data["total"] == .null || total != nil, expected == nil || expected == total,
+                    total.map({ $0 >= position + rows.count && $0 <= 5000 && (!rows.isEmpty || $0 == position) })
+                        ?? true
+                else { throw MediaError.unexpectedData }
+                return (rows, total)
             }
+            expectedTotal = page.total
             for node in page.rows {
-                guard let episodeID = node["id"].int, seen.insert(episodeID).inserted else {
-                    throw NetworkFailure(.invalidData)
-                }
+                guard let episodeID = node["id"].int else { throw NetworkFailure(.invalidData) }
+                seen.insert(episodeID)
                 results.append(Self.episode(node, id: episodeID, number: results.count + 1))
             }
             offset += page.rows.count

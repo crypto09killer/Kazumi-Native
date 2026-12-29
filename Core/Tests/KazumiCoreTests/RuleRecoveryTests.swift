@@ -215,4 +215,13 @@ private actor RuleFixture {
         let raw = try await server.repo(mirrors: false, store: store).catalog()
         #expect(raw.source == "GitHub Raw" && !raw.cached)
     }
+
+    @Test func customRepositoryStillReportsInvalidExplicitProxyWithoutTransport() async throws {
+        let server = RuleFixture()
+        let http = HTTPClient(routing: CatalogRouting(.invalid), transport: { try await server.send($0, $1) })
+        let repo = try RuleRepository(
+            "https://example.org/rules/", allowMirrors: true, http: http, publication: pin)
+        await #expect(throws: NetworkFailure(.policy, proxy: true)) { try await repo.catalog() }
+        #expect(await server.calls.isEmpty)
+    }
 }

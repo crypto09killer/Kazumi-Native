@@ -100,4 +100,12 @@ import Testing
         clock.advance(.seconds(27))
         #expect(try await health.acquire(new, service: .artwork) != nil)
     }
+
+    @Test func invalidContentBreaksConnectionFailureStreakWithoutRecordingSuccess() async throws {
+        try await record(.failed(.init(.connect)))
+        try await record(.failed(.init(.invalidData)))
+        try await record(.failed(.init(.dns)))
+        #expect(await health.success(key) == nil)
+        #expect(try await health.acquire(key, service: .artwork) != nil)
+    }
 }

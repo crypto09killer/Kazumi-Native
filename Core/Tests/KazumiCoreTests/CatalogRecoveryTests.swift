@@ -141,4 +141,33 @@ private actor CatalogServer {
             }
         }
     }
+
+    @Test func invalidPaginationOrAuxiliaryDataCannotSucceed() async throws {
+        for json in [
+            #"{"data":[{"id":1},{"id":1}],"total":2}"#,
+            #"{"data":[{"id":1}],"total":0}"#,
+            #"{"data":[{"id":1}],"offset":20}"#,
+            #"{"data":[],"total":50}"#,
+        ] {
+            let server = CatalogServer([.success(json)])
+            let api = server.api()
+            await #expect(throws: NetworkFailure(.invalidData)) { try await api.episodes(42) }
+            let host = EndpointHealth.Key(api.http.routing.snapshot, .publicEpisodes, "api.bgm.tv")
+            #expect(await api.http.executor.health.success(host) == nil)
+        }
+        let server = CatalogServer([.success("[{}]"), .success("[{}]"), .success("[]")])
+        let api = server.api()
+        await #expect(throws: NetworkFailure(.invalidData)) { try await api.related(42) }
+        await #expect(throws: NetworkFailure(.invalidData)) { try await api.credits(42, staff: true) }
+        #expect(try await api.credits(42, staff: true).isEmpty)
+    }
+
+    @Test func totalCannotChangeBetweenEpisodePages() async throws {
+        let server = CatalogServer([
+            .success(#"{"data":[{"id":1}],"total":2}"#),
+            .success(#"{"data":[{"id":2}],"total":3}"#),
+        ])
+        await #expect(throws: NetworkFailure(.invalidData)) { try await server.api().episodes(42) }
+        #expect(await server.calls.count == 2)
+    }
 }

@@ -239,8 +239,9 @@ public final class HTTPClient: Sendable {
         async throws -> HTTPPayload
     {
         try budget.check()
+        guard snapshot.route != .invalid else { throw NetworkFailure(.policy, proxy: true) }
         guard let url = original.url, WebAddress.allowed(url), !usesPrivateRoute(original), !temporaryCookies,
-            original.value(forHTTPHeaderField: "Cookie") == nil, snapshot.route != .invalid
+            original.value(forHTTPHeaderField: "Cookie") == nil
         else { throw NetworkFailure(.policy) }
         guard snapshot.epoch == routing.snapshot.epoch else { throw CancellationError() }
         var request = original

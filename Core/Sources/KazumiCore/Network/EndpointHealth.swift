@@ -117,7 +117,7 @@ actor EndpointHealth {
         case .failed(let failure) where failure.kind != .cancelled:
             if failure.connectionFailure {
                 record.failures += 1
-            } else if failure.status != nil {
+            } else if failure.status != nil || failure.kind == .invalidData || failure.kind == .ruleMismatch {
                 record.failures = 0
             }
             if record.failures >= 2 || permit.probe != nil {
