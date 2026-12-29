@@ -77,6 +77,17 @@ extension PlaybackLab {
             let asset = engine.player.currentItem?.asset as? AVURLAsset, asset.url.host() == "127.0.0.1",
             session.resolvedURL == url
         else { throw PlaybackProbeFailure("媒体出口或外发边界错误") }
+        let current = engine.player.currentItem
+        current?.preferredForwardBufferDuration = 1
+        NotificationCenter.default.post(name: .NSProcessInfoPowerStateDidChange, object: ProcessInfo.processInfo)
+        try await Self.wait("电源状态变化后未刷新缓冲目标") {
+            let power = ProcessInfo.processInfo
+            let target = PlaybackNetwork.forwardBuffer(
+                CatalogRouting.shared.snapshot.path, lowPower: power.isLowPowerModeEnabled,
+                thermal: power.thermalState)
+            return current?.preferredForwardBufferDuration == target
+        }
+        try Self.check(engine.player.currentItem === current && engine.usesRelay, "更新缓冲时替换了播放项")
         engine.select(1, subtitles: false)
         engine.select(0, subtitles: true)
         session.seek(to: 8)

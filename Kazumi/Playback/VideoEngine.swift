@@ -154,7 +154,24 @@ final class AppleEngine: VideoEngine {
         generation = key
         // Apple's supported AVURLAsset options do not include arbitrary per-segment request headers.
         requiresReferrer = referer?.nonEmpty != nil
-        if !url.isFileURL { Self.configureBuffer(item, path: CatalogRouting.shared.snapshot.path) }
+        if !url.isFileURL {
+            // Read thermalState before subscribing, then reuse the item's normal
+            // observer cleanup. A queued notification belongs to this item only.
+            Self.configureBuffer(item, path: CatalogRouting.shared.snapshot.path)
+            let changes = [
+                Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification,
+            ]
+            for change in changes {
+                notifications.append(
+                    NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) {
+                        [weak self] _ in
+                        Task { @MainActor in
+                            guard let self, self.generation == key else { return }
+                            self.updateBuffer(CatalogRouting.shared.snapshot.path)
+                        }
+                    })
+            }
+        }
         hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
         #if DEBUG && os(macOS)
         player.allowsExternalPlayback = relay == nil && !LocalFiles.verifyingPlayback
@@ -213,8 +230,10 @@ final class AppleEngine: VideoEngine {
     }
 
     private static func configureBuffer(_ item: AVPlayerItem, path: NetworkPathFingerprint?) {
-        item.preferredForwardBufferDuration = PlaybackNetwork.forwardBuffer(
-            path, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+        let power = ProcessInfo.processInfo
+        let duration = PlaybackNetwork.forwardBuffer(
+            path, lowPower: power.isLowPowerModeEnabled, thermal: power.thermalState)
+        if item.preferredForwardBufferDuration != duration { item.preferredForwardBufferDuration = duration }
     }
 
     func updateBuffer(_ path: NetworkPathFingerprint?) {

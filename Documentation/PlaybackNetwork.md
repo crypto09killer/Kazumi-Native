@@ -8,7 +8,7 @@
 2. [PlaybackStartupCoordinator](../Kazumi/Playback/PlaybackStartupCoordinator.swift) 管理启动、切候选和超时。每次打开绑定作品、集号、代次和网络快照。[PlaybackSourceWork](../Kazumi/Playback/PlaybackSourceWork.swift) 共享本集已在进行的解析。页面最多三路，解码通常最多两路，受限网络或低电量时一路。取消最后一个使用者会停止旧任务。
 3. [PlaybackRecoveryCoordinator](../Kazumi/Playback/PlaybackRecoveryCoordinator.swift) 独立监测进度。持续卡顿先给原路恢复机会。能刷新临时地址时先重新解析当前页面，再比较同集备用。一次故障最多自动换线两次，故障预算 45 秒。至少连续稳定 8 秒并推进 2 秒再清零。手动选择优先，自动接管要求集号、时长、落点、画面和缓冲都符合要求。保留用户音量、静音、倍速和字幕偏好。试播静音，不能证明实际有声。
 4. [PlaybackCheckpoint](../Core/Sources/KazumiCore/Playback/PlaybackCheckpoint.swift) 负责进度和退役代次检查。[PlaybackIntent](../Core/Sources/KazumiCore/Playback/PlaybackIntent.swift) 分开处理用户意愿、弹层、拖动与系统中断。后台宽限期结束时复核前台状态与画中画，已主动暂停的播放保持暂停。[PlaybackTimers](../Kazumi/Playback/PlaybackTimers.swift) 随代次收回旧计时任务。
-5. 普通系统播放稳定时，切换网络只更新缓冲目标和撤销过期的预备。需要撤销本机回环或切换到指定代理时才重新建立媒体出口，用户暂停、拖动或离线时保留位置等待。低数据或低电量的前向缓冲目标为 4 秒，计费网络 6 秒，非计费 Wi-Fi 或以太网 16 秒，未知交给系统。倍速保留 timeDomain。尚无有声对照数据，因此未加响度归一化或切换音高算法。
+5. 普通系统播放稳定时，切换网络只更新缓冲目标和撤销过期的预备。需要撤销本机回环或切换到指定代理时才重新建立媒体出口，用户暂停、拖动或离线时保留位置等待。低数据模式、低电量模式或系统热状态达到严重及以上时，前向缓冲目标为 4 秒，计费网络 6 秒，非计费 Wi-Fi 或以太网 16 秒，未知交给系统。网络视频在[电源模式变化](https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/nsprocessinfopowerstatedidchange)或[热状态变化](https://developer.apple.com/documentation/foundation/processinfo/thermalstatedidchangenotification)时就地更新[缓冲偏好](https://developer.apple.com/documentation/avfoundation/avplayeritem/preferredforwardbufferduration)，不暂停或重新打开。实际缓存量由系统决定。倍速保留 timeDomain。尚无有声对照数据，因此未加响度归一化或切换音高算法。
 
 ### 诊断计时
 

@@ -16,9 +16,11 @@ public enum PlaybackNetwork {
 
     /// Zero delegates to AVFoundation when the path is unknown. Keep the
     /// silent preview and local playback independent of the streaming target.
-    public static func forwardBuffer(_ path: NetworkPathFingerprint?, lowPower: Bool) -> TimeInterval {
+    public static func forwardBuffer(
+        _ path: NetworkPathFingerprint?, lowPower: Bool, thermal: ProcessInfo.ThermalState = .nominal
+    ) -> TimeInterval {
         guard let path, path.status == .satisfied else { return 0 }
-        if path.constrained || lowPower { return 4 }
+        if path.constrained || lowPower || thermal == .serious || thermal == .critical { return 4 }
         if path.metered { return 6 }
         if !path.interfaces.isDisjoint(with: [.wifi, .ethernet]) { return 16 }
         return 0
