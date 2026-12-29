@@ -63,10 +63,10 @@ public enum RequestCategory: Sendable, Hashable {
 
 /// The API route and the public CDN filename must identify the same resource.
 /// Characters and people can share the crt directory, but not the type marker.
-enum PublicImageID: Equatable {
+public enum PublicImageID: Equatable, Sendable {
     case subject(Int), character(Int), person(Int)
 
-    init?(_ url: URL) {
+    public init?(_ url: URL) {
         let path = url.path(percentEncoded: true)
         guard WebAddress.allowed(url), url.port == nil, url.fragment == nil,
             !path.contains("%"), !path.contains("//"), !path.contains(".."), !path.hasSuffix("/")

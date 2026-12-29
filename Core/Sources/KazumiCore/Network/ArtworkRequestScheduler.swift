@@ -13,8 +13,8 @@ public struct LoadedArtwork<Value: Sendable>: Sendable {
     public let validUntil: Date?
 }
 
-/// Only canonical public Bangumi image files may enter this path. An adapter
-/// must explicitly enable the accelerator and supply its real thumbnail decoder.
+/// Only canonical public Bangumi images can use alternate sources. Callers
+/// must disable acceleration for every other original, including TMDB stills.
 public struct ArtworkRequestScheduler: Sendable {
     public static let shared = ArtworkRequestScheduler()
     private static let downloads = RequestGate(slots: 6)
@@ -34,17 +34,27 @@ public struct ArtworkRequestScheduler: Sendable {
 
     public func load<Value: Sendable>(
         _ url: URL, allowAcceleration: Bool, preference: ArtworkPreference = .automatic, cached: Value? = nil,
-        lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled,
+        lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled, epoch: NetworkEpoch? = nil,
         decode: @escaping @Sendable (Data) throws -> Value?
     ) async throws -> LoadedArtwork<Value> {
         try Task.checkCancellation()
         if let cached { return .init(image: cached, source: .cache, validUntil: nil) }
         let budget = RequestBudget(.seconds(8), clock: clock)
         let snapshot = http.routing.snapshot
+        if let epoch, epoch != snapshot.epoch { throw CancellationError() }
         let original = Self.imageRequest(url)
-        guard RequestCategory.artwork.allowsAlternates(for: original) else {
-            throw NetworkFailure(.policy)
-        }
+        let recognized = RequestCategory.artwork.allowsAlternates(for: original)
+        guard WebAddress.allowed(url),
+            let host = url.host(percentEncoded: false)?.lowercased().trimmingCharacters(
+                in: CharacterSet(charactersIn: ".")),
+            host != "wsrv.nl", !host.hasSuffix(".wsrv.nl"),
+            recognized || !allowAcceleration
+        else { throw NetworkFailure(.policy) }
+        // Unknown originals get neither the API redirect exception nor a
+        // shared rate limit with unrelated providers. They use the same gate.
+        let category: RequestCategory = recognized ? .artwork : .unknown
+        let service: EndpointHealth.Service =
+            ["lain.bgm.tv", "api.bgm.tv"].contains(host) ? .artwork : .other(host)
         var sources = [url]
         if allowAcceleration, preference != .original {
             let endpoint = try WebAddress.checked("https://wsrv.nl/")
@@ -55,7 +65,8 @@ public struct ArtworkRequestScheduler: Sendable {
             RequestCandidate<LoadedArtwork<Value>>(host: source.host ?? "", gate: gate) { active, slice in
                 let start = Date()
                 let payload = try await http.fetch(
-                    Self.imageRequest(source), category: .artwork, snapshot: active, budget: slice, limit: 8 << 20)
+                    Self.imageRequest(source), category: category, snapshot: active, budget: slice,
+                    limit: recognized ? 8 << 20 : 18 << 20)
                 try Task.checkCancellation()
                 guard !payload.data.isEmpty, let value = try decode(payload.data) else {
                     throw NetworkFailure(.invalidData)
@@ -68,7 +79,7 @@ public struct ArtworkRequestScheduler: Sendable {
             }
         }
         return try await http.executor.run(
-            candidates, original: original, category: .artwork, service: .artwork,
+            candidates, original: original, category: category, service: service,
             snapshot: snapshot, budget: budget, hedgeAfter: .milliseconds(600),
             preferFirst: preference == .relay, lowPower: lowPower)
     }

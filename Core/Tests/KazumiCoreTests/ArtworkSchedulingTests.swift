@@ -7,11 +7,13 @@ import Testing
 
 private actor ArtworkFixture {
     private(set) var requests: [URLRequest] = []
+    private(set) var routes: [CatalogRoute] = []
     private var pending: [Int: CheckedContinuation<HTTPPayload, Error>] = [:]
     var active: Int { pending.count }
     private(set) var peak = 0
 
-    func fetch(_ request: URLRequest) async throws -> HTTPPayload {
+    func fetch(_ request: URLRequest, _ snapshot: NetworkSnapshot) async throws -> HTTPPayload {
+        routes.append(snapshot.route)
         let index = requests.count
         requests.append(request)
         return try await withTaskCancellationHandler {
@@ -45,7 +47,8 @@ private actor ArtworkFixture {
     init() {
         let f = fixture
         let client = HTTPClient(
-            routing: router, clock: clock.clock, transport: { request, _ in try await f.fetch(request) })
+            routing: router, clock: clock.clock,
+            transport: { request, snapshot in try await f.fetch(request, snapshot) })
         http = client
         scheduler = ArtworkRequestScheduler(http: client, gate: gate, clock: clock.clock)
     }
@@ -279,5 +282,86 @@ private actor ArtworkFixture {
         router.select(.invalid)
         await #expect(throws: NetworkFailure(.policy, proxy: true)) { try await start().value }
         #expect(await fixture.requests.isEmpty)
+    }
+
+    @Test func unclassifiedPicturesAreOriginalOnlyAndDoNotAuthorizeRedirects() async throws {
+        let urls = try [
+            "https://image.tmdb.org/t/p/w300/fixture.jpg",
+            "https://lain.bgm.tv/pic/cover/l/0.png",
+            "https://catalog.example.org/next.png",
+            "https://lain.bgm.tv/pic/cover/m/ab/cd/1.jpg?token=example",
+        ].map { try WebAddress.checked($0) }
+        for (index, url) in urls.enumerated() {
+            #expect(PublicImageID(url) == nil)
+            let work = Task {
+                try await scheduler.load(url, allowAcceleration: false, preference: .relay) { _ in 1 }
+            }
+            try await eventually { await fixture.requests.count == index + 1 && clock.pending == 1 }
+            let request = try #require(await fixture.requests.last)
+            #expect(request.url == url)
+            #expect(request.cachePolicy == .reloadIgnoringLocalCacheData)
+            #expect(request.value(forHTTPHeaderField: "Accept") == "image/*")
+            let destination = URLRequest(url: urls[(index + 1) % urls.count])
+            #expect(SafeRedirects.redirect(request, to: destination, scope: .init(managed: .unknown)) == nil)
+            clock.advance(.seconds(1))
+            await fixture.reply(index)
+            #expect(try await work.value.source == .original)
+        }
+        for blocked in [
+            "http://image.tmdb.org/p.jpg", "https://fixture@catalog.example.org/p.jpg",
+            "https://wsrv.nl/?url=example", "https://wSrv.NL./?url=example", "https://localhost/p.jpg",
+        ] {
+            let url = try #require(URL(string: blocked))
+            await #expect(throws: NetworkFailure(.policy)) {
+                try await scheduler.load(url, allowAcceleration: false) { _ in 1 }
+            }
+        }
+        #expect(await fixture.requests.count == urls.count)
+        #expect(await http.executor.health.success(.init(router.snapshot, .artwork, host)) == nil)
+    }
+
+    @Test func originalOnlyReadsCannotEscapeTheProxyOrJoinAnEarlierEpoch() async throws {
+        let proxy = try CatalogProxy(kind: .https, host: "proxy.example.org", port: 8888)
+        let url = try WebAddress.checked("https://image.tmdb.org/t/p/w300/fixture.jpg")
+        let previous = router.snapshot.epoch
+        router.select(.proxy(proxy))
+        let epoch = router.snapshot.epoch
+        await #expect(throws: CancellationError.self) {
+            try await scheduler.load(url, allowAcceleration: false, epoch: previous) { _ in 1 }
+        }
+        let work = Task {
+            try await scheduler.load(url, allowAcceleration: false, epoch: epoch) { _ in 1 }
+        }
+        try await eventually { await fixture.active == 1 }
+        router.select(.invalid)
+        await #expect(throws: CancellationError.self) { try await work.value }
+        try await eventually { await fixture.active == 0 }
+        await #expect(throws: NetworkFailure(.policy, proxy: true)) {
+            try await scheduler.load(url, allowAcceleration: false) { _ in 1 }
+        }
+        router.select(.proxy(proxy))
+        let next = Task { try await scheduler.load(url, allowAcceleration: false) { _ in 1 } }
+        try await eventually { await fixture.requests.count == 2 && clock.pending == 1 }
+        clock.advance(.seconds(8))
+        await #expect(throws: NetworkFailure(.connect, proxy: true)) { try await next.value }
+        try await eventually { await fixture.active == 0 }
+        #expect(await fixture.routes == [.proxy(proxy), .proxy(proxy)])
+    }
+
+    @Test func originalProviderThrottlingDoesNotSuppressBangumiOrPermitMirrorRetry() async throws {
+        let url = try WebAddress.checked("https://image.tmdb.org/t/p/w300/fixture.jpg")
+        let work = Task { try await scheduler.load(url, allowAcceleration: false) { _ in 1 } }
+        try await eventually { await fixture.active == 1 }
+        let failure = NetworkFailure.http(429, retryAfter: "60")
+        await fixture.resolve(0, .failure(failure))
+        await #expect(throws: failure) { try await work.value }
+        await #expect(throws: failure) {
+            try await scheduler.load(url, allowAcceleration: false) { _ in 1 }
+        }
+        let first = start(3)
+        try await eventually { await fixture.requests.count == 2 }
+        #expect(await fixture.requests.last?.url?.host == host)
+        await fixture.reply(1)
+        #expect(try await first.value.source == .original)
     }
 }

@@ -139,7 +139,7 @@ import Testing
         for kind in ["persons", "characters"] {
             let url = try WebAddress.checked("https://api.bgm.tv/v0/\(kind)/42/image?type=medium")
             let image = ArtworkRequestScheduler.imageRequest(url)
-            for category: RequestCategory in [.artwork, .customRepository, .publicCatalog] {
+            for category: RequestCategory in [.artwork, .customRepository, .unknown, .publicCatalog] {
                 let (bytes, response) = try await SafeRedirects.bytes(for: image, in: session, managed: category)
                 defer { bytes.task.cancel() }
                 let allowed = kind == "persons" && category == .artwork
