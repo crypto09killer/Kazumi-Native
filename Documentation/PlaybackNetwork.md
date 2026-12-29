@@ -4,7 +4,7 @@
 
 ## 从匹配到恢复
 
-1. [PlaybackLookup](../Kazumi/Rules/PlaybackLookup.swift) 核对作品和集号。存在歧义时交给用户确认。自动匹配、解析、静音试播和首帧共享 25 秒，手动打开的准备预算为 30 秒。用户主动继续等待或重试可延长等待。单次搜索成功、HEAD 成功或读到清单均不能证明出画。
+1. [PlaybackLookup](../Kazumi/Rules/PlaybackLookup.swift) 核对作品和集号。存在歧义时交给用户确认。自动匹配、解析、静音试播和首帧共享 25 秒，手动打开的准备预算为 30 秒。用户主动继续等待或重试可延长等待。单次搜索成功、HEAD 成功或读到清单均不能证明出画。点播试播时，即使播放时钟已推进、画面层已就绪，只要缓冲区间跳过起播点，就按媒体数据失败处理。HLS 清单暂未报告缓冲时，在原有预算内等候。
 2. [PlaybackStartupCoordinator](../Kazumi/Playback/PlaybackStartupCoordinator.swift) 管理启动、切候选和超时。每次打开绑定作品、集号、代次和网络快照。[PlaybackSourceWork](../Kazumi/Playback/PlaybackSourceWork.swift) 共享本集已在进行的解析。页面最多三路，解码通常最多两路，受限网络或低电量时一路。取消最后一个使用者会停止旧任务。
 3. [PlaybackRecoveryCoordinator](../Kazumi/Playback/PlaybackRecoveryCoordinator.swift) 独立监测进度。持续卡顿先给原路恢复机会。能刷新临时地址时先重新解析当前页面，再比较同集备用。一次故障最多自动换线两次，故障预算 45 秒。至少连续稳定 8 秒并推进 2 秒再清零。手动选择优先，自动接管要求集号、时长、落点、画面和缓冲都符合要求。保留用户音量、静音、倍速和字幕偏好。试播静音，不能证明实际有声。
 4. [PlaybackCheckpoint](../Core/Sources/KazumiCore/Playback/PlaybackCheckpoint.swift) 负责进度和退役代次检查。[PlaybackIntent](../Core/Sources/KazumiCore/Playback/PlaybackIntent.swift) 分开处理用户意愿、弹层、拖动与系统中断。后台宽限期结束时复核前台状态与画中画，已主动暂停的播放保持暂停。[PlaybackTimers](../Kazumi/Playback/PlaybackTimers.swift) 随代次收回旧计时任务。

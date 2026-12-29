@@ -60,6 +60,8 @@ python3 Scripts/OfflineFixture.py 5400
 
 复测自动选源时，保持上述回环服务运行。用 Xcode 在项目专用模拟器上运行 `KazumiTests/AutomaticPlaybackTests`、`KazumiTests/MediaSelectionTests`、`KazumiTests/RuleStoreTests` 和 `KazumiUITests/KazumiUITests/testAutomaticRecoveryDisplaysNewRoadAndResumesVideo`。验证复用分集查询、限速选源、预备和接管、拖动与取消。界面测试核对线路与带宽，并在切换前后检查样片画面，防止时间码前进时出现黑屏。样片和限速响应均由本机提供，带宽数值不代表公网表现。断流用例依赖同一个回环服务，请关闭并行测试。
 
+单测 N06 时可只选 `KazumiTests/MediaSelectionTests/testFirstSegmentFailureLosesToPlayableGETDespiteHEADStatus`。主源清单接受 HEAD，首段 GET 返回 410。备用清单对 HEAD 返回 405，收到主源首段请求后才提供正常的 GET。检查实际出画、集号和记住的来源。静音样片不能验证声音。
+
 测试端口为 18374、18376 和 18377。Syncplay 用例利用系统 openssl 在本机生成临时证书。服务 90 分钟后关闭，可用 Control-C 提前结束。缺少必要服务时部分用例会跳过。公开目录的界面测试需要网络。
 
 <details>

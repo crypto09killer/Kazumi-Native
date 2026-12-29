@@ -117,6 +117,31 @@ final class MediaSelectionTests: XCTestCase {
         return session
     }
 
+    func testFirstSegmentFailureLosesToPlayableGETDespiteHEADStatus() async throws {
+        try await requireFixture()
+        let broken = try fixture("NoOpening.m3u8")
+        let playable = try fixture("GetOnly.m3u8")
+        for (url, expected) in [(broken, 200), (playable, 405)] {
+            var request = URLRequest(url: url, timeoutInterval: 2)
+            request.httpMethod = "HEAD"
+            let (_, response) = try await URLSession.shared.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, expected)
+        }
+
+        let app = try makeApp(["首段失效", "可播线路"])
+        defer { clean() }
+        app.resolveTrack = { $0.rule?.id == "首段失效" ? broken : playable }
+        let session = try await begin(app)
+        defer { session.stop() }
+        try await wait("首段失败后同集备用线路出画") {
+            session.engine.playing && session.engine.surface.isReadyForDisplay && session.engine.position > 0.2
+        }
+        XCTAssertEqual(session.track.number, 2)
+        XCTAssertEqual(session.resolvedURL, playable)
+        XCTAssertEqual(app.ruleStore.lastSuccessfulID, "可播线路")
+        XCTAssertNotNil(session.sourcePerformance)
+    }
+
     func testBandwidthCanOutweighSmallFirstFrameAdvantage() async throws {
         try await requireFixture()
         let paced = try fixture("Paced.mp4"), fast = try fixture("Dusk.mp4")
