@@ -179,6 +179,12 @@ import Testing
         var request = URLRequest(url: url)
         request.setValue("bytes=0-31", forHTTPHeaderField: "Range")
         request.setValue("local-only", forHTTPHeaderField: "X-Local")
+        let old = route.snapshot
+        route.setRuleMode(.ghProxy)
+        route.setCatalogSources(try .init(mode: .preferMirror, address: "https://read.example.org/"))
+        #expect(old.epoch != route.snapshot.epoch)
+        #expect(old.transportEpoch == route.snapshot.transportEpoch)
+        #expect(relay.localURL == entry)
         let (chunk, response) = try await client.data(for: request)
         let http = try #require(response as? HTTPURLResponse)
         #expect(chunk == Data(media.prefix(32)) && http.statusCode == 206 && http.mimeType == "video/mp2t")

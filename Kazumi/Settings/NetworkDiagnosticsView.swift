@@ -33,7 +33,7 @@ struct NetworkDiagnosticsView: View {
     }
     @Environment(AppModel.self) private var app
     @AppStorage("ruleRepository") private var repository = ""
-    @AppStorage("allowReviewedRuleMirrors") private var mirrors = false
+    private var ruleMode: RuleSourceMode { app.network.ruleMode }
     private var artwork = ArtworkNetworkPreferences()
     @State private var job: Job?
     @State private var results: [Check: [NetworkDiagnostic]] = [:]
@@ -86,7 +86,7 @@ struct NetworkDiagnosticsView: View {
             } footer: {
                 Text(
                     "读取当前仓库的索引，校验首条规则的文件。不会安装、执行规则或更新快照。"
-                        + (official && mirrors ? "已允许 GitCode 和 jsDelivr 提供已核验的版本。" : "只请求当前仓库。"))
+                        + (official ? "当前选择为“" + ruleMode.label + "”。" : "只请求自定义仓库。"))
             }
             Section {
                 check(.playback)
@@ -111,7 +111,7 @@ struct NetworkDiagnosticsView: View {
         .onDisappear { job = nil }
         .onChange(of: app.discovery.epoch) { _, _ in invalidate() }
         .onChange(of: artwork.options) { _, _ in invalidate() }
-        .onChange(of: mirrors) { _, _ in invalidate() }
+        .onChange(of: ruleMode) { _, _ in invalidate() }
         .onChange(of: repository) { _, _ in invalidate() }
         .sheet(item: $report) { NetworkReportPreview(report: $0) }
         .confirmationDialog("清除本次线路记录？", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -164,7 +164,10 @@ struct NetworkDiagnosticsView: View {
                 items.discardExpired()
                 let state: NetworkDiagnostic.Result =
                     !items.hasContent(.calendar) ? .absent : items.fresh(.calendar) ? .cached : .stale
-                let cache = NetworkDiagnostic(.calendar, target: .catalog, mode: .local, result: state)
+                // A mirror-enabled snapshot may contain data from either source.
+                let target: NetworkDiagnostic.Target =
+                    state != .absent && items.cacheNamespace == nil ? .catalog : .unknown
+                let cache = NetworkDiagnostic(.calendar, target: target, mode: .local, result: state)
                 rows = [cache, try await checks.calendar()]
             case .original, .accelerated:
                 rows = try await checks.artwork(
@@ -172,7 +175,7 @@ struct NetworkDiagnosticsView: View {
                     cache: HTTPClient.shared.cache
                 ) { ArtworkCache.decode($0, 128) != nil }
             case .rules:
-                rows = try await checks.rules(repository, allowMirrors: mirrors, store: LocalFiles.ruleIndex)
+                rows = try await checks.rules(repository, mode: ruleMode, store: LocalFiles.ruleIndex)
             case .playback:
                 rows = app.network.playback?.summary ?? []
             }

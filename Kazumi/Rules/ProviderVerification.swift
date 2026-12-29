@@ -75,7 +75,7 @@ struct ProviderVerification: View {
                 URLRequest(url: root, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
             for await _ in CatalogRouting.shared.changes() {
                 if Task.isCancelled { break }
-                if snapshot.epoch != CatalogRouting.shared.snapshot.epoch {
+                if snapshot.transportEpoch != CatalogRouting.shared.snapshot.transportEpoch {
                     close()
                     issue = "网络设置已变化，请重新打开原站验证。"
                     break
@@ -102,8 +102,9 @@ struct ProviderVerification: View {
         let values = await web.configuration.websiteDataStore.httpCookieStore.allCookies()
         guard self.web === web, ready, !Task.isCancelled else { return false }
         do {
-            try await RuleConnections.shared.acceptVerification(values, for: rule, at: base, epoch: snapshot.epoch)
-            return self.web === web && snapshot.epoch == CatalogRouting.shared.snapshot.epoch
+            try await RuleConnections.shared.acceptVerification(
+                values, for: rule, at: base, epoch: snapshot.transportEpoch)
+            return self.web === web && snapshot.transportEpoch == CatalogRouting.shared.snapshot.transportEpoch
         } catch {
             issue = "无法沿用本次验证，请重新打开原站。"
             close()
@@ -114,7 +115,7 @@ struct ProviderVerification: View {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy
     {
         guard web === webView, let base, let target = action.targetFrame, let url = action.request.url,
-            CatalogRouting.shared.snapshot.epoch == snapshot.epoch
+            CatalogRouting.shared.snapshot.transportEpoch == snapshot.transportEpoch
         else { return .cancel }
         if target.isMainFrame {
             guard WebAddress.sameOrigin(base, url) else { return .cancel }

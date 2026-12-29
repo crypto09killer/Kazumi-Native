@@ -3,10 +3,20 @@ import SwiftUI
 
 struct ArtworkNetworkPreferences: DynamicProperty {
     static let permissionKey = "allowPublicImageAcceleration.v1"
+    static let noticeKey = "publicSources.disclosed.v2"
+    @AppStorage(ArtworkNetworkPreferences.noticeKey) private var shown = false
     @AppStorage("imageMode") var mode = "automatic"
-    @AppStorage(ArtworkNetworkPreferences.permissionKey) var permitted = false
+    @AppStorage(ArtworkNetworkPreferences.permissionKey) var permitted = true
 
-    var options: ArtworkOptions { ArtworkOptions(mode: mode, permitted: permitted) }
+    var selection: ArtworkPreference {
+        get { permitted ? (ArtworkPreference(rawValue: mode) ?? .original) : .original }
+        nonmutating set {
+            mode = newValue.rawValue
+            permitted = newValue != .original
+        }
+    }
+
+    var options: ArtworkOptions { ArtworkOptions(mode: mode, permitted: permitted && shown) }
 }
 
 struct Artwork: View {

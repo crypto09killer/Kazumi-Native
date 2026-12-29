@@ -62,9 +62,9 @@ final class PlaybackRecoveryCoordinator {
                 guard !Task.isCancelled, let self, let session else { break }
                 let snapshot = routing.snapshot
                 session.engine.updateBuffer(snapshot.path)
-                guard self.work.epoch != snapshot.epoch else { continue }
+                guard self.work.epoch != snapshot.transportEpoch else { continue }
                 let configurationChanged =
-                    self.work.epoch.configurationVersion != snapshot.epoch.configurationVersion
+                    self.work.epoch.configurationVersion != snapshot.transportEpoch.configurationVersion
                 self.cancel()
                 self.renew(snapshot)
                 session.networkChanged(configurationChanged: configurationChanged)
@@ -168,7 +168,7 @@ final class PlaybackRecoveryCoordinator {
 
     func accepts(_ plan: Plan, in session: PlaybackSession) -> Bool {
         session.accepts(plan.token) && work.valid && work.epoch == plan.epoch
-            && CatalogRouting.shared.snapshot.epoch == plan.epoch && !Task.isCancelled
+            && CatalogRouting.shared.snapshot.transportEpoch == plan.epoch && !Task.isCancelled
     }
 
     func compared(_ plan: Plan) {
@@ -229,7 +229,7 @@ final class PlaybackRecoveryCoordinator {
 
     private func checkProgress(_ session: PlaybackSession) {
         let now = clock.now
-        guard work.epoch == CatalogRouting.shared.snapshot.epoch else { return }
+        guard work.epoch == CatalogRouting.shared.snapshot.transportEpoch else { return }
         if session.seeking != nil || session.engine.isSeeking {
             prepareForSeek(session)
             return

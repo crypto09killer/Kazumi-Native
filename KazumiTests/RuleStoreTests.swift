@@ -39,6 +39,27 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertFalse(after.standbyPolicy.permits(.unmetered, lowPower: false, thermal: .nominal))
     }
     #endif
+    func testConfirmedFileKeepsActualSourceAndRestoreFollowsVersion() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let initial = try make()
+        let newer = try make(version: "2.0")
+        let index = try RuleCatalogIndex(data: Data(#"[{"name":"练习","version":"2.0"}]"#.utf8))
+        let item = try XCTUnwrap(index.rules.first)
+        let store = RuleStore(file: file)
+        try store.install([initial], sources: [initial.id: .ghFast])
+        XCTAssertThrowsError(
+            try CatalogInstaller.installPreview(
+                newer, source: .gitCode, item: item,
+                expected: nil, store: store))
+        XCTAssertEqual(store.rules.first?.repositorySource, .ghFast)
+        try CatalogInstaller.installPreview(newer, source: .gitCode, item: item, expected: initial, store: store)
+        let reopened = RuleStore(file: file)
+        XCTAssertEqual(reopened.rules.first?.repositorySource, .gitCode)
+        try reopened.restore(initial.id)
+        XCTAssertEqual(reopened.rules.first?.rule, initial)
+        XCTAssertEqual(reopened.rules.first?.repositorySource, .ghFast)
+    }
+
     func testInstallRestoreAndCopy() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = RuleStore(file: file)

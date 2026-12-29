@@ -34,6 +34,85 @@ private actor CatalogServer {
 }
 
 @Suite struct CatalogRecoveryTests {
+    @Test func publicMirrorBuildsOnlyAnonymousWhitelistedGETs() throws {
+        let api = Bangumi()
+        let policy = try PublicCatalogSources(mode: .preferMirror, address: "https://read.example.org/public")
+        let ep = try api.request("/v0/episodes", parameters: ["subject_id": "42", "offset": "0"])
+        let candidates = try PublicCatalogPolicy.candidates(for: ep, category: .publicEpisodes, sources: policy)
+        #expect(
+            candidates.map(\.url?.absoluteString) == [
+                "https://read.example.org/public/v0/episodes?offset=0&subject_id=42", ep.url?.absoluteString,
+            ])
+        #expect(candidates[0].allHTTPHeaderFields == ["Accept": "application/json"])
+        #expect(candidates[0].httpBody == nil)
+        for request in [
+            try api.request("/v0/search/subjects", body: .object(["keyword": .string("private")])),
+            try api.request("/search/subject/private"),
+        ] {
+            #expect(
+                try PublicCatalogPolicy.candidates(for: request, category: .search, sources: policy) == [request])
+        }
+        let legacy = try api.request("/subject/42/ep")
+        #expect(
+            try PublicCatalogPolicy.candidates(for: legacy, category: .publicEpisodes, sources: policy) == [legacy])
+        for name in ["Cookie", "Authorization", "X-Signature", "X-AppId"] {
+            var signed = ep
+            signed.setValue("sample", forHTTPHeaderField: name)
+            #expect(throws: NetworkFailure.self) {
+                try PublicCatalogPolicy.candidates(for: signed, category: .publicEpisodes, sources: policy)
+            }
+        }
+        for bad in [
+            "http://plain.example.org", "https://127.0.0.1", "https://u:p@read.example.org/",
+            "https://read.example.org/?key=value", "https://read.example.org/../unsafe",
+            "https://read.example.org#fragment", "https://api.kazumi.fyi",
+        ] {
+            #expect(throws: MediaError.self) { try PublicCatalogSources(mode: .preferMirror, address: bad) }
+        }
+    }
+
+    @Test func metadataSelectionRespectsValidationHealthAndPerOriginProxyEvidence() async throws {
+        let right = CatalogServer.Reply.success(#"{"id":42,"name":"条目"}"#)
+        let server = CatalogServer([.success(#"{"id":52,"name":"错误条目"}"#), right, right, right, right])
+        let router = CatalogRouting()
+        let original = router.snapshot.epoch
+        router.setCatalogSources(try .init(mode: .automatic, address: "https://read.example.org/"))
+        let snapshot = router.snapshot
+        #expect(original != snapshot.epoch && original.configurationVersion == snapshot.epoch.configurationVersion)
+        let api = Bangumi(http: HTTPClient(routing: router) { try await server.send($0, $1) })
+        #expect(try await api.detail(42).id == 42)
+        router.observedProxy(for: "next.bgm.tv", epoch: snapshot.epoch)
+        #expect(try await api.detail(42).id == 42)
+        let time = ContinuousClock.now
+        router.observedProxy(for: "api.bgm.tv", epoch: snapshot.epoch, now: time)
+        #expect(!router.prefersOrigin("api.bgm.tv", snapshot: snapshot, now: time + .seconds(300)))
+        #expect(try await api.detail(42).id == 42)
+        let inFlight = api.scoped()
+        router.setCatalogSources(try .init(mode: .original, address: "https://read.example.org/"))
+        await #expect(throws: CancellationError.self) { try await inFlight.detail(42) }
+        #expect(try await api.detail(42).id == 42)
+        #expect(
+            await server.calls.map(\.url?.host) == [
+                "api.bgm.tv", "read.example.org", "read.example.org", "api.bgm.tv", "api.bgm.tv",
+            ])
+    }
+
+    @Test func metadataProbeReportsOnlyWinningSourceAndNeverEscapesAnExplicitProxy() async throws {
+        let day = #"[{"weekday":{"id":1},"items":[{"id":42,"name":"条目"}]}]"#
+        for strict in [false, true] {
+            let proxy = try CatalogProxy(kind: .https, host: "proxy.example.org", port: 443)
+            let router = CatalogRouting(strict ? .proxy(proxy) : .system)
+            router.setCatalogSources(try .init(mode: .automatic, address: "https://read.example.org/api/"))
+            let server = CatalogServer([.failure(.init(.tls)), .success(day)])
+            let client = HTTPClient(routing: router) { try await server.send($0, $1) }
+            let row = try await PublicNetworkProbes(http: client).calendar()
+            #expect(row.result == (strict ? .failed(.tls) : .validated))
+            #expect(row.target == (strict ? .catalog : .catalogMirror))
+            #expect(!row.line.contains("example.org"))
+            #expect(await server.calls.count == (strict ? 1 : 2))
+        }
+    }
+
     @Test func aSlowSingleOriginCanCompleteWithinTheFullResourceBudget() async throws {
         let clock = NetworkTestClock()
         let server = CatalogServer(

@@ -58,7 +58,7 @@ import KazumiCore
 
     private func valid(_ session: PlaybackSession, _ token: PlaybackToken, epoch: NetworkEpoch) -> Bool {
         guard !Task.isCancelled, session.accepts(token), let budget,
-            session.track.url.isFileURL || CatalogRouting.shared.snapshot.epoch == epoch
+            session.track.url.isFileURL || CatalogRouting.shared.snapshot.transportEpoch == epoch
         else { return false }
         if budget.remaining == .zero { expire(session); return false }
         return true
@@ -75,7 +75,7 @@ import KazumiCore
         budget = continuing?.limited(to: duration) ?? RequestBudget(duration, timer: clock)
         let token = session.playbackToken
         let snapshot = CatalogRouting.shared.snapshot
-        let epoch = snapshot.epoch
+        let epoch = snapshot.transportEpoch
         let openRelay = self.openRelay
         let track = session.track
         stage = .page
@@ -116,7 +116,7 @@ import KazumiCore
                 }
                 try Task.checkCancellation()
                 guard session?.accepts(token) == true,
-                    track.url.isFileURL || snapshot.epoch == CatalogRouting.shared.snapshot.epoch
+                    track.url.isFileURL || snapshot.transportEpoch == CatalogRouting.shared.snapshot.transportEpoch
                 else { return }
                 if track.rule?.useWebView == true && !PageResolver.direct(track.url) {
                     session?.observations?.reached(.page)
@@ -148,7 +148,7 @@ import KazumiCore
         race = nil
         stage = .matching
         let token = session.playbackToken
-        let epoch = CatalogRouting.shared.snapshot.epoch
+        let epoch = CatalogRouting.shared.snapshot.transportEpoch
         arm(session)
         operation = Task { [weak self, weak session] in
             let next = try? await search.next()

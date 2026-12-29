@@ -23,10 +23,13 @@ import WebKit
     ) async throws -> WKWebsiteDataStore {
         let store = try makeStore(for: snapshot.route)
         guard let rule, WebAddress.sameOrigin(rule.base, address) else { return store }
-        let cookies = try await RuleConnections.shared.cookies(for: rule, at: address, epoch: snapshot.epoch)
+        let cookies = try await RuleConnections.shared.cookies(
+            for: rule, at: address, epoch: snapshot.transportEpoch)
         for cookie in cookies { await store.httpCookieStore.setCookie(cookie) }
         try Task.checkCancellation()
-        guard CatalogRouting.shared.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
+        guard CatalogRouting.shared.snapshot.transportEpoch == snapshot.transportEpoch else {
+            throw CancellationError()
+        }
         return store
     }
 }

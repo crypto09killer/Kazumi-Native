@@ -91,6 +91,7 @@ struct KazumiMacApp: App {
 
     private var library: some View {
         MacLibraryWindow(workspace: workspace)
+            .safeAreaInset(edge: .top, spacing: 0) { PublicNetworkNotice() }
             .frame(minWidth: 760, minHeight: 520)
             .modifier(MacLaunchTransition(workspace: workspace))
             .macEnvironment(workspace)

@@ -272,6 +272,7 @@ public struct CatalogRule: Identifiable, Codable, Hashable, Sendable {
     public let lastUpdate: Int?
     public let antiCrawlerEnabled: Bool?
     var receipt: RuleReceipt? = nil
+    public var indexSource: RuleEndpoint? { receipt?.source }
 
     enum CodingKeys: String, CodingKey {
         case name, version, lastUpdate, antiCrawlerEnabled

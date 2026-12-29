@@ -35,8 +35,8 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         guard snapshot.route != .invalid else { throw PlaybackFailure(.page, .init(.policy, proxy: true)) }
         if Self.direct(address), html == nil { return address }
         let store = try await ProviderWebsite.store(for: rule, address: address, snapshot: snapshot)
-        guard snapshot.epoch == routing.snapshot.epoch else { throw CancellationError() }
-        epoch = snapshot.epoch
+        guard snapshot.transportEpoch == routing.snapshot.transportEpoch else { throw CancellationError() }
+        epoch = snapshot.transportEpoch
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -46,7 +46,7 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
                 pathChange = Task { [weak self, routing] in
                     for await _ in routing.changes() {
                         guard !Task.isCancelled else { return }
-                        if snapshot.epoch != routing.snapshot.epoch {
+                        if snapshot.transportEpoch != routing.snapshot.transportEpoch {
                             self?.complete(.failure(CancellationError()))
                             return
                         }
@@ -185,7 +185,7 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         webView?.stopLoading()
         webView = nil
         initialNavigation = nil
-        guard epoch == routing.snapshot.epoch else {
+        guard epoch == routing.snapshot.transportEpoch else {
             continuation.resume(throwing: CancellationError())
             return
         }

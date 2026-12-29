@@ -20,8 +20,9 @@ public struct NetworkDiagnostic: Sendable, Equatable {
     }
 
     public enum Target: String, Sendable, CaseIterable {
-        case catalog = "资料 1", original = "图片 1", accelerated = "图片 2"
+        case catalog = "资料 1", catalogMirror = "资料 2 自定义镜像", original = "图片 1", accelerated = "图片 2"
         case github = "规则 1 GitHub Raw", gitCode = "规则 2 GitCode", jsDelivr = "规则 3 jsDelivr"
+        case ghProxy = "规则 4 gh-proxy", ghFast = "规则 5 ghfast"
         case custom = "自定义 1", player = "当前视频", relay = "受控回环", local = "本地文件", unknown = "未知"
 
         init(_ source: RuleEndpoint?) {
@@ -29,6 +30,8 @@ public struct NetworkDiagnostic: Sendable, Equatable {
             case .raw: self = .github
             case .gitCode: self = .gitCode
             case .jsDelivr: self = .jsDelivr
+            case .ghProxy: self = .ghProxy
+            case .ghFast: self = .ghFast
             case nil: self = .custom
             }
         }
@@ -165,7 +168,7 @@ final class DiagnosticMetrics: Sendable {
     func begin(_ category: RequestCategory?, request: URLRequest) -> Attempt? {
         let target: NetworkDiagnostic.Target
         switch category {
-        case .publicCatalog: target = .catalog
+        case .publicCatalog: target = request.url?.host == "api.bgm.tv" ? .catalog : .catalogMirror
         case .artwork: target = request.url?.host == "wsrv.nl" ? .accelerated : .original
         case .ruleIndex, .ruleFile:
             guard let source = RuleEndpoint.allCases.first(where: { $0.host == request.url?.host })

@@ -20,7 +20,9 @@ public enum RequestCategory: Sendable, Hashable {
             return PublicImageID(url) != nil
         case .ruleIndex, .ruleFile:
             guard url.query == nil, url.deletingLastPathComponent().absoluteString == RuleRepository.official,
-                !url.path(percentEncoded: true).contains("%"), url.pathExtension == "json"
+                url.pathExtension == "json", let name = url.lastPathComponent.nonEmpty,
+                !name.contains(where: { "/\\%?#".contains($0) || $0.isNewline }), !name.contains(".."),
+                (try? RuleEndpoint.raw.request(name).url) == url
             else { return false }
             return (url.lastPathComponent == "index.json") == (self == .ruleIndex)
         default: return false

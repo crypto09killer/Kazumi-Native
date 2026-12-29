@@ -72,12 +72,18 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     }
     private let scope: Scope
     private let attempt: DiagnosticMetrics.Attempt?
+    private let observeProxy: (@Sendable (String) -> Void)?
     public override init() {
         scope = .standard
         attempt = nil
+        observeProxy = nil
         super.init()
     }
-    init(_ scope: Scope, attempt: DiagnosticMetrics.Attempt? = nil) {
+    init(
+        _ scope: Scope, attempt: DiagnosticMetrics.Attempt? = nil,
+        observeProxy: (@Sendable (String) -> Void)? = nil
+    ) {
+        self.observeProxy = observeProxy
         self.scope = scope
         self.attempt = attempt
         super.init()
@@ -86,17 +92,25 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     /// to this task only, never to a reused connection.
     static func bytes(
         for request: URLRequest, in session: URLSession, managed: RequestCategory?,
-        attempt: DiagnosticMetrics.Attempt? = nil
+        attempt: DiagnosticMetrics.Attempt? = nil,
+        observeProxy: (@Sendable (String) -> Void)? = nil
     )
         async throws -> (URLSession.AsyncBytes, URLResponse)
     {
-        let policy = managed.map { SafeRedirects(.init(managed: $0), attempt: attempt) }
+        let policy = managed.map { SafeRedirects(.init(managed: $0), attempt: attempt, observeProxy: observeProxy) }
         return try await session.bytes(for: request, delegate: policy)
     }
 
     public func urlSession(
         _ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics
-    ) { attempt?.finish(metrics) }
+    ) {
+        attempt?.finish(metrics)
+        guard let observeProxy else { return }
+        for transaction in metrics.transactionMetrics
+        where transaction.resourceFetchType == .networkLoad && transaction.isProxyConnection {
+            if let host = transaction.request.url?.host { observeProxy(host) }
+        }
+    }
 
     public func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -227,13 +241,14 @@ public final class HTTPClient: Sendable {
 
     private func connection(_ snapshot: NetworkSnapshot?, controlled: Bool = false) throws -> Connection {
         let route = snapshot?.route ?? .system
+        let epoch = controlled ? snapshot?.epoch : snapshot?.transportEpoch
         let redirects: SafeRedirects.Scope =
             controlled ? .none : (temporaryCookies || snapshot == nil ? .sameOrigin : .standard)
         func prepare(_ value: inout Connection?) throws -> Connection {
-            if let value, value.route == route, value.epoch == snapshot?.epoch { return value }
+            if let value, value.route == route, value.epoch == epoch { return value }
             let config = configuration(isolated: controlled || snapshot == nil)
             try route.apply(to: config)
-            let next = Connection(route: route, epoch: snapshot?.epoch, configuration: config, redirects: redirects)
+            let next = Connection(route: route, epoch: epoch, configuration: config, redirects: redirects)
             value = next
             return next
         }
@@ -243,7 +258,7 @@ public final class HTTPClient: Sendable {
 
     func ruleCookies(epoch: NetworkEpoch) throws -> HTTPCookieStorage {
         let snapshot = routing.snapshot
-        guard snapshot.epoch == epoch else { throw CancellationError() }
+        guard snapshot.transportEpoch == epoch.transport else { throw CancellationError() }
         guard temporaryCookies, !privateSession,
             let jar = try connection(snapshot).session.configuration.httpCookieStorage
         else { throw NetworkFailure(.policy) }
@@ -275,14 +290,20 @@ public final class HTTPClient: Sendable {
             retry && request.httpMethod == "GET" && request.httpBody == nil && request.httpBodyStream == nil
         while true {
             try Task.checkCancellation()
-            if let snapshot, snapshot.epoch != routing.snapshot.epoch { throw CancellationError() }
+            if let snapshot, snapshot.transportEpoch != routing.snapshot.transportEpoch {
+                throw CancellationError()
+            }
             do {
                 let data = try await transfer(request, snapshot: snapshot, limit: limit, bounded: bounded).data
                 try Task.checkCancellation()
-                if let snapshot, snapshot.epoch != routing.snapshot.epoch { throw CancellationError() }
+                if let snapshot, snapshot.transportEpoch != routing.snapshot.transportEpoch {
+                    throw CancellationError()
+                }
                 return data
             } catch {
-                if let snapshot, snapshot.epoch != routing.snapshot.epoch { throw CancellationError() }
+                if let snapshot, snapshot.transportEpoch != routing.snapshot.transportEpoch {
+                    throw CancellationError()
+                }
                 let temporary =
                     (error as? URLError).map { [.networkConnectionLost, .timedOut].contains($0.code) } ?? false
                 let server =
@@ -334,12 +355,28 @@ public final class HTTPClient: Sendable {
             return result
         }
         if bounded {
+            var observeProxy: (@Sendable (String) -> Void)?
+            if let snapshot, snapshot.route == .system, let managed,
+                [.publicCatalog, .publicEpisodes, .artwork, .ruleIndex, .ruleFile].contains(managed)
+            {
+                observeProxy = { [routing, epoch = snapshot.epoch] host in
+                    routing.observedProxy(for: host, epoch: epoch)
+                }
+            }
             let (stream, response) = try await SafeRedirects.bytes(
-                for: request, in: current.session, managed: managed, attempt: attempt)
+                for: request, in: current.session, managed: managed, attempt: attempt, observeProxy: observeProxy)
             attempt?.status((response as? HTTPURLResponse)?.statusCode)
             do {
                 if managed != nil, let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                    if (300..<400).contains(http.statusCode) { throw NetworkFailure(.policy) }
+                    if (300..<400).contains(http.statusCode) {
+                        // Managed rule requests never follow Location. A redirect
+                        // supplies no usable file. Allow a separate approved root
+                        // to serve it within the existing operation budget.
+                        if managed == .ruleIndex || managed == .ruleFile {
+                            throw NetworkFailure(.invalidData)
+                        }
+                        throw NetworkFailure(.policy)
+                    }
                     throw NetworkFailure.http(
                         http.statusCode, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
                 }

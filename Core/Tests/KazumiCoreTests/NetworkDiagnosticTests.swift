@@ -26,7 +26,7 @@ import Testing
         let hit = try await scheduler.load(photo, allowAcceleration: false, cached: 3) { _ in 42 }
         #expect(hit.source == .cache && hit.image == 3)
         #expect(requests.withLock { $0.isEmpty })
-        let catalog = try await checks.rules("", allowMirrors: false, includeFile: false)
+        let catalog = try await checks.rules("", mode: .raw, includeFile: false)
         #expect(catalog.first?.result == .validated)
         #expect(requests.withLock { $0 } == ["raw.githubusercontent.com"])
     }
@@ -85,7 +85,7 @@ import Testing
             return HTTPPayload(data: Data("<html>login</html>".utf8))
         }
         let rows = try await PublicNetworkProbes(http: client).rules(
-            "https://private.example.org/repository/", allowMirrors: true)
+            "https://private.example.org/repository/", mode: .automatic)
         #expect(rows.map(\.result) == [.failed(.invalidData), .skipped])
         #expect(rows.first?.target == .custom)
         #expect(calls.withLock { $0 } == ["https://private.example.org/repository/index.json"])

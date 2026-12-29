@@ -42,9 +42,9 @@ final class PlaybackLookup {
         let task: Task<Playlist?, Never>
     }
     @ObservationIgnored private var pendingMatches: [String: Pending] = [:]
-    private var epoch = CatalogRouting.shared.snapshot.epoch
+    private var epoch = CatalogRouting.shared.snapshot.transportEpoch
     private func synchronizeEpoch() {
-        let current = CatalogRouting.shared.snapshot.epoch
+        let current = CatalogRouting.shared.snapshot.transportEpoch
         guard current != epoch else { return }
         epoch = current
         cancelPending()
@@ -188,7 +188,7 @@ final class PlaybackLookup {
                 return nil as Playlist?
             }
             try Task.checkCancellation()
-            if started != CatalogRouting.shared.snapshot.epoch {
+            if started != CatalogRouting.shared.snapshot.transportEpoch {
                 synchronizeEpoch()
                 guard startupBudget != nil else { return nil }
                 remaining = (batch + remaining)[...]
@@ -246,7 +246,7 @@ final class PlaybackLookup {
         }
         if pendingMatches[rule.id]?.id == work.id { pendingMatches[rule.id] = nil }
         try Task.checkCancellation()
-        guard started == CatalogRouting.shared.snapshot.epoch, let result, store.enabled.contains(rule),
+        guard started == CatalogRouting.shared.snapshot.transportEpoch, let result, store.enabled.contains(rule),
             store.automaticMatching || saved?.ruleID == rule.id
         else {
             return nil
@@ -259,7 +259,7 @@ final class PlaybackLookup {
         let started = epoch
         let binding = saved?.ruleID == rule.id ? saved : nil
         func allowed() -> Bool {
-            started == CatalogRouting.shared.snapshot.epoch && (binding != nil || store.automaticMatching)
+            started == CatalogRouting.shared.snapshot.transportEpoch && (binding != nil || store.automaticMatching)
                 && store.enabled.contains(rule)
         }
         guard allowed(), !Task.isCancelled else { return nil }

@@ -185,6 +185,34 @@ extension DiscoveryTests {
         XCTAssertNil(feed.issue([.ranking]))
     }
 
+    func testMirrorCacheKeepsOfflineOriginalAndDoesNotCrossCustomBases() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "catalog.json")
+        let saved = DiscoveryItems(trends: [Show(id: 7, title: "原站")], fetched: Date())
+        try JSONEncoder().encode(saved).write(to: file)
+        let router = CatalogRouting()
+        let server = DiscoveryServer()
+        router.setCatalogSources(try .init(mode: .preferMirror, address: "https://a.example.org/"))
+        let feed = Discovery(cache: file, observePath: false, routing: router, fetch: server.fetch)
+        await feed.load([.trends], refresh: true)
+        XCTAssertEqual(feed.items.trends.first?.id, 180)
+        router.observe(.init(status: .unsatisfied, interfaces: []))
+        let same = Discovery(cache: file, observePath: false, routing: router, fetch: server.fetch)
+        await same.load([.trends])
+        XCTAssertEqual(same.items.trends.first?.id, 180)
+        router.setCatalogSources(try .init(mode: .automatic, address: "https://b.example.org/"))
+        await same.load([.trends])
+        XCTAssertEqual(same.items.trends.first?.id, 7)
+        router.setCatalogSources(.init())
+        await feed.load([.trends])
+        XCTAssertEqual(feed.items.trends.first?.id, 7)
+        try await feed.clearDiskCache()
+        let usage = try await feed.diskUsage()
+        XCTAssertEqual(usage, 0)
+    }
+
     func testOnlineHandoverRecoversFailedSectionOnly() async throws {
         let server = DiscoveryServer()
         let routes = CatalogRouting()

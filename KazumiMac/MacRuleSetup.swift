@@ -14,9 +14,16 @@ final class MacRuleSetup {
 
     func dismiss() { message = nil }
 
+    struct Preview {
+        let plan: CatalogPlan
+        let repository: any RuleCatalogProviding
+        let invalidCount: Int
+    }
+
     @discardableResult
     func install(
-        source: String, store: RuleStore, provider: (any RuleCatalogProviding)? = nil
+        source: String, store: RuleStore, provider: (any RuleCatalogProviding)? = nil,
+        preview: ((Preview) -> Void)? = nil
     ) -> Task<Void, Never>? {
         guard !busy, !catalog.busy, store.loadError == nil else { return nil }
         let existing = store.rules
@@ -54,17 +61,8 @@ final class MacRuleSetup {
                     message = "规则已全部安装"
                     return
                 }
-                guard let job = installer.run(plan, repository: repository, store: store) else { return }
-                await job.value
-                guard let result = installer.result else { return }
-                canRetry = result.remaining > 0 || !result.failed.isEmpty
-                var summary = result.networkChanged ? "网络已更改，请重试。" : (result.remaining > 0 ? "已取消，" : "")
-                summary += "已安装 \(result.installed) 条"
-                if result.skipped > 0 { summary += "，保留 \(result.skipped) 条" }
-                if !result.failed.isEmpty { summary += "，失败 \(result.failed.count) 条" }
-                if !result.paused.isEmpty { summary += "，\(result.paused.count) 条未启用" }
-                if index.invalidCount > 0 { summary += "，跳过 \(index.invalidCount) 条无效记录" }
-                message = summary
+                let pending = Preview(plan: plan, repository: repository, invalidCount: index.invalidCount)
+                if let preview { preview(pending) } else { await apply(pending, store: store) }
             } catch {
                 canRetry = true
                 message = Task.isCancelled ? "已取消安装" : readableError(error)
@@ -72,6 +70,29 @@ final class MacRuleSetup {
         }
         task = work
         return work
+    }
+
+    func confirm(_ pending: Preview, store: RuleStore) {
+        guard !busy, !catalog.busy, store.loadError == nil else { return }
+        busy = true
+        task = Task {
+            defer { task = nil; busy = false }
+            await apply(pending, store: store)
+        }
+    }
+
+    private func apply(_ pending: Preview, store: RuleStore) async {
+        guard let job = installer.run(pending.plan, repository: pending.repository, store: store) else { return }
+        await job.value
+        guard let result = installer.result else { return }
+        canRetry = result.remaining > 0 || !result.failed.isEmpty
+        var summary = result.networkChanged ? "网络已更改，请重试。" : (result.remaining > 0 ? "已取消，" : "")
+        summary += "已安装 \(result.installed) 条"
+        if result.skipped > 0 { summary += "，保留 \(result.skipped) 条" }
+        if !result.failed.isEmpty { summary += "，失败 \(result.failed.count) 条" }
+        if !result.paused.isEmpty { summary += "，\(result.paused.count) 条未启用" }
+        if pending.invalidCount > 0 { summary += "，跳过 \(pending.invalidCount) 条无效记录" }
+        message = summary
     }
 
     func cancel() {
@@ -84,7 +105,7 @@ struct MacInstallRulesButton: View {
     @Environment(AppModel.self) private var app
     @AppStorage("ruleRepository") private var source = ""
     @State private var customSource: String?
-    @AppStorage("allowReviewedRuleMirrors") private var allowMirrors = false
+    @State private var pending: MacRuleSetup.Preview?
     var compact = false
 
     var body: some View {
@@ -126,18 +147,18 @@ struct MacInstallRulesButton: View {
                     }
                 }
                 if app.ruleStore.rules.isEmpty && (source.trimmed.isEmpty || source == RuleRepository.official) {
-                    Toggle("允许已核验的规则备用入口", isOn: $allowMirrors)
-                        .font(.caption).disabled(setup.catalog.busy)
-                        .help("允许向 GitCode 和 jsDelivr 请求公开索引和文件名。仅接受与本版应用核验摘要相符的版本。")
+                    RuleSourceMenu(compact: true)
+                        .font(.caption).disabled(setup.catalog.busy || pending != nil)
+                        .help("只为默认公开规则仓库选路。安装前请确认索引来源。")
                     if !compact || setup.canRetry {
-                        Text("GitCode 和 jsDelivr 只用于已核验的公开规则。新版规则可能暂时仅原仓库可用。")
+                        Text("可选 GitHub Raw、GitCode、jsDelivr、gh-proxy 或 ghfast。")
                             .foregroundStyle(.secondary).font(.caption)
                     }
                 }
                 if !compact || app.ruleStore.rules.isEmpty || (setup.message != nil && setup.canRetry) {
                     Button {
                         if source.trimmed.isEmpty || source == RuleRepository.official {
-                            setup.install(source: "", store: app.ruleStore)
+                            setup.install(source: "", store: app.ruleStore, preview: { pending = $0 })
                         } else {
                             customSource = source
                         }
@@ -155,6 +176,18 @@ struct MacInstallRulesButton: View {
                     .accessibilityIdentifier("macInstallRules")
                 }
             }
+        }
+        .onChange(of: app.network.ruleMode) { _, _ in pending = nil }
+        .onChange(of: source) { _, _ in pending = nil }
+        .alert(
+            "确认仓库来源",
+            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+            presenting: pending
+        ) { request in
+            Button("取消", role: .cancel) {}
+            Button("确认安装") { setup.confirm(request, store: app.ruleStore) }
+        } message: { request in
+            Text(request.plan.preview(repository: "KazumiRules", mode: app.network.ruleMode))
         }
         .alert(
             "从自定义仓库安装？",

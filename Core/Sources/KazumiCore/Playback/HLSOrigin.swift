@@ -60,7 +60,7 @@ struct HLSOrigin: Sendable {
 
     func check() throws {
         try Task.checkCancellation()
-        guard routing.snapshot.epoch == grant.snapshot.epoch else { throw CancellationError() }
+        guard routing.snapshot.transportEpoch == grant.snapshot.transportEpoch else { throw CancellationError() }
     }
 
     // Queue time, redirects, and the one transient retry share a wall-clock
@@ -108,7 +108,7 @@ struct HLSOrigin: Sendable {
                 }
                 if let rule = grant.rule {
                     let cookies = try await RuleConnections.shared.cookies(
-                        for: rule, at: url, epoch: grant.snapshot.epoch)
+                        for: rule, at: url, epoch: grant.snapshot.transportEpoch)
                     if !cookies.isEmpty {
                         for (name, value) in HTTPCookie.requestHeaderFields(with: cookies) {
                             request.setValue(value, forHTTPHeaderField: name)

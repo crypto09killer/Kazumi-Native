@@ -262,11 +262,10 @@ struct PlayerPreferences: View {
 
 struct NetworkSettings: View {
     @Environment(AppModel.self) private var app
-    private var settings = ArtworkNetworkPreferences()
-
     var body: some View {
         Form {
-            Section {
+            NetworkAccelerationSettings()
+            Section("代理与诊断") {
                 NavigationLink {
                     CatalogProxySettings()
                 } label: {
@@ -277,26 +276,6 @@ struct NetworkSettings: View {
                 } label: {
                     Label("网络诊断", systemImage: "stethoscope")
                 }.accessibilityIdentifier("networkDiagnostics")
-            }
-            Section {
-                Toggle("允许公开图片加速", isOn: settings.$permitted)
-                    .accessibilityIdentifier("publicImageAcceleration")
-                if settings.permitted {
-                    Picker("图片加载", selection: settings.$mode) {
-                        Text("自动").tag("automatic")
-                        Text("仅原图").tag("direct")
-                        Text("优先加速").tag("relay")
-                    }
-                    .accessibilityIdentifier("imageLoadingMode")
-                } else {
-                    LabeledContent("图片加载", value: "仅原图")
-                        .accessibilityIdentifier("imageOriginalOnly")
-                }
-            } footer: {
-                Text(
-                    settings.permitted
-                        ? "“自动”参考近期加载结果，在原图慢或失败时可尝试 wsrv.nl。“优先加速”先试加速服务。“仅原图”不加速。图片请求遵循公开内容代理设置。"
-                        : "当前只请求原图。开启后，wsrv.nl 可接收 Bangumi 公开图片地址，并记录连接的 IP 地址和访问时间，保留 7 天。不会发送搜索词或个人媒体。")
             }
             Section {
                 Toggle(
@@ -311,9 +290,6 @@ struct NetworkSettings: View {
             CacheSection()
         }
         .navigationTitle("网络与缓存")
-        .onChange(of: settings.options) { _, options in
-            Task { await ArtworkCache.shared.selectionChanged(to: options) }
-        }
     }
 }
 

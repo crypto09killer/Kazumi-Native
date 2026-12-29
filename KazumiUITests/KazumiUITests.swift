@@ -164,8 +164,14 @@ final class KazumiUITests: XCTestCase {
 
     func testPublicArtworkPermissionAndProxyAreIndependent() {
         let key = UUID().uuidString
-        func open() -> XCUIApplication {
-            let app = launch(["-TestRunId", key, "-fixtureSources", "-fixtureCatalog", "-fixtureHomeRotation"])
+        func open(first: Bool = false) -> XCUIApplication {
+            let app = launch([
+                "-TestRunId", key, "-fixtureSources", "-fixtureCatalog", "-fixtureHomeRotation",
+                "-fixtureNetworkNotice",
+            ])
+            if first {
+                tap(app.buttons["networkNoticeDismiss"].firstMatch, "首次公开服务说明", timeout: 20)
+            }
             tap(app.buttons["settings"].firstMatch, "设置", timeout: 20)
             let network = app.buttons["settingsNetwork"].firstMatch
             if !network.isHittable { app.swipeUp() }
@@ -177,56 +183,34 @@ final class KazumiUITests: XCTestCase {
             XCTAssertTrue(proxy.waitForExistence(timeout: 8))
             XCTAssertTrue((proxy.label + (proxy.value as? String ?? "")).contains("跟随系统"))
         }
-        func changePermission(_ app: XCUIApplication, from expected: String) {
-            let permission = app.switches["publicImageAcceleration"].firstMatch
-            XCTAssertTrue(permission.waitForExistence(timeout: 8))
-            XCTAssertEqual(permission.value as? String, expected)
-            let control = permission.switches.firstMatch
-            let inner = control.exists
-            XCTAssertTrue(waitForStationaryControl(inner ? control : permission), "图片设置仍在移动")
-            if inner {
-                control.tap()
-            } else if permission.frame.width < 96 {
-                permission.tap()
-            } else {
-                permission.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-            }
-            let value = expected == "0" ? "1" : "0"
-            let changed = app.switches.matching(
-                NSPredicate(format: "identifier == %@ AND value == %@", "publicImageAcceleration", value)
+        func value(_ app: XCUIApplication, _ id: String, _ label: String) -> XCUIElement {
+            let element = app.descendants(matching: .any).matching(
+                NSPredicate(
+                    format: "identifier == %@ AND (value CONTAINS %@ OR label CONTAINS %@)", id, label, label)
             ).firstMatch
-            XCTAssertTrue(changed.waitForExistence(timeout: 5), "公开图片授权开关没有改变")
+            XCTAssertTrue(element.waitForExistence(timeout: 8), "未显示 \(id) 的 \(label)")
+            return element
         }
-
-        let app = open()
+        let app = open(first: true)
         checkProxy(app)
-        XCTAssertTrue(app.descendants(matching: .any)["imageOriginalOnly"].firstMatch.waitForExistence(timeout: 5))
-        capture("NetworkOriginalOnly")
-        changePermission(app, from: "0")
-        let picker = app.descendants(matching: .any)["imageLoadingMode"].firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        XCTAssertTrue((picker.label + (picker.value as? String ?? "")).contains("自动"))
+        _ = value(app, "catalogLoadingMode", "自动")
+        let rules = value(app, "ruleLoadingMode", "自动")
+        let picker = value(app, "imageLoadingMode", "自动")
         capture("NetworkArtwork")
-        picker.tap()
+        tap(rules, "规则仓库加速")
+        XCTAssertTrue(app.buttons["gh-proxy"].firstMatch.waitForExistence(timeout: 5))
+        tap(app.buttons["ghfast"].firstMatch, "指定 ghfast")
+        _ = value(app, "ruleLoadingMode", "ghfast")
+        tap(picker, "图片加速")
         tap(app.buttons["仅原图"].firstMatch, "仅原图")
-        let selected = app.descendants(matching: .any).matching(
-            NSPredicate(
-                format: "identifier == %@ AND (value CONTAINS %@ OR label CONTAINS %@)", "imageLoadingMode", "仅原图",
-                "仅原图")
-        ).firstMatch
-        XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        _ = value(app, "imageLoadingMode", "仅原图")
+        capture("NetworkOriginalOnly")
         checkProxy(app)
         app.terminate()
 
         let reopened = open()
-        let kept = reopened.descendants(matching: .any)["imageLoadingMode"].firstMatch
-        XCTAssertTrue(kept.waitForExistence(timeout: 5))
-        XCTAssertTrue((kept.label + (kept.value as? String ?? "")).contains("仅原图"))
-        changePermission(reopened, from: "1")
-        XCTAssertTrue(kept.waitForNonExistence(timeout: 5))
-        let plain = reopened.descendants(matching: .any)["imageOriginalOnly"].firstMatch
-        XCTAssertTrue(plain.waitForExistence(timeout: 5))
-        XCTAssertTrue((plain.label + (plain.value as? String ?? "")).contains("仅原图"))
+        _ = value(reopened, "imageLoadingMode", "仅原图")
+        _ = value(reopened, "ruleLoadingMode", "ghfast")
         checkProxy(reopened)
     }
 
@@ -264,7 +248,7 @@ final class KazumiUITests: XCTestCase {
         tap(app.buttons["networkDiagnostics"].firstMatch, "网络诊断")
         let acceleration = app.buttons["diagnostic-bolt"].firstMatch
         XCTAssertTrue(acceleration.waitForExistence(timeout: 5))
-        XCTAssertFalse(acceleration.isEnabled)
+        XCTAssertTrue(acceleration.isEnabled)
         tap(app.buttons["diagnostic-play.rectangle"].firstMatch, "查看播放阶段")
         XCTAssertTrue(app.staticTexts["暂无播放记录。请先打开一集视频。"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["previewNetworkReport"].firstMatch.isEnabled)
@@ -325,6 +309,7 @@ final class KazumiUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["sample-0.example.org"].firstMatch.exists)
         tap(app.navigationBars.buttons.element(boundBy: 0), "返回仓库")
         tap(app.buttons["catalogApply-澄海"].firstMatch, "行内安装")
+        tap(app.alerts.buttons["确认安装"].firstMatch, "确认单条来源")
         XCTAssertTrue(app.staticTexts["installed-澄海"].firstMatch.waitForExistence(timeout: 10))
         tap(install, "安装其余规则")
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 8))
@@ -334,6 +319,7 @@ final class KazumiUITests: XCTestCase {
         XCTAssertTrue(retry.waitForExistence(timeout: 22))
         capture("CatalogResult")
         tap(retry, "重试失败项")
+        tap(app.alerts.buttons["确认重试"].firstMatch, "确认重试来源")
         let complete = app.descendants(matching: .any).matching(identifier: "catalogComplete").firstMatch
         XCTAssertTrue(complete.waitForExistence(timeout: 9))
         XCTAssertFalse(install.exists)
@@ -341,6 +327,7 @@ final class KazumiUITests: XCTestCase {
 
         let updated = catalogWindow(key, ["-fixtureCatalog2"])
         tap(updated.buttons["catalogApply-映川"].firstMatch, "行内更新", timeout: 12)
+        tap(updated.alerts.buttons["确认更新"].firstMatch, "确认单条更新")
         XCTAssertTrue(updated.staticTexts["installed-映川"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(updated.buttons["catalogApply-映川"].firstMatch.exists)
         tap(updated.buttons["catalogUpdateAll"].firstMatch, "更新全部", timeout: 12)

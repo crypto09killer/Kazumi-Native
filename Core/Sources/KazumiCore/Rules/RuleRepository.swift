@@ -5,6 +5,7 @@ public struct RuleRepository: Sendable {
     public let base: URL
     private let isDefault: Bool
     private let endpoints: [RuleEndpoint]
+    private let initialSelection: RuleSourceMode
     private let http: HTTPClient
     private let store: RuleSnapshotStore?
     private let publication: RulePublication
@@ -12,16 +13,16 @@ public struct RuleRepository: Sendable {
     private let now: @Sendable () -> Date
 
     public init(
-        _ address: String = Self.official, allowMirrors: Bool = false,
+        _ address: String = Self.official, mode: RuleSourceMode? = nil,
         store: RuleSnapshotStore? = nil, refresh: Bool = false
     ) throws {
         try self.init(
-            address, allowMirrors: allowMirrors, store: store, refresh: refresh,
+            address, mode: mode, store: store, refresh: refresh,
             http: .shared, publication: .reviewed)
     }
 
     init(
-        _ address: String = Self.official, allowMirrors: Bool = false, store: RuleSnapshotStore? = nil,
+        _ address: String = Self.official, mode: RuleSourceMode? = nil, store: RuleSnapshotStore? = nil,
         refresh: Bool = false, http: HTTPClient, publication: RulePublication,
         now: @escaping @Sendable () -> Date = { Date() }
     ) throws {
@@ -30,7 +31,11 @@ public struct RuleRepository: Sendable {
         guard url.query == nil, url.fragment == nil else { throw MediaError.badAddress }
         base = url
         isDefault = source == Self.official
-        endpoints = isDefault && allowMirrors ? RuleEndpoint.allCases : [.raw]
+        // Use the active route's selection for regular requests. An explicit
+        // source is used by one-off diagnostics and controlled clients.
+        let selection = http.routing.snapshot.ruleMode
+        initialSelection = selection
+        endpoints = isDefault ? (mode ?? selection).endpoints : [.raw]
         self.store = isDefault ? store : nil
         self.refresh = refresh
         self.http = http
@@ -42,7 +47,6 @@ public struct RuleRepository: Sendable {
 
     private func parse(_ value: RuleSnapshot, cached: Bool = false) throws -> RuleCatalogIndex {
         let pinned = value.digest == publication.index
-        guard value.source == .raw || pinned else { throw NetworkFailure(.ruleMismatch) }
         var index = try RuleCatalogIndex(data: value.data)
         guard !index.rules.isEmpty, index.invalidCount == 0,
             !pinned || publication.files.count == index.rules.count
@@ -61,6 +65,7 @@ public struct RuleRepository: Sendable {
     public func catalog() async throws -> RuleCatalogIndex {
         let budget = RequestBudget(.seconds(10))
         let snapshot = http.routing.snapshot
+        guard !isDefault || snapshot.ruleMode == initialSelection else { throw CancellationError() }
         guard isDefault else {
             let data = try await custom("index.json", snapshot: snapshot, budget: budget)
             return try RuleCatalogIndex(data: data)
@@ -92,7 +97,8 @@ public struct RuleRepository: Sendable {
             }
             let (value, result) = try await http.executor.run(
                 candidates, original: original,
-                category: .ruleIndex, service: .rules, snapshot: snapshot, budget: budget, hedgeAfter: .seconds(1))
+                category: .ruleIndex, service: .rules, snapshot: snapshot, budget: budget,
+                hedgeAfter: .milliseconds(700))
             if let ticket {
                 do {
                     try await store?.store(value, ticket: ticket, routing: http.routing, epoch: snapshot.epoch)
@@ -149,21 +155,24 @@ public struct RuleRepository: Sendable {
         try await verifiedDownload(item).0
     }
 
-    func verifiedDownload(_ item: CatalogRule) async throws -> (SourceRule, RuleEndpoint?) {
+    public func verifiedDownload(_ item: CatalogRule) async throws -> (SourceRule, RuleEndpoint?) {
         guard item.validEntry else { throw MediaError.badAddress }
         let file = item.name + ".json"
         let budget = RequestBudget(.seconds(10))
         let snapshot = http.routing.snapshot
+        guard !isDefault || snapshot.ruleMode == initialSelection else { throw CancellationError() }
         if !isDefault {
             guard item.receipt == nil else { throw NetworkFailure(.ruleMismatch) }
             return (try decode(await custom(file, snapshot: snapshot, budget: budget), item: item), nil)
         }
-        guard let receipt = item.receipt else { throw NetworkFailure(.ruleMismatch) }
+        guard let receipt = item.receipt, let affinity = endpoints.firstIndex(of: receipt.source)
+        else { throw NetworkFailure(.ruleMismatch) }
         let original = try RuleEndpoint.raw.request(file)
-        var sources: [RuleEndpoint] = [.raw]
-        if receipt.fileDigest != nil, RequestCategory.ruleFile.allowsAlternates(for: original) {
-            sources = endpoints
-            if let i = sources.firstIndex(of: receipt.source) { sources.swapAt(i, 0) }
+        var sources = endpoints
+        sources.swapAt(affinity, 0)
+        if !RequestCategory.ruleFile.allowsAlternates(for: original) {
+            guard receipt.source == .raw else { throw NetworkFailure(.policy) }
+            sources = [.raw]
         }
         let candidates = try sources.map { source in
             let request = try source.request(file)
@@ -177,18 +186,20 @@ public struct RuleRepository: Sendable {
                 ).data
                 if let digest = receipt.fileDigest {
                     guard RulePublication.digest(data) == digest else { throw NetworkFailure(.ruleMismatch) }
-                } else {
-                    // Moving upstream branch with no published file digest. Only the
-                    // authoritative origin is eligible, and its index must still match.
-                    guard source == .raw else { throw NetworkFailure(.ruleMismatch) }
+                }
+                let rule = try decode(data, item: item)
+                guard rule.canExecute else { throw NetworkFailure(.invalidData) }
+                if receipt.fileDigest == nil {
+                    // A mutable publication must still match the exact index
+                    // the user saw after this source delivered the rule.
                     try await verifyIndex(source, receipt: receipt, snapshot: active, budget: slice)
                 }
-                return ValidatedResponse(value: (try decode(data, item: item), source))
+                return ValidatedResponse(value: (rule, source))
             }
         }
         return try await http.executor.run(
             candidates, original: original, category: .ruleFile, service: .rules,
-            snapshot: snapshot, budget: budget, hedgeAfter: .seconds(1), preferFirst: true)
+            snapshot: snapshot, budget: budget, hedgeAfter: .milliseconds(700), preferFirst: true)
     }
 
     private func verifyIndex(

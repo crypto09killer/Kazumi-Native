@@ -106,7 +106,7 @@ final class AppleEngine: VideoEngine {
 
     func load(_ relay: PlaybackRelay, for token: PlaybackToken, resumeAt seconds: Double) {
         stop()
-        guard token == relay.token, relay.epoch == CatalogRouting.shared.snapshot.epoch,
+        guard token == relay.token, relay.epoch == CatalogRouting.shared.snapshot.transportEpoch,
             let url = relay.localURL
         else {
             relay.stop()
@@ -294,7 +294,7 @@ final class AppleEngine: VideoEngine {
             guard let self, self.generation == key, self.player.currentItem === item,
                 self.failure == nil
             else { return }
-            if let relay = self.relay, relay.epoch != CatalogRouting.shared.snapshot.epoch { return }
+            if let relay = self.relay, relay.epoch != CatalogRouting.shared.snapshot.transportEpoch { return }
             self.fail(self.relay?.failure ?? cause)
         }
     }

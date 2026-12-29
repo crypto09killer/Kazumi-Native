@@ -27,6 +27,7 @@ actor EndpointHealth {
         var circuit = UUID()
         var lastSuccess: NetworkClock.Instant?
         var failures = 0
+        var lastFailure: NetworkClock.Instant?
         var retryAt: NetworkClock.Instant?
         var probe: UUID?
     }
@@ -62,6 +63,27 @@ actor EndpointHealth {
             date + .seconds(300) > clock.now()
         else { return nil }
         return date
+    }
+
+    /// Once a three-entry budget is exhausted, choose untried endpoints
+    /// ahead of recent failures on the next operation. This is a soft
+    /// preference, independent of connection-only circuit breaking.
+    struct Priority: Sendable {
+        let success: NetworkClock.Instant?
+        let failure: NetworkClock.Instant?
+
+        func precedes(_ other: Self) -> Bool {
+            if let failure { return other.failure.map { failure < $0 } ?? false }
+            if other.failure != nil { return true }
+            guard let success else { return false }
+            return other.success.map { success > $0 } ?? true
+        }
+    }
+
+    func priority(_ key: Key) -> Priority {
+        let date = success(key)
+        let failure = records[key]?.lastFailure
+        return Priority(success: date, failure: failure.flatMap { $0 + .seconds(60) > clock.now() ? $0 : nil })
     }
 
     func checkLimit(_ service: Service) throws {
@@ -114,7 +136,9 @@ actor EndpointHealth {
             record.failures = 0
             record.retryAt = nil
             record.lastSuccess = clock.now()
+            record.lastFailure = nil
         case .failed(let failure) where failure.kind != .cancelled:
+            if service == .rules { record.lastFailure = clock.now() }
             if failure.connectionFailure {
                 record.failures += 1
             } else if failure.status != nil || failure.kind == .invalidData || failure.kind == .ruleMismatch {

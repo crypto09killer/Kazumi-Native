@@ -7,6 +7,32 @@ import XCTest
 
 @MainActor
 final class NetworkIntegrationTests: XCTestCase {
+    func testAutomaticDefaultsKeepExplicitOptOutAndPersistOnlyValidLocalChoices() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let router = CatalogRouting()
+        let initial = CatalogNetwork(defaults: defaults, routing: router)
+        XCTAssertEqual(initial.ruleMode, .automatic)
+        XCTAssertEqual(initial.catalogSources.mode, .automatic)
+        XCTAssertNil(initial.catalogSources.mirror)
+        defaults.set(false, forKey: "allowReviewedRuleMirrors")
+        let legacy = CatalogNetwork(defaults: defaults, routing: router)
+        XCTAssertEqual(legacy.ruleMode, .raw)
+        legacy.selectRuleMode(.ghProxy)
+        let mirror = try PublicCatalogSources(mode: .preferMirror, address: "https://mirror.example.org/bgm")
+        legacy.selectCatalogSources(mirror)
+        let saved = CatalogNetwork(defaults: defaults, routing: router)
+        XCTAssertEqual(saved.ruleMode, .ghProxy)
+        XCTAssertEqual(saved.catalogSources, mirror)
+        XCTAssertEqual(router.snapshot.catalogSources, mirror)
+        XCTAssertEqual(router.snapshot.route, .system)
+        XCTAssertThrowsError(try PublicCatalogSources(mode: .automatic, address: "https://user@mirror.example.org"))
+        XCTAssertEqual(saved.catalogSources, mirror)
+        saved.selectCatalogSources(.init())
+        XCTAssertNil(CatalogNetwork(defaults: defaults, routing: router).catalogSources.mirror)
+    }
+
     func testConfigurationRecoveryAndClearing() throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
