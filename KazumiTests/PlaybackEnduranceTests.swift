@@ -1,6 +1,5 @@
 #if (targetEnvironment(simulator) || os(macOS))
 import AVFoundation
-import Darwin
 import Foundation
 import KazumiCore
 import XCTest
@@ -28,12 +27,6 @@ import XCTest
         let session = try XCTUnwrap(
             AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
         try await session.export(to: file, as: .mp4)
-    }
-
-    private func peakRSS() -> Int {
-        var usage = rusage()
-        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return -1 }
-        return Int(usage.ru_maxrss) / (1024 * 1024)
     }
 
     private func wait(timeout: Duration = .seconds(25), _ predicate: () -> Bool) async throws {
@@ -92,7 +85,8 @@ import XCTest
         var observations = 0
         var decoded = 0
         var distinctContent = Set<Int>()
-        let initialRSS = peakRSS()
+        var footprint = PlaybackFootprint()
+        footprint.sample()
         let deadline = began.advanced(by: .seconds(duration + 180))
         while model.library.entries[show.id]?.progress[1]?.completed != true {
             #if KAZUMI_EXTENDED_PLAYBACK
@@ -146,9 +140,11 @@ import XCTest
                 }
                 lastProgress = saved
                 lastLog = minute
+                footprint.sample()
                 print(
                     "Episode playback", Int(lastTime), "of", Int(duration), "saved", Int(saved),
-                    "frames", decoded, "samples", observations, "peakMiB", peakRSS())
+                    "frames", decoded, "samples", observations, "footprintKiB",
+                    footprint.samples.last.flatMap { $0 }.map(String.init) ?? "NA")
             }
             #if !KAZUMI_EXTENDED_PLAYBACK
             if lastTime >= 7 && lastTime < 35 { session.seek(to: duration - 4) }
@@ -164,9 +160,10 @@ import XCTest
         XCTAssertGreaterThanOrEqual(began.duration(to: .now), .seconds(1430))
         XCTAssertGreaterThan(decoded, 550)
         #endif
+        footprint.sample()
         print(
             "Episode completed", began.duration(to: .now), "decoded", decoded, "of", observations,
-            "distinct", distinctContent.count, "firstPeakMiB", initialRSS, "lastPeakMiB", peakRSS())
+            "distinct", distinctContent.count, footprint.summary)
     }
 }
 #endif

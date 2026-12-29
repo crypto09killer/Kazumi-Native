@@ -1,3 +1,4 @@
+import AVFoundation
 import KazumiCore
 import SwiftUI
 
@@ -40,8 +41,78 @@ struct SourceLookupProgress: View {
     }
 }
 
+/// Reuse only evidence from the current episode. Opening the picker must
+/// never trigger another matching or media request.
+private struct PlaybackSources: View {
+    let session: PlaybackSession
+    let choose: (Playlist) -> Void
+
+    var body: some View {
+        Section("当前来源") {
+            let size = session.engine.surface.isReadyForDisplay ? resolution(session.engine.player) : nil
+            Label(label(session.track, size), systemImage: "play.rectangle")
+            if let failure = session.failure {
+                Text(failure.localizedDescription).font(.footnote).foregroundStyle(.secondary)
+                Button("重试当前来源") {
+                    choose(
+                        Playlist(
+                            request: session.request, tracks: session.queue.tracks, initial: session.index,
+                            binding: session.queue.binding, roads: session.queue.roads))
+                }
+            }
+        }
+        #if os(iOS)
+        if let candidate = recent {
+            Section {
+                Button {
+                    guard let current = recent, current.queue.id == candidate.queue.id else {
+                        session.notice = "试播结果已过期，请重新选择来源。"
+                        return
+                    }
+                    var manual = current.queue
+                    manual.lookup = nil
+                    choose(manual)
+                } label: {
+                    let track = candidate.queue.tracks[candidate.queue.initial]
+                    Label(label(track, resolution(candidate.preview.player)), systemImage: "rectangle.stack")
+                }
+                .accessibilityIdentifier("selectPreviewedSource")
+            } header: {
+                Text("本集最近试播")
+            } footer: {
+                Text("已静音解码出画面，声音需在播放时确认。")
+            }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private var recent: SourceSelection.Candidate? {
+        guard session.canAutoSelect, session.mayPrepareStandby, let candidate = session.standby.recent,
+            candidate.queue.show.id == session.show.id
+        else { return nil }
+        let track = candidate.queue.tracks[candidate.queue.initial]
+        guard track.number == session.track.number, let rule = track.rule, session.permitsRule(rule)
+        else { return nil }
+        return candidate
+    }
+    #endif
+
+    private func label(_ track: PlayTrack, _ size: String?) -> String {
+        track.provider + (size.map { " · " + $0 } ?? "")
+    }
+
+    private func resolution(_ player: AVPlayer) -> String? {
+        guard let size = player.currentItem?.presentationSize,
+            (1...65536).contains(size.width), (1...65536).contains(size.height)
+        else { return nil }
+        return "\(Int(size.width.rounded())) × \(Int(size.height.rounded()))"
+    }
+}
+
 struct SourcePicker: View {
     let request: PlayRequest
+    var playback: PlaybackSession? = nil
     let choose: (Playlist) -> Void
     @Environment(AppModel.self) private var app
     @State private var alias = ""
@@ -86,6 +157,9 @@ struct SourcePicker: View {
                         app.playAfterSetup(request)
                     }.accessibilityIdentifier("playAfterSourceSetup")
                 }
+            }
+            if let playback {
+                PlaybackSources(session: playback, choose: choose)
             }
             if keyword == request.show.title {
                 let suggestions = request.suggestions.filter { available.contains($0.rule) }
@@ -262,6 +336,7 @@ struct RuleSearchPage: View {
     let choose: ((Playlist) -> Void)?
     @State private var input: String
     @State private var search = SourceSearch()
+    @State private var verificationRule: SourceRule?
     @State private var expanded = false
     @FocusState private var typing: Bool
 
@@ -325,6 +400,11 @@ struct RuleSearchPage: View {
         .scrollDismissesKeyboard(.interactively)
         .onAppear { search.open(input, providers: rules, transport: app.ruleTransport) }
         .onDisappear { search.cancel() }
+        .sheet(item: $verificationRule) { rule in
+            ProviderVerification(rule: rule) {
+                search.retry(only: rule.id, transport: app.ruleTransport)
+            }
+        }
     }
 
     @ViewBuilder private var progress: some View {
@@ -358,6 +438,10 @@ struct RuleSearchPage: View {
                 }
                 if item.issue != nil {
                     Spacer(minLength: 0)
+                    if item.verification {
+                        Button("原站验证") { verificationRule = item.provider }
+                            .buttonStyle(.borderless).disabled(search.running)
+                    }
                     Button("重试") { search.retry(only: item.id, transport: app.ruleTransport) }
                         .buttonStyle(.borderless).disabled(search.running)
                         .accessibilityLabel("重试" + item.provider.name)
@@ -387,11 +471,18 @@ private struct RoadPicker: View {
     @State private var issue: String?
     @State private var failure: String?
     @State private var revision = 0
+    @State private var requiresVerification = false
+    @State private var verifying = false
 
     var body: some View {
         Group {
             if let failure {
-                LoadProblem(message: failure) { revision += 1 }
+                VStack {
+                    LoadProblem(message: failure) { revision += 1 }
+                    if requiresVerification {
+                        Button("原站验证") { verifying = true }.padding()
+                    }
+                }
             } else if loading {
                 ProgressView("正在读取线路")
             } else if roads.indices.contains(selection) {
@@ -472,11 +563,22 @@ private struct RoadPicker: View {
         .inlineTitle()
         .task(id: revision) {
             if !roads.isEmpty { return }
-            loading = true; failure = nil
-            do { roads = try await rule.roads(source: hit.source, using: app.ruleTransport) } catch {
-                if !Task.isCancelled { failure = readableError(error) }
+            loading = true
+            failure = nil
+            requiresVerification = false
+            do {
+                let results = try await rule.roads(source: hit.source, using: app.ruleTransport)
+                guard !Task.isCancelled else { return }
+                roads = results
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = readableError(error)
+                requiresVerification = NetworkFailure.classify(error).kind == .verify
             }
             loading = false
+        }
+        .sheet(isPresented: $verifying) {
+            ProviderVerification(rule: rule) { revision += 1 }
         }
         .statusMessage($issue)
     }

@@ -46,6 +46,8 @@ public actor RuleSnapshotStore {
         return nil
     }
 
+    func diagnosticBaseline() -> RuleSnapshot? { read() }
+
     func begin(at date: Date) -> Ticket {
         request &+= 1
         let baseline = read()

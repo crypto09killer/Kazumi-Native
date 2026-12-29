@@ -1,13 +1,35 @@
 import CXPath
+import CoreFoundation
 import Foundation
 
 /// A node may only be used while its owning HTML document is in scope.
 final class HTMLDocument {
     private let doc: OpaquePointer
+    let utf8: Data
+
+    /// Prefer valid UTF-8, including pages with a stale legacy meta tag.
+    /// Convert only declared Chinese encodings. Never guess a site from bytes.
+    static func normalized(_ data: Data) throws -> Data {
+        let header = String(decoding: data.prefix(4096), as: UTF8.self).lowercased()
+        guard
+            header.range(
+                of: #"<meta\b[^>]*\bcharset\s*=\s*["']?\s*(?:gbk|gb2312|gb18030)\b"#, options: .regularExpression)
+                != nil,
+            String(data: data, encoding: .utf8) == nil
+        else { return data }
+        let chinese = String.Encoding(
+            rawValue: CFStringConvertEncodingToNSStringEncoding(
+                CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+        guard let value = String(data: data, encoding: chinese), value.utf8.count <= 6 << 20 else {
+            throw MediaError.unexpectedData
+        }
+        return Data(value.utf8)
+    }
 
     init(_ data: Data) throws {
         guard data.count <= 6 << 20 else { throw MediaError.tooLarge }
-        guard let handle = data.withUnsafeBytes({ kz_open($0.baseAddress, $0.count) }) else {
+        utf8 = try Self.normalized(data)
+        guard let handle = utf8.withUnsafeBytes({ kz_open($0.baseAddress, $0.count) }) else {
             throw MediaError.message("无法读取网页，请检查响应格式。")
         }
         doc = handle
@@ -31,6 +53,18 @@ final class HTMLDocument {
         defer { kz_release(list) }
         let n = min(Int(kz_count(list)), limit)
         return (0..<n).compactMap { kz_at(list, Int32($0)) }
+    }
+
+    func value(_ expression: String, in node: OpaquePointer, attribute: String? = nil) throws -> String {
+        let path = expression.replacingOccurrences(
+            of: #"(^|[|(,])\s*//"#, with: "$1.//", options: .regularExpression)
+        var raw: UnsafeMutablePointer<CChar>?
+        guard kz_value(doc, node, path, attribute, &raw) != 0 else {
+            throw MediaError.message("XPath 未能返回节点或字符串。")
+        }
+        guard let raw else { return "" }
+        defer { kz_free(raw) }
+        return String(cString: raw).trimmed
     }
 
     func text(_ node: OpaquePointer?, attribute: String? = nil) -> String {

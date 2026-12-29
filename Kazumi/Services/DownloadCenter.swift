@@ -32,6 +32,7 @@ final class DownloadCenter {
     @ObservationIgnored private var workers: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var completions: [String: () -> Void] = [:]
     @ObservationIgnored private var finishedEvents: Set<String> = []
+    @ObservationIgnored private var networkChanges: Task<Void, Never>?
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private let direct: URLSession
     @ObservationIgnored private let video: AVAssetDownloadURLSession
@@ -77,15 +78,25 @@ final class DownloadCenter {
     func attach(_ app: AppModel) {
         guard model == nil else { return }
         model = app
+        let changes = CatalogRouting.shared.changes()
+        networkChanges = Task { [weak self] in
+            for await _ in changes {
+                guard let self, !Task.isCancelled else { break }
+                self.enforceRoute()
+            }
+        }
         let pending = Set(jobs.filter { $0.state != .failed }.map(\.id))
         guard !pending.isEmpty else { return }
         Task {
             let active = await direct.allTasks + video.allTasks
             for task in active {
-                guard let id = task.downloadID, pending.contains(id), let job = job(id) else { continue }
+                guard CatalogRouting.shared.route == .system else { task.cancel(); continue }
+                guard let id = task.downloadID, pending.contains(id), let job = job(id), job.state != .failed
+                else { continue }
                 tasks[id] = task
                 if job.state != .paused && task.state == .suspended { task.resume() }
             }
+            enforceRoute()
             monitor()
             for id in pending where tasks[id] == nil && workers[id] == nil {
                 guard let job = job(id), job.state != .failed else { continue }
@@ -99,6 +110,17 @@ final class DownloadCenter {
                     fail(id, "下载已中断，请重新选择来源。")
                 }
             }
+        }
+    }
+
+    /// Keep completed files and local verification jobs. A task handed off
+    /// to the system may otherwise continue outside a newly selected route.
+    private func enforceRoute() {
+        guard CatalogRouting.shared.route != .system else { return }
+        for job in jobs where job.state != .failed && job.state != .verifying && job.stagedFile == nil {
+            preparation.cancel(job.id)
+            tasks.removeValue(forKey: job.id)?.cancel()
+            fail(job.id, PlaybackNetwork.downloadBoundary)
         }
     }
 
@@ -171,6 +193,7 @@ final class DownloadCenter {
 
     private func schedule(_ tracks: [PlayTrack], show: Show, resolved: URL? = nil) throws {
         guard canSave else { throw MediaError.message(issue ?? "下载队列不可用。") }
+        try PlaybackNetwork.checkDownload(CatalogRouting.shared.route)
         let previous = jobs
         let numbers = Set(tracks.map(\.number))
         let added = tracks.map { DownloadJob(id: UUID(), show: show, number: $0.number) }
@@ -185,6 +208,7 @@ final class DownloadCenter {
                 else { return }
                 self.jobs[index].state = .connecting
                 do {
+                    try PlaybackNetwork.checkDownload(CatalogRouting.shared.route)
                     let url: URL
                     if let resolved { url = resolved } else { url = try await model.resolveTrack(track) }
                     try Task.checkCancellation()
@@ -202,6 +226,7 @@ final class DownloadCenter {
     }
 
     private func begin(_ job: DownloadJob, url: URL, userAgent: String?) throws {
+        try PlaybackNetwork.checkDownload(CatalogRouting.shared.route)
         guard Self.permitted(url) else { throw MediaError.badAddress }
         let task: URLSessionTask
         if url.pathExtension.lowercased() == "m3u8" {
@@ -254,6 +279,7 @@ final class DownloadCenter {
     }
 
     func toggle(_ id: UUID) {
+        guard CatalogRouting.shared.route == .system else { enforceRoute(); return }
         guard let task = tasks[id], let job = job(id) else { return }
         if job.state == .paused {
             task.resume()
@@ -279,7 +305,7 @@ final class DownloadCenter {
     }
 
     func willDownload(_ id: UUID, to location: URL) {
-        guard job(id) != nil else { return }
+        guard let item = job(id), item.state != .failed else { return }
         let home = URL(filePath: NSHomeDirectory())
         #if os(macOS)
         let relative = MacDownloadLocation.path(location, home: home)
@@ -295,7 +321,7 @@ final class DownloadCenter {
     }
 
     func stage(_ id: UUID, response: URLResponse?, at location: URL) {
-        guard job(id) != nil else { return }
+        guard let item = job(id), item.state != .failed else { return }
         guard let response = response as? HTTPURLResponse, (200...299).contains(response.statusCode),
             let url = response.url, Self.permitted(url)
         else {

@@ -81,7 +81,7 @@ struct PlaybackRecovery: View {
         if !session.queue.isTest {
             Button("换源", action: chooseSource).accessibilityIdentifier("changeFailedSource")
         }
-        if session.issue != nil, let url = session.resolvedURL, WebAddress.allowed(url),
+        if session.allowsExport, session.issue != nil, let url = session.resolvedURL, WebAddress.allowed(url),
             !session.lastInfuseAttemptFailed
         {
             Button("用 Infuse 打开") { Task { await session.external() } }

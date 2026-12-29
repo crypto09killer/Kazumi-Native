@@ -164,7 +164,7 @@ private struct MacPlayer: View {
                     case .episodes: EpisodeSwitcher(session: session) { sheet = nil }
                     case .together: WatchRoomView(session: session)
                     case .sources:
-                        SourcePicker(request: session.request) { queue in
+                        SourcePicker(request: session.request, playback: session) { queue in
                             sheet = nil
                             session.replace(queue)
                         }

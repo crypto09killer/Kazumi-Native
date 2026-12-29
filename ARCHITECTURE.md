@@ -24,8 +24,11 @@
 
 ## 路由与网络恢复
 
+- [网络诊断](Kazumi/Settings/NetworkDiagnosticsView.swift) 只按用户点选触发。[公开探测](Core/Sources/KazumiCore/Network/PublicNetworkProbes.swift) 复用生效的路由、熔断、限流、校验和解码，网络请求使用无 Cookie 的临时会话。目录与图片的单独联网开关不影响规则仓库。缓存结果与实网校验独立呈现。切网和变更权限后丢弃旧结果。
+- [播放阶段记录](Kazumi/Playback/PlaybackObservations.swift) 只保留最近一次尝试的分类和计时，不持有播放器、剧集或地址。[诊断报告](Core/Sources/KazumiCore/Network/NetworkDiagnostic.swift) 只接收枚举、数值和经格式校验的版本号，未观测到的代理和实际声音保持未知。真机见[三端联合验收](Documentation/NetworkAcceptance.md)。
+
 - [CatalogRouting](Core/Sources/KazumiCore/Network/NetworkEpoch.swift) 同步读取路由、代理配置版本和当前路径特征。Discovery 将 NWPathMonitor 的状态、使用中的接口类型、低数据和计费属性写入同一快照。无需经历离线即可识别接口变化。首次在线通知不重复发起首屏请求。相同特征的两个网络可能无法区分。状态只保存在内存。
-- 版本变更后取消旧目录请求。等待 300 毫秒合并连续变化，再恢复中断或失败的分区。保留已验证目录、本地文件、安装的规则和下载。旧回调不能覆盖新分区。播放会话只继续读取现有的提前预备条件。
+- 版本变更后取消旧目录请求。等待 300 毫秒合并连续变化，再恢复中断或失败的分区。保留已验证目录、本地文件、安装的规则和下载。旧回调不能覆盖新分区。播放协调器撤销旧预备，保留稳定的普通播放。指定代理和本机回环按[播放网络边界](Documentation/PlaybackNetwork.md)重新核对。
 - [HTTPClient](Core/Sources/KazumiCore/Catalog/HTTP.swift) 将公开请求与重试绑定到同一份快照，指定代理禁止自动回退。规则站点使用隔离的临时 Cookie 会话。受控候选请求用独立的无凭据、无 Cookie、无 URLCache 会话，默认拒绝跳转。按单个任务允许自定义仓库同源跳转和公开图片接口的受限跳转，由业务层校验结果。账号和签名服务保持独立路由。
 - [RequestExecutor](Core/Sources/KazumiCore/Network/RequestExecutor.swift) 使用单调时钟和绝对截止时间。候选由业务层提供，最多三个入口、同时两路，计费、低数据或低电量下串行。缓存、取消和失效版本不计成功。按网络版本、业务和主机记忆成功 5 分钟。连续两次连接失败后熔断 60 秒，期满仅允许一个探测。服务限流跨入口和切网保留。
 - [公开资料策略](Core/Sources/KazumiCore/Catalog/PublicCatalogPolicy.swift) 按单项资源固定网络版本、8 秒总预算和最早的缓存截止时间。只有一路时，允许原站用完整预算。可重试的读取提前失败且仍有足够时间时，退避 300 毫秒后最多再试一次。另有兼容入口时，保留相应的切换时间。详情页五项读取共享网络版本，每项自开始执行起独立计时，分页和重试沿用该项截止时间。作品资料和分集成功后先落盘，演职员与关联作品使用单独的缓存期限。热门首屏给热度查询预留时间，两种排名不拼接。标题搜索只在首屏、没有筛选且原请求出现暂时性错误时尝试同一站点的兼容接口。标明精简结果，禁止接着使用另一种排序的游标。当前没有启用第三方资料镜像。
@@ -75,9 +78,9 @@ LocalMedia 根据媒体库建立快照，按物理文件合并相同的引用。
 
 ## 播放生命周期
 
-`PlaybackSession` 按本次选集的标识隔离异步解析回调。解析与等待就绪各有 30 秒预算，手动等待只延长当前准备阶段。播放器记录用户想要播放还是暂停，重试使用当前时间或未完成的续播点。系统中断、耳机断开和退到后台分别处理。启动自动画中画的过渡期最多等两秒再检查一次。
+`PlaybackSession` 按作品、剧集和播放代次隔离解析回调。自动启动共用 25 秒预算，手动打开的准备预算为 30 秒。`PlaybackStartupCoordinator`、`PlaybackRecoveryCoordinator`、`PlaybackCheckpoint`、`PlaybackIntent` 和 `PlaybackTimers` 的责任及回收时机见[播放恢复](Documentation/PlaybackNetwork.md)。播放器记录用户想要播放还是暂停，重试使用当前时间或未完成的续播点。系统中断、耳机断开和退到后台分别处理。启动自动画中画的过渡期最多等两秒再检查一次。
 
-移动端自动选源由 `PlaybackLookup` 核对片名与分集，`SourceSelection` 调度静音试播，`MediaPreview` 从解码帧与媒体传输统计构造 `SourcePerformance`。前台独立时钟配合 `BufferingWindow` 检测持续缓冲，即使媒体时间观察器暂停也能触发。原播放器保持连接，待备用视频在停顿点出画并通过缓存和时长检查后，`AppleEngine` 才接管已预热的 AVPlayer。AVPlayerLayer 也随播放器一起接管，沿用已经显示首帧的图层，并在新图层上重新绑定画中画。保留本集进度、倍速和外挂字幕状态。详见[匹配和换线](RULE_ENGINE.md#匹配和换线)。
+移动端自动选源由 `PlaybackLookup` 核对片名与分集，`SourceSelection` 调度静音试播，`MediaPreview` 从解码帧与媒体传输统计构造 `SourcePerformance`。前台独立时钟配合 `PlaybackRecoveryPolicy` 检测持续缓冲，即使媒体时间观察器暂停也能触发。原播放器保持连接，待备用视频在停顿点出画并通过缓存和时长检查后，`AppleEngine` 才接管已预热的 AVPlayer。AVPlayerLayer 也随播放器一起接管，沿用已经显示首帧的图层，并在新图层上重新绑定画中画。保留本集进度、倍速和外挂字幕状态。详见[匹配和换线](RULE_ENGINE.md#匹配和换线)。
 
 `RemotePlayback` 持有当前播放会话的系统命令注册，结束时解除并清空播放信息。公开海报仅从现有图片缓存读取，`NowPlayingCover` 提供线程安全的按需缩放。关闭详细信息时不发送集名或图片。视频亮屏交给 AVPlayer，不写应用全局的自动锁屏开关。
 

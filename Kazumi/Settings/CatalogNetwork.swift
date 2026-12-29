@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor @Observable
 final class CatalogNetwork {
     private(set) var route: CatalogRoute
+    private(set) var catalogEnabled: Bool
+    private static let catalogKey = "catalog.online.v1"
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let key: String
     @ObservationIgnored private let routing: CatalogRouting
@@ -13,6 +15,7 @@ final class CatalogNetwork {
         self.defaults = defaults
         self.routing = routing
         self.key = key
+        catalogEnabled = defaults.object(forKey: Self.catalogKey) as? Bool ?? true
         if defaults.object(forKey: self.key) == nil {
             route = .system
         } else if let data = defaults.data(forKey: self.key),
@@ -23,6 +26,7 @@ final class CatalogNetwork {
             route = .invalid
         }
         routing.select(route)
+        routing.setCatalogEnabled(catalogEnabled)
     }
 
     var label: String {
@@ -31,6 +35,12 @@ final class CatalogNetwork {
         case .proxy(let proxy): proxy.kind.label
         case .invalid: "请重新配置"
         }
+    }
+
+    func setCatalogEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Self.catalogKey)
+        catalogEnabled = enabled
+        routing.setCatalogEnabled(enabled)
     }
 
     func save(_ proxy: CatalogProxy?) throws {
@@ -45,16 +55,19 @@ final class CatalogNetwork {
         routing.select(route)
     }
 
-    static func probe(_ route: CatalogRoute) async throws {
-        let client = HTTPClient(routing: CatalogRouting(route))
-        var request = URLRequest(
-            url: try WebAddress.checked("https://api.bgm.tv/calendar"),
-            cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let data = try await client.data(for: request, limit: 4 << 20, retry: false, bounded: true)
-        guard try JSONValue(data: data).items.contains(where: { $0["weekday"]["id"].int != nil }) else {
-            throw MediaError.unexpectedData
-        }
+    @ObservationIgnored var playback: PlaybackObservations?
+
+    func clearHistory() {
+        playback = nil
+        routing.resetHealth()
+    }
+
+    func probe(_ draft: CatalogRoute) async throws -> NetworkDiagnostic {
+        guard catalogEnabled, routing.snapshot.catalogEnabled else { throw NetworkFailure(.policy) }
+        let client =
+            draft == routing.route && routing === CatalogRouting.shared
+            ? HTTPClient.shared : HTTPClient(routing: CatalogRouting(draft))
+        return try await PublicNetworkProbes(http: client).calendar()
     }
 }
 
@@ -133,8 +146,8 @@ struct CatalogProxySettings: View {
                         Button("取消") { cancelProbe() }
                     }
                 } else {
-                    Button("测试连接", systemImage: "network") { test() }
-                        .disabled(draft == .invalid)
+                    Button("测试公开时间表", systemImage: "network") { test() }
+                        .disabled(draft == .invalid || !app.network.catalogEnabled)
                         .accessibilityIdentifier("testProxy")
                 }
                 if let result { Label(result, systemImage: "checkmark.circle").foregroundStyle(.secondary) }
@@ -144,11 +157,18 @@ struct CatalogProxySettings: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("测试会用当前填写的设置请求 Bangumi 公开时间表，保存后才用于其他请求。")
+                Text(
+                    app.network.catalogEnabled
+                        ? "按当前填写的设置读取 Bangumi 公开时间表。测试不会保存设置，也不能确认视频或下载可用。"
+                        : "已关闭在线番剧资料与海报。重新开启后才能测试公开时间表。")
             }
             Section("适用范围") {
                 Label("公开番剧资料、海报和规则的网络请求", systemImage: "checkmark.circle")
-                Label("账号、同步、网页、视频播放和下载继续使用系统网络。", systemImage: "info.circle")
+                Label("视频页面使用按站点隔离的临时会话。账号、同步与个人媒体服务另按系统设置连接。", systemImage: "info.circle")
+                Label(
+                    "指定代理下仅支持已授权的同站 HLS 点播。播放时通过本机临时端口传输，关闭投屏与外部播放。跨站分片、加密清单和无法确认代理出口的视频会停止。",
+                    systemImage: "lock.shield")
+                Label("系统下载无法保证代理出口，启用指定代理会停止未完成的下载。本地文件和已下载剧集仍可播放。", systemImage: "arrow.down.circle")
                     .foregroundStyle(.secondary)
             }.font(.subheadline)
         }
@@ -165,17 +185,24 @@ struct CatalogProxySettings: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            if case .proxy(let proxy) = app.network.route {
+            switch app.network.route {
+            case .proxy(let proxy):
                 enabled = true
                 kind = proxy.kind
                 address = proxy.host
                 port = String(proxy.port)
+            case .invalid:
+                // Opening a damaged strict configuration cannot preselect a
+                // system probe. The user must explicitly switch it off.
+                enabled = true
+            case .system: break
             }
         }
         .onChange(of: draft) { _, _ in
             if !enabled { focus = nil }
             cancelProbe()
         }
+        .onChange(of: app.network.catalogEnabled) { _, _ in cancelProbe() }
         .onDisappear { cancelProbe() }
     }
 
@@ -186,12 +213,19 @@ struct CatalogProxySettings: View {
         cancelProbe()
         task = Task {
             do {
-                try await CatalogNetwork.probe(request)
-                guard !Task.isCancelled else { return }
-                result = "已读取公开时间表"
+                let check = try await app.network.probe(request)
+                guard !Task.isCancelled, draft == request else { return }
+                if case .failed(let kind) = check.result {
+                    let reason = NetworkFailure(kind, status: check.status, proxy: check.mode == .proxy)
+                    self.error = check.line + "\n" + reason.localizedDescription
+                } else {
+                    result = "已读取公开时间表 · " + check.detail
+                }
             } catch {
                 guard !Task.isCancelled else { return }
-                self.error = readableError(error)
+                self.error =
+                    error is CancellationError
+                    ? "网络已变化，请重新测试。" : NetworkFailure.classify(error).localizedDescription
             }
             task = nil
         }

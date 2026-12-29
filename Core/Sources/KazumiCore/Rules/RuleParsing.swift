@@ -18,32 +18,37 @@ extension SourceRule {
         }
         let html = try HTMLDocument(data)
         defer { withExtendedLifetime(html) {} }
+        try requireVerified(html)
+        let rows = try html.query(selector("searchList"), limit: 500)
+        let title = selector("searchName"), link = selector("searchResult")
+        return try rows.compactMap { row -> RuleHit? in
+            try Task.checkCancellation()
+            let name = try html.value(title, in: row)
+            let href = try html.value(link, in: row, attribute: "href")
+            guard !name.isEmpty, !href.isEmpty, href.utf8.count <= 8192 else { return nil }
+            return RuleHit(title: String(name.prefix(300)), source: href)
+        }.unique()
+    }
+
+    private func requireVerified(_ html: HTMLDocument) throws {
         let captcha = raw["antiCrawlerConfig"]
         if captcha["enabled"].flag {
             let detect = captcha["captchaDetectValue"].text.nonEmpty ?? captcha["captchaImage"].text
             let blocked: Bool
             switch captcha["captchaDetectType"].int {
-            case 2: blocked = !detect.isEmpty && String(decoding: data, as: UTF8.self).contains(detect)
+            case 2: blocked = !detect.isEmpty && String(decoding: html.utf8, as: UTF8.self).contains(detect)
             case 3: blocked = false  // No untrusted regular expressions or challenge scripts.
             default: blocked = !detect.isEmpty ? try !html.query(detect, limit: 1).isEmpty : false
             }
-            if blocked { throw MediaError.message("此站点要求网页验证，请更换来源。") }
+            if blocked { throw NetworkFailure(.verify) }
         }
-        let rows = try html.query(selector("searchList"), limit: 500)
-        let title = selector("searchName"), link = selector("searchResult")
-        return try rows.compactMap { row -> RuleHit? in
-            try Task.checkCancellation()
-            let name = html.text(try html.query(title, in: row, limit: 1).first)
-            let href = html.text(try html.query(link, in: row, limit: 1).first, attribute: "href")
-            guard !name.isEmpty, !href.isEmpty, href.utf8.count <= 8192 else { return nil }
-            return RuleHit(title: String(name.prefix(300)), source: href)
-        }.unique()
     }
 
     public func parseRoads(_ data: Data, source: String) throws -> [SourceRoad] {
         if apiChapter { return try apiRoads(JSONValue(data: data), source: source) }
         let html = try HTMLDocument(data)
         defer { withExtendedLifetime(html) {} }
+        try requireVerified(html)
         let rows = try html.query(selector("chapterRoads"), limit: 50)
         let links = selector("chapterResult")
         var roads: [SourceRoad] = []

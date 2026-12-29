@@ -27,6 +27,7 @@ final class AppleEngine: VideoEngine {
     private(set) var ready = false
     private(set) var ended = false
     private(set) var problem: String?
+    private(set) var failure: PlaybackFailure?
     private(set) var buffered: Double = 0
     private(set) var audio: [String] = []
     private(set) var subtitles: [String] = []
@@ -36,6 +37,10 @@ final class AppleEngine: VideoEngine {
     private(set) var hasNetworkStream = false
     var intendsPlayback: Bool { playing || (buffering && wasPlaying && problem == nil) }
     private var requiresReferrer = false
+    private var relay: PlaybackRelay?
+    var usesRelay: Bool { relay != nil }
+
+    func closeRelay() { relay?.stop() }
     var speed: Float = 1 {
         didSet {
             player.defaultRate = speed
@@ -64,6 +69,15 @@ final class AppleEngine: VideoEngine {
     @ObservationIgnored private var observers: [NSKeyValueObservation] = []
     @ObservationIgnored private var notifications: [NSObjectProtocol] = []
     @ObservationIgnored private var timer: Any?
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+    /// The probes retain only weak references after returning from this accessor.
+    var observationTokensForTesting: [(String, AnyObject)] {
+        var tokens: [(String, AnyObject)] = observers.map { ("kvo", $0) }
+        tokens += notifications.map { ("notification", $0 as AnyObject) }
+        if let timer { tokens.append(("periodic", timer as AnyObject)) }
+        return tokens
+    }
+    #endif
     @ObservationIgnored private var groups: [AVMediaCharacteristic: AVMediaSelectionGroup] = [:]
     @ObservationIgnored private var selectionTask: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
@@ -83,14 +97,38 @@ final class AppleEngine: VideoEngine {
 
     func load(_ url: URL, userAgent: String? = nil, referer: String? = nil, resumeAt seconds: Double = 0) {
         stop()
+        guard PlaybackNetwork.allowsSystemPlayer(url, route: CatalogRouting.shared.route) else {
+            fail(.init(.preparing, .init(.policy, proxy: true)))
+            return
+        }
         attach(Self.mediaItem(url, userAgent: userAgent), url: url, referer: referer, resumeAt: seconds)
+    }
+
+    func load(_ relay: PlaybackRelay, for token: PlaybackToken, resumeAt seconds: Double) {
+        stop()
+        guard token == relay.token, relay.epoch == CatalogRouting.shared.snapshot.epoch,
+            let url = relay.localURL
+        else {
+            relay.stop()
+            fail(.init(.preparing, .init(.policy)))
+            return
+        }
+        self.relay = relay
+        let restrictions: AVAssetReferenceRestrictions = [
+            .forbidCrossSiteReference, .forbidLocalReferenceToRemote, .forbidRemoteReferenceToLocal,
+        ]
+        let asset = AVURLAsset(url: url, options: [AVURLAssetReferenceRestrictionsKey: restrictions.rawValue])
+        let item = AVPlayerItem(asset: asset)
+        item.audioTimePitchAlgorithm = .timeDomain
+        attach(item, url: url, referer: nil, resumeAt: seconds)
     }
 
     /// Keep the winning player's loaded segments and decoder. A player item must
     /// never be attached to a second AVPlayer, even briefly.
     func adopt(_ preview: MediaPreview, referer: String?) -> Bool {
         let prepared = preview.player
-        guard preview.layer.isReadyForDisplay, preview.layer.player === prepared,
+        guard PlaybackNetwork.allowsSystemPlayer(preview.url, route: CatalogRouting.shared.route),
+            preview.layer.isReadyForDisplay, preview.layer.player === prepared,
             let item = prepared.currentItem, item.status == .readyToPlay, prepared !== player
         else {
             return false
@@ -116,12 +154,13 @@ final class AppleEngine: VideoEngine {
         generation = key
         // Apple's supported AVURLAsset options do not include arbitrary per-segment request headers.
         requiresReferrer = referer?.nonEmpty != nil
+        if !url.isFileURL { Self.configureBuffer(item, path: CatalogRouting.shared.snapshot.path) }
         hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
         #if DEBUG && os(macOS)
-        player.allowsExternalPlayback = !LocalFiles.verifyingPlayback
+        player.allowsExternalPlayback = relay == nil && !LocalFiles.verifyingPlayback
         if LocalFiles.verifyingPlayback { player.isMuted = true }
         #else
-        player.allowsExternalPlayback = true
+        player.allowsExternalPlayback = relay == nil
         #endif
         player.actionAtItemEnd = .pause
         buffering = true
@@ -160,7 +199,8 @@ final class AppleEngine: VideoEngine {
             { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.generation == key else { return }
-                    self.fail("媒体传输中断，请检查网络或更换线路。")
+                    guard let item = self.player.currentItem else { return }
+                    self.reportFailure(item, at: .segment, key: key)
                 }
             })
         timer = player.addPeriodicTimeObserver(
@@ -170,6 +210,18 @@ final class AppleEngine: VideoEngine {
         }
         if player.currentItem !== item { player.replaceCurrentItem(with: item) }
         applyHeightLimit()
+    }
+
+    private static func configureBuffer(_ item: AVPlayerItem, path: NetworkPathFingerprint?) {
+        item.preferredForwardBufferDuration = PlaybackNetwork.forwardBuffer(
+            path, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+    }
+
+    func updateBuffer(_ path: NetworkPathFingerprint?) {
+        guard let item = player.currentItem, let asset = item.asset as? AVURLAsset, !asset.url.isFileURL else {
+            return
+        }
+        Self.configureBuffer(item, path: path)
     }
 
     private func changedStatus(key: UUID, resumeAt: Double) {
@@ -194,8 +246,7 @@ final class AppleEngine: VideoEngine {
             resolution.inspect(player: player)
             onReady?()
         case .failed:
-            let code = (item.error as NSError?)?.code
-            fail("系统无法播放该媒体。请检查格式、网络或更换来源。" + (code.map { "（\($0)）" } ?? ""))
+            reportFailure(item, at: .preparing, key: key)
         default: break
         }
     }
@@ -218,8 +269,22 @@ final class AppleEngine: VideoEngine {
         if item.presentationSize != .zero { videoSize = item.presentationSize }
         onTick?()
     }
-    private func fail(_ message: String) {
-        problem = message + (requiresReferrer ? " 该规则指定了 Referer，系统播放器无法保证传递该请求头。" : ""); buffering = false;
+    private func reportFailure(_ item: AVPlayerItem, at stage: PlaybackStage, key: UUID) {
+        Task { [weak self] in
+            let cause = await PlaybackFailure.media(item, at: stage)
+            guard let self, self.generation == key, self.player.currentItem === item,
+                self.failure == nil
+            else { return }
+            if let relay = self.relay, relay.epoch != CatalogRouting.shared.snapshot.epoch { return }
+            self.fail(self.relay?.failure ?? cause)
+        }
+    }
+
+    private func fail(_ cause: PlaybackFailure) {
+        closeRelay()
+        failure = cause
+        problem = cause.localizedDescription + (requiresReferrer ? " 该规则指定了 Referer，系统播放器无法保证传递该请求头。" : "");
+        buffering = false;
         playing = false; wasPlaying = false
         player.pause()
         onPlaybackChange?()
@@ -325,6 +390,8 @@ final class AppleEngine: VideoEngine {
 
     func stop() {
         generation = UUID()
+        closeRelay()
+        relay = nil
         pendingSeek = nil
         observers.removeAll()
         for token in notifications { NotificationCenter.default.removeObserver(token) }
@@ -338,7 +405,9 @@ final class AppleEngine: VideoEngine {
         groups = [:]
         audio = []; subtitles = []; audioIndex = nil; subtitleIndex = nil
         suspendedSubtitle = nil; canDisableSubtitles = false
+        requiresReferrer = false
         ready = false; playing = false; ended = false; problem = nil
+        failure = nil
         wasPlaying = false; hasNetworkStream = false
         duration = 0; position = 0; buffered = 0; buffering = false; videoSize = .zero
     }

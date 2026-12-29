@@ -5,6 +5,15 @@ import WebKit
 /// Each resolution uses a new ephemeral web view. Only the app's static script runs in the isolated content world.
 @MainActor
 final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    private let routing: CatalogRouting
+    private var pathChange: Task<Void, Never>?
+    private var epoch: NetworkEpoch?
+
+    init(routing: CatalogRouting = .shared) {
+        self.routing = routing
+        super.init()
+    }
+
     private var continuation: CheckedContinuation<URL, Error>?
     private var webView: WKWebView?
     private var initialNavigation: WKNavigation?
@@ -18,16 +27,31 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     }
 
     func resolve(
-        _ address: URL, userAgent: String? = nil, referer: String? = nil, html: String? = nil
+        _ address: URL, userAgent: String? = nil, referer: String? = nil, html: String? = nil,
+        rule: SourceRule? = nil
     ) async throws -> URL {
         guard WebAddress.allowed(address) else { throw MediaError.badAddress }
+        let snapshot = routing.snapshot
+        guard snapshot.route != .invalid else { throw PlaybackFailure(.page, .init(.policy, proxy: true)) }
         if Self.direct(address), html == nil { return address }
+        let store = try await ProviderWebsite.store(for: rule, address: address, snapshot: snapshot)
+        guard snapshot.epoch == routing.snapshot.epoch else { throw CancellationError() }
+        epoch = snapshot.epoch
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 self.continuation = continuation
                 let config = WKWebViewConfiguration()
-                config.websiteDataStore = .nonPersistent()
+                config.websiteDataStore = store
+                pathChange = Task { [weak self, routing] in
+                    for await _ in routing.changes() {
+                        guard !Task.isCancelled else { return }
+                        if snapshot.epoch != routing.snapshot.epoch {
+                            self?.complete(.failure(CancellationError()))
+                            return
+                        }
+                    }
+                }
                 #if os(iOS)
                 config.allowsInlineMediaPlayback = true
                 #endif
@@ -47,13 +71,15 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
                     initialNavigation = view.loadHTMLString(html, baseURL: address)
                 } else {
                     var req = URLRequest(url: address, timeoutInterval: 15)
-                    if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
+                    if let referer, let from = URL(string: referer), WebAddress.sameOrigin(from, address) {
+                        req.setValue(referer, forHTTPHeaderField: "Referer")
+                    }
                     initialNavigation = view.load(req)
                 }
                 timeout = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(18))
                     guard !Task.isCancelled else { return }
-                    self?.complete(.failure(MediaError.message("页面未提供可播放的视频地址。请尝试另一条线路或使用媒体直链。")))
+                    self?.complete(.failure(PlaybackFailure(.page, NetworkFailure(.pageTimeout))))
                 }
             }
         } onCancel: {
@@ -93,7 +119,8 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     func userContentController(
         _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
     ) {
-        guard message.name == bridge, let value = message.body as? String, value.utf8.count <= 16384,
+        guard message.webView === webView, message.name == bridge, let value = message.body as? String,
+            value.utf8.count <= 16384,
             let url = try? WebAddress.checked(value)
         else { return }
         complete(.success(url))
@@ -106,6 +133,28 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         if url.absoluteString == "about:blank" { return .allow }
         guard WebAddress.allowed(url), navigationAction.targetFrame != nil else { return .cancel }
         if Self.direct(url) {
+            complete(.success(url))
+            return .cancel
+        }
+        return .allow
+    }
+
+    func webView(
+        _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse
+    ) async -> WKNavigationResponsePolicy {
+        guard let response = navigationResponse.response as? HTTPURLResponse else { return .allow }
+        guard let url = response.url, WebAddress.allowed(url) else { return .cancel }
+        guard (200...299).contains(response.statusCode) else {
+            if navigationResponse.isForMainFrame {
+                let reason = NetworkFailure.http(
+                    response.statusCode, retryAfter: response.value(forHTTPHeaderField: "Retry-After"))
+                complete(.failure(PlaybackFailure(.page, reason)))
+            }
+            return .cancel
+        }
+        let mime = response.mimeType?.lowercased() ?? ""
+        if ["application/vnd.apple.mpegurl", "application/x-mpegurl", "video/mp4", "video/quicktime"].contains(mime)
+        {
             complete(.success(url))
             return .cancel
         }
@@ -128,12 +177,22 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         self.continuation = nil
         timeout?.cancel()
         timeout = nil
+        pathChange?.cancel()
+        pathChange = nil
         webView?.configuration.userContentController.removeScriptMessageHandler(
             forName: bridge, contentWorld: .defaultClient)
         webView?.navigationDelegate = nil
         webView?.stopLoading()
         webView = nil
         initialNavigation = nil
-        continuation.resume(with: result)
+        guard epoch == routing.snapshot.epoch else {
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        continuation.resume(
+            with: result.mapError { error in
+                if error is CancellationError { return error }
+                return PlaybackFailure(.page, error: error)
+            })
     }
 }

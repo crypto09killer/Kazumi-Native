@@ -33,6 +33,9 @@ struct MediaPreview {
         onReady: @MainActor () -> Void = {}
     ) async throws -> Self {
         try Task.checkCancellation()
+        guard PlaybackNetwork.allowsSystemPlayer(url, route: CatalogRouting.shared.route) else {
+            throw PlaybackFailure(.preparing, .init(.policy, proxy: true))
+        }
         let item = AppleEngine.mediaItem(url, userAgent: userAgent)
         item.preferredForwardBufferDuration = max(2, 1.5 * target.speed + 0.5)
         if target.heightLimit > 0 {
@@ -61,12 +64,14 @@ struct MediaPreview {
         // A ready item can still be minutes away from displaying video.
         // Measure the actual resume point, including page resolution and seek.
         func waitForMedia() async throws {
-            guard ContinuousClock.now - began < target.budget else { throw URLError(.timedOut) }
-            guard item.status != .failed else { throw MediaError.unexpectedData }
+            guard ContinuousClock.now - began < target.budget else {
+                throw PlaybackFailure(.preparing, error: URLError(.timedOut))
+            }
+            guard item.status != .failed else { throw await PlaybackFailure.media(item, at: .preparing) }
             try await Task.sleep(for: .milliseconds(25))
         }
         while item.status == .unknown { try await waitForMedia() }
-        guard item.status == .readyToPlay else { throw MediaError.unexpectedData }
+        guard item.status == .readyToPlay else { throw await PlaybackFailure.media(item, at: .preparing) }
         #if os(macOS)
         onReady()
         #endif
@@ -80,7 +85,7 @@ struct MediaPreview {
         let point = max(target.position, Double(opening))
         if point > 0 || target.recovering {
             guard SourcePerformance.canResume(at: point, duration: duration, previous: target.previousDuration)
-            else { throw MediaError.unexpectedData }
+            else { throw PlaybackFailure(.matching, .init(.noMatch)) }
         }
         #if os(iOS)
         onReady()
@@ -91,7 +96,7 @@ struct MediaPreview {
         let startup = (displayed - began) / .seconds(1)
         let rates = await rates(for: item, url: url, userAgent: userAgent, recovering: target.recovering)
         try Task.checkCancellation()
-        guard item.status == .readyToPlay else { throw MediaError.unexpectedData }
+        guard item.status == .readyToPlay else { throw await PlaybackFailure.media(item, at: .preparing) }
         keep = true
         return Self(
             player: player, layer: layer, url: url, point: point,
@@ -134,9 +139,9 @@ struct MediaPreview {
         player: AVPlayer, item: AVPlayerItem, layer: AVPlayerLayer, point: Double,
         target: Target, deadline: ContinuousClock.Instant
     ) async throws -> ContinuousClock.Instant {
-        func waitForMedia() async throws {
-            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-            guard item.status != .failed else { throw MediaError.unexpectedData }
+        func waitForMedia(_ stage: PlaybackStage = .firstFrame) async throws {
+            guard ContinuousClock.now < deadline else { throw PlaybackFailure(stage, error: URLError(.timedOut)) }
+            guard item.status != .failed else { throw await PlaybackFailure.media(item, at: stage) }
             try await Task.sleep(for: .milliseconds(20))
         }
         let duration = item.duration.seconds
@@ -154,7 +159,8 @@ struct MediaPreview {
         player.playImmediately(atRate: 1)
         while true {
             try Task.checkCancellation()
-            guard item.status != .failed, seek.finished != false else { throw MediaError.unexpectedData }
+            guard item.status != .failed else { throw await PlaybackFailure.media(item, at: .firstFrame) }
+            guard seek.finished != false else { throw PlaybackFailure(.firstFrame, .init(.decode)) }
             // HLS may report the target before it has loaded that segment.
             // Wait for a completed seek, a running clock and a visible frame.
             let time = item.currentTime().seconds
@@ -172,7 +178,7 @@ struct MediaPreview {
         player.pause()
         if target.recovering {
             let cushion = min(1.5 * target.speed, duration - point - 0.1)
-            while bufferedSeconds(item, at: point) < cushion { try await waitForMedia() }
+            while bufferedSeconds(item, at: point) < cushion { try await waitForMedia(.segment) }
         }
         return displayed
     }
@@ -285,7 +291,9 @@ enum ProgressiveStatistics {
         #if DEBUG && targetEnvironment(simulator)
         if url.scheme == "http", url.host() == "127.0.0.1", url.port == 18374,
             ["/Dusk.mp4", "/Slow.mp4", "/Paced.mp4"].contains(url.path)
-        { return true }
+        {
+            return true
+        }
         #endif
         return WebAddress.allowed(url)
     }
@@ -340,6 +348,7 @@ private final class MediaRangeSample: NSObject, URLSessionDataDelegate, Sendable
     private init(_ chunks: AsyncStream<Int>.Continuation) { self.chunks = chunks }
 
     static func measure(_ url: URL, userAgent: String?) async -> Double? {
+        guard CatalogRouting.shared.route == .system else { return nil }
         let (stream, continuation) = AsyncStream<Int>.makeStream()
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil

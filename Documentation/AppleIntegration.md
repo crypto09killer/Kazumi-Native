@@ -21,10 +21,10 @@
 | Desktop/MacCatalog.swift | 保留桌面目录分页和日期边界，MacCatalogTests 覆盖筛选与游标推进。 |
 | Desktop/MacInput.swift | 保留桌面按键和输入映射，MacInputTests 校验。 |
 | Desktop/MacLayout.swift | 保留桌面尺寸断点，MacLayoutTests 校验。 |
-| Desktop/MacPlaybackProgress.swift | 保留桌面关闭窗口前的进度判定，MacPlaybackProgressTests 检查旧回调和进度保护。 |
+| Playback/PlaybackCheckpoint.swift、Desktop/MacQuitCoordinator.swift | 三端按作品、剧集与请求代次校验保存点，桌面退出协调单独保留。 |
 | Library/TrackingJournal.swift | 保留按账号隔离的同步记录、冲突和删除检测。TrackingTests 及离线双端模拟覆盖取消和重开。 |
 
-应用层复用同一播放会话。整合后的 PlaybackSession.swift 仍有约 1,290 行。下一阶段先记录进度、换线与系统事件的状态转换，再逐项拆分，本轮保留会话边界。手机与平板保留网络、低电量和温控限制下的提前预备策略。Mac 保留试播比较和卡顿恢复两个独立开关。方案 KazumiMacUI-Foreground 需要前台交互，日常无窗口检查不会运行它。
+应用层复用同一播放会话。[播放器拆分前基线](PlaybackBaseline.md)记录三端的释放与断流数据。进度保存使用共享单调时钟，显式暂停、定位、切集和退出可立即写入。手机与平板保留网络、低电量和温控限制下的提前预备策略。Mac 保留试播比较和卡顿恢复两个独立开关。方案 KazumiMacUI-Foreground 需要前台交互，日常无窗口检查不会运行它。
 
 ## 可复现检查
 

@@ -49,6 +49,7 @@ public struct NetworkSnapshot: Equatable, Sendable {
     public fileprivate(set) var epoch = NetworkEpoch()
     public fileprivate(set) var route: CatalogRoute
     public fileprivate(set) var path: NetworkPathFingerprint?
+    public fileprivate(set) var catalogEnabled = true
 }
 
 /// Route and epoch are always captured together, including by synchronous HTTP callers.
@@ -84,6 +85,14 @@ public final class CatalogRouting: Sendable {
                 $0.epoch.generation &+= 1
             }
             $0.path = path
+        }
+    }
+
+    public func setCatalogEnabled(_ enabled: Bool) {
+        update {
+            guard $0.catalogEnabled != enabled else { return }
+            $0.catalogEnabled = enabled
+            $0.epoch.generation &+= 1
         }
     }
 

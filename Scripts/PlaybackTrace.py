@@ -1,0 +1,121 @@
+"""Collect an opt-in trace of an existing Kazumi process, or prepare local acceptance sheets."""
+import argparse
+import csv
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / ".builds" / "PlaybackTraces"
+PLATFORMS = ("phone", "pad", "mac")
+TEMPLATES = {
+    "cpu": "Time Profiler",
+    "memory": "Allocations",
+    "leaks": "Leaks",
+    "power": "Power Profiler",
+    "activity": "Activity Monitor",
+}
+COLUMNS = [
+    "平台", "用例", "网络组", "轮次", "状态", "设备型号", "系统版本", "提交", "构建", "策略版本", "规则版本",
+    "日期", "样本代号", "画质", "备用线路", "首次文字ms", "首图ms", "索引ms", "首帧ms", "首次声音ms",
+    "恢复ms", "进度偏差ms", "实播分钟", "物理内存MiB", "旧对象残留", "卡顿次数", "卡顿秒数", "流量MiB",
+    "电量变化百分点", "能耗指标与单位", "热状态", "失败阶段", "复现步骤或不适用原因", "采集编号",
+]
+
+
+def cases():
+    for network in ("家庭宽带", "异网热点"):
+        for number in range(1, 4):
+            for case in ("N01", "N07"):
+                yield case, network, number
+    for number in (2, 3, 4, 5, 6, 8, 9, 10):
+        yield f"N{number:02}", "故障注入", 1
+    for condition in ("系统代理", "VPN", "指定代理"):
+        yield "出口核对", condition, 1
+    for name, count in (("切集", 30), ("主源断流", 10), ("备用失效", 10)):
+        for number in range(1, count + 1):
+            yield name, "授权夹具", number
+    for minute in range(0, 181, 15):
+        yield "连续播放", "固定网络", minute
+    for case in ("备用开", "备用关", "锁屏", "耳机断开", "跨前后台", "画中画", "平台交互", "退出释放"):
+        yield case, "固定网络", 1
+
+
+def destination():
+    folder = OUTPUT / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    folder.mkdir(parents=True, mode=0o700, exist_ok=False)
+    return folder
+
+
+def sheets():
+    folder = destination()
+    for platform in PLATFORMS:
+        with (folder / f"{platform}.csv").open("x", encoding="utf-8-sig", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(COLUMNS)
+            for case, network, index in cases():
+                row = [platform, case, network, index, "未测"] + [""] * (len(COLUMNS) - 5)
+                if case == "连续播放":
+                    row[3] = f"{index} 分钟"
+                if case in ("备用开", "备用关"):
+                    row[COLUMNS.index("备用线路")] = case[-1]
+                writer.writerow(row)
+    print("待填记录表", folder.relative_to(ROOT))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="三端播放采集。默认预览，不连接设备或启动应用。")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--sheets", action="store_true", help="生成三份待填 CSV")
+    action.add_argument("--templates", action="store_true", help="列出本机 Instruments 模板")
+    action.add_argument("--record", action="store_true", help="附加到已运行的 Kazumi")
+    parser.add_argument("platform", choices=PLATFORMS, nargs="?")
+    parser.add_argument("sample", choices=tuple(TEMPLATES), nargs="?")
+    parser.add_argument("--seconds", type=int, default=120, help="单段 1 至 10800 秒，默认 120")
+    parser.add_argument("--mac-debug", action="store_true", help="选择 Mac 调试进程 KazumiMac")
+    args = parser.parse_args()
+    os.umask(0o077)
+    if args.sheets or args.templates:
+        if args.platform or args.sample or args.mac_debug:
+            parser.error("生成表格或列模板时请省略平台与采集选项。")
+        if args.sheets:
+            sheets()
+            return 0
+        return subprocess.run(["xcrun", "xctrace", "list", "templates"], check=False).returncode
+
+    if not args.platform or not args.sample or not 1 <= args.seconds <= 10800:
+        parser.error("请选择平台和模板，并指定有效的采样秒数。")
+    mobile = args.platform != "mac"
+    if mobile and args.mac_debug:
+        parser.error("--mac-debug 只用于 Mac。")
+    if not mobile and args.sample == "power":
+        parser.error("Mac 请使用 activity 和系统能耗记录，移动端使用 Power Profiler。")
+    command = ["xcrun", "xctrace", "record", "--template", TEMPLATES[args.sample]]
+    if mobile:
+        target = os.environ.get("KAZUMI_TRACE_DEVICE", "").strip()
+        if args.record and (not target or target.startswith("-")):
+            parser.error("请在本机设置 KAZUMI_TRACE_DEVICE 指定已配对的真机。")
+        command.extend(["--device", target if args.record else "<本机环境变量>"])
+    command.extend(["--attach", "KazumiMac" if args.mac_debug else "Kazumi",
+                    "--time-limit", f"{args.seconds}s"])
+    filename = f"{args.platform}-{args.sample}.trace"
+    if not args.record:
+        print("预览", " ".join(shlex.quote(part) for part in command + ["--output", filename]))
+        return 0
+    folder = destination()
+    trace = folder / filename
+    command.extend(["--output", str(trace)])
+    print("仅在本机保存", trace.relative_to(ROOT), flush=True)
+    result = subprocess.run(command, check=False)
+    if result.returncode or not trace.exists():
+        print("采集未完成。保留本机材料，本次不得计入通过。", file=sys.stderr)
+        return result.returncode or 1
+    print("采集完成，请在本机分析并填写去标识的统计结果。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

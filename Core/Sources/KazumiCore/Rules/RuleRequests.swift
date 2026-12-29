@@ -144,5 +144,34 @@ public actor RuleConnections: RuleTransport {
         clients[key] = (new, now)
         return new
     }
+    // Restrict manual verification to the exact rule origin. Domain-wide
+    // cookies, expired state and third-party sign-ins stay in the web view.
+    public func cookies(for rule: SourceRule, at url: URL, epoch: NetworkEpoch) throws -> [HTTPCookie] {
+        guard WebAddress.sameOrigin(rule.base, url) else { return [] }
+        let jar = try client(rule).ruleCookies(epoch: epoch)
+        return Self.scoped(jar.cookies(for: url) ?? [], at: url)
+    }
+
+    @discardableResult
+    public func acceptVerification(
+        _ cookies: [HTTPCookie], for rule: SourceRule, at url: URL, epoch: NetworkEpoch
+    ) throws -> Int {
+        guard WebAddress.sameOrigin(rule.base, url) else { throw NetworkFailure(.policy) }
+        let jar = try client(rule).ruleCookies(epoch: epoch)
+        let values = Self.scoped(cookies, at: url)
+        for cookie in values { jar.setCookie(cookie) }
+        return values.count
+    }
+
+    static func scoped(_ cookies: [HTTPCookie], at url: URL) -> [HTTPCookie] {
+        guard WebAddress.allowed(url), let host = url.host()?.lowercased() else { return [] }
+        let now = Date()
+        return Array(
+            cookies.lazy.filter { cookie in
+                cookie.domain.lowercased() == host && (cookie.expiresDate.map { $0 > now } ?? true)
+                    && cookie.name.utf8.count + cookie.value.utf8.count <= 4096
+            }.prefix(32))
+    }
+
     public func clear() { clients.removeAll() }
 }
