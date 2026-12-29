@@ -141,6 +141,19 @@ final class NetworkIntegrationTests: XCTestCase {
         XCTAssertEqual(proof.0, Data("connect-received".utf8))
     }
 
+    func testSelectedPageResolvesOnlyTheDeclaredRelativeMediaWithoutLoadingIt() async throws {
+        let route = CatalogRouting(.proxy(try CatalogProxy(kind: .http, host: "127.0.0.1", port: 18374)))
+        let page = try WebAddress.checked("https://site.example.org/play/1")
+        let sample = """
+            <html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'">
+            <base href="https://media.example.org/season01/player/"></head>
+            <body><video data-src="http://127.0.0.1/no.m3u8"></video>
+            <video><source data-src="../part.m3u8?episode=1"></video></body></html>
+            """
+        let result = try await PageResolver(routing: route).resolve(page, html: sample)
+        XCTAssertEqual(result.absoluteString, "https://media.example.org/season01/part.m3u8?episode=1")
+    }
+
     func testPageResolverUsesTheConfiguredConnectEndpoint() async throws {
         let root = try XCTUnwrap(URL(string: "http://127.0.0.1:18374/"))
         let check = URLSession(configuration: .ephemeral)

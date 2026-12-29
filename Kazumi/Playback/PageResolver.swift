@@ -22,7 +22,7 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
 
     static func direct(_ url: URL) -> Bool {
         url.isFileURL
-            || ["mp4", "m4v", "mov", "m3u8", "m4a", "mp3", "mpd", "mkv", "webm"].contains(
+            || ["mp4", "m4v", "mov", "m3u8", "m3u", "m4a", "mp3", "mpd", "mkv", "webm"].contains(
                 url.pathExtension.lowercased())
     }
 
@@ -94,8 +94,8 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
             if (!value || seen.has(value)) return;
             try {
               const u = new URL(value, document.baseURI);
-              if (u.protocol !== 'https:' || u.username || u.password) return;
-              if (!media && !/\.(?:m3u8|mp4|m4v|mov)$/i.test(u.pathname)) return;
+              if (u.protocol !== 'https:' || u.username || u.password || u.hash) return;
+              if (!media && !/\.(?:m3u8?|mp4|m4v|mov)$/i.test(u.pathname)) return;
               if (/(?:^|\/)(?:ads?|preroll|vast|advert)(?:[./_-]|$)/i.test(u.pathname)) return;
               seen.add(value);
               window.webkit.messageHandlers.kazumiMedia.postMessage(u.href);
@@ -103,11 +103,13 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
           }
           function scan() {
             for (const v of document.querySelectorAll('video,video source')) {
-              offer(v.currentSrc || v.getAttribute('src'), true);
+              const source = v.currentSrc || v.getAttribute('src');
+              if (source) offer(source, true);
+              else offer(v.getAttribute('data-src'), false);
             }
             for (const f of document.querySelectorAll('iframe[src]')) offer(f.src, false);
             for (const e of performance.getEntriesByType('resource')) {
-              if (e.initiatorType === 'video' || /\.m3u8(?:[?#]|$)/i.test(e.name)) offer(e.name, false);
+              if (e.initiatorType === 'video' || /\.m3u8?(?:[?#]|$)/i.test(e.name)) offer(e.name, false);
             }
           }
           scan();
@@ -121,7 +123,7 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
     ) {
         guard message.webView === webView, message.name == bridge, let value = message.body as? String,
             value.utf8.count <= 16384,
-            let url = try? WebAddress.checked(value)
+            let url = try? WebAddress.checked(value), url.fragment == nil
         else { return }
         complete(.success(url))
     }
@@ -133,6 +135,7 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         if url.absoluteString == "about:blank" { return .allow }
         guard WebAddress.allowed(url), navigationAction.targetFrame != nil else { return .cancel }
         if Self.direct(url) {
+            guard url.fragment == nil else { return .cancel }
             complete(.success(url))
             return .cancel
         }
@@ -155,6 +158,7 @@ final class PageResolver: NSObject, WKNavigationDelegate, WKScriptMessageHandler
         let mime = response.mimeType?.lowercased() ?? ""
         if ["application/vnd.apple.mpegurl", "application/x-mpegurl", "video/mp4", "video/quicktime"].contains(mime)
         {
+            guard url.fragment == nil else { return .cancel }
             complete(.success(url))
             return .cancel
         }
