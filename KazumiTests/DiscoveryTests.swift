@@ -198,10 +198,20 @@ extension DiscoveryTests {
         let feed = Discovery(cache: file, observePath: false, routing: router, fetch: server.fetch)
         await feed.load([.trends], refresh: true)
         XCTAssertEqual(feed.items.trends.first?.id, 180)
+        // A still-valid official section may have been saved separately
+        // after this mirror's partial cache was written.
+        var original = saved
+        let date = Date().addingTimeInterval(-1800)
+        let expiry = Date().addingTimeInterval(120)
+        try original.merge(.shows([Show(id: 8, title: "原站排名")]), for: .ranking, date: date, validUntil: expiry)
+        try JSONEncoder().encode(original).write(to: file, options: .atomic)
         router.observe(.init(status: .unsatisfied, interfaces: []))
         let same = Discovery(cache: file, observePath: false, routing: router, fetch: server.fetch)
-        await same.load([.trends])
+        await same.load([.trends, .ranking])
         XCTAssertEqual(same.items.trends.first?.id, 180)
+        XCTAssertEqual(same.items.ranking.first?.id, 8)
+        XCTAssertFalse(same.items.fresh(.ranking))
+        XCTAssertEqual(same.items.deadlines?[DiscoveryPart.ranking.rawValue], expiry)
         router.setCatalogSources(try .init(mode: .automatic, address: "https://b.example.org/"))
         await same.load([.trends])
         XCTAssertEqual(same.items.trends.first?.id, 7)
@@ -211,6 +221,40 @@ extension DiscoveryTests {
         try await feed.clearDiskCache()
         let usage = try await feed.diskUsage()
         XCTAssertEqual(usage, 0)
+    }
+
+    func testExpiredMirrorDetailAndWrongDayPageDoNotMaskOfflineOriginals() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let routing = CatalogRouting()
+        let cache = CatalogCache(root: folder, routing: routing)
+        let now = Date()
+        let original = Show(id: 7, title: "原站")
+        let mirror = Show(id: 7, title: "镜像")
+        let today = CatalogCursor(.daily, now: now)
+        let yesterday = CatalogCursor(.daily, now: now.addingTimeInterval(-86400))
+        let date = now.addingTimeInterval(-1800)
+        await cache.store(CachedDetail(show: original, episodes: [], date: date))
+        let version = await cache.ticket()
+        await cache.store(
+            CachedCatalog(
+                cursor: today, page: CatalogPage(entries: [CatalogEntry(original)], next: nil), date: date),
+            generation: version.generation)
+        routing.setCatalogSources(try .init(mode: .preferMirror, address: "https://a.example.org/"))
+        await cache.store(
+            CachedDetail(show: mirror, episodes: [], date: now, validUntil: now.addingTimeInterval(60)))
+        await cache.store(
+            CachedCatalog(
+                cursor: yesterday, page: CatalogPage(entries: [CatalogEntry(mirror)], next: nil), date: now),
+            generation: version.generation)
+        routing.observe(.init(status: .unsatisfied, interfaces: []))
+        let early = await cache.detail(7, at: now)
+        let late = await cache.detail(7, at: now.addingTimeInterval(61))
+        let page = await cache.catalog(today)
+        XCTAssertEqual(early?.show.title, mirror.title)
+        XCTAssertEqual(late?.show.title, original.title)
+        XCTAssertEqual(late?.date, date)
+        XCTAssertEqual(page.page?.date, date)
     }
 
     func testOnlineHandoverRecoversFailedSectionOnly() async throws {

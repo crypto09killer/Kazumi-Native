@@ -165,8 +165,37 @@ private actor DiscoveryDisk {
             items.discardExpired()
             return items
         }
-        if let namespace, let saved = load(alternate, scope: namespace) { return saved }
-        return load(file, scope: nil)
+        guard let namespace, var saved = load(alternate, scope: namespace) else {
+            return load(file, scope: nil)
+        }
+        // A mirror can have just one usable chart. Fill other sections from
+        // the official snapshot without relabelling them as freshly loaded.
+        let missing = DiscoveryPart.allCases.filter { !saved.hasContent($0) }
+        guard !missing.isEmpty, let original = load(file, scope: nil) else { return saved }
+        for part in missing where original.hasContent(part) {
+            let key = part.rawValue
+            guard let date = original.updates?[key] ?? original.fetched else { continue }
+            let response: Discovery.Response
+            switch part {
+            case .trends: response = .shows(original.trends)
+            case .season: response = .shows(original.season)
+            case .ranking: response = .shows(original.ranking)
+            case .calendar: response = .days(original.days)
+            #if os(macOS)
+            case .latest:
+                response = .chart(
+                    MacCatalogPage(shows: original.latest ?? [], next: original.cursors?[key] ?? .end))
+            #endif
+            }
+            try? saved.merge(response, for: part, date: date, validUntil: original.deadlines?[key])
+            #if os(macOS)
+            if let cursor = original.cursors?[key] {
+                if saved.cursors == nil { saved.cursors = [:] }
+                saved.cursors?[key] = cursor
+            }
+            #endif
+        }
+        return saved
     }
 
     func write(_ items: DiscoveryItems, revision: Int) {
