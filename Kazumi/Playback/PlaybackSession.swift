@@ -67,13 +67,12 @@ final class PlaybackSession {
     @ObservationIgnored private var noteTask: Task<Void, Never>?
     @ObservationIgnored private var sleepTask: Task<Void, Never>?
     @ObservationIgnored private var timeout: Task<Void, Never>?
-    #if os(macOS)
-    @ObservationIgnored private var checkpoints = MacPlaybackProgress()
-    private var periodicSaveDue: Bool { checkpoints.isDue() }
-    #else
-    @ObservationIgnored private var lastWrite = Date.distantPast
-    private var periodicSaveDue: Bool { Date().timeIntervalSince(lastWrite) > 5 }
-    #endif
+    @ObservationIgnored private var checkpoints: PlaybackCheckpoint
+    var playbackToken: PlaybackToken {
+        PlaybackToken(showID: show.id, episode: track.number, generation: trackGeneration)
+    }
+    func accepts(_ token: PlaybackToken) -> Bool { !closed && token == playbackToken }
+
     private(set) var finished = false
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var wasPlaying = false
@@ -188,11 +187,8 @@ final class PlaybackSession {
         if sleepTime != nil || endOfEpisodeSleep { timer(minutes: nil) }
         controls = true
         updateSystem()
-        if !renderer.playing || periodicSaveDue {
+        if !renderer.playing || checkpoints.isDue {
             save()
-            #if !os(macOS)
-            lastWrite = Date()
-            #endif
         }
     }
 
@@ -248,9 +244,11 @@ final class PlaybackSession {
 
     init(
         queue: Playlist, textStorage: OverlayFiles = .shared, renderer: RendererSession = RendererSession(),
-        resolutionLimit: Duration = .seconds(30), remote: RemotePlayback = RemotePlayback()
+        resolutionLimit: Duration = .seconds(30), remote: RemotePlayback = RemotePlayback(),
+        clock: PlaybackClock = .init()
     ) {
         self.queue = queue
+        checkpoints = PlaybackCheckpoint(clock: clock)
         self.automaticSource = queue.lookup != nil && queue.binding?.requiresExplicitNumbers == true
         self.remote = remote
         self.resolutionLimit = resolutionLimit
@@ -285,18 +283,6 @@ final class PlaybackSession {
         let speed = settings.double(forKey: "defaultSpeed")
         engine.speed = MediaPreferences.speeds.contains(speed) ? Float(speed) : 1
         engine.heightLimit = settings.integer(forKey: "videoHeight")
-        engine.onReady = { [weak self] in self?.didBecomeReady() }
-        engine.onTick = { [weak self] in self?.tick() }
-        engine.onEnd = { [weak self] in self?.didFinish() }
-        engine.onPlaybackChange = { [weak self] in
-            guard let self, !self.closed, !self.renderer.active else { return }
-            if let issue = self.issue {
-                if self.tryNextSource(after: issue) { return }
-                self.together.leave()
-                self.controls = true
-            }
-            self.updateSystem()
-        }
         remote.bind(self)
         open(index, resume: queue.request.restart ? 0 : nil)
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
@@ -308,6 +294,32 @@ final class PlaybackSession {
             overlays.diagnostic(captions, comments)
         }
         #endif
+    }
+
+    private func bindPlaybackEvents() {
+        let token = playbackToken
+        checkpoints.begin(token)
+        engine.onReady = { [weak self] in
+            guard let self, self.accepts(token) else { return }
+            self.didBecomeReady()
+        }
+        engine.onTick = { [weak self] in
+            guard let self, self.accepts(token) else { return }
+            self.tick()
+        }
+        engine.onEnd = { [weak self] in
+            guard let self, self.accepts(token) else { return }
+            self.didFinish()
+        }
+        engine.onPlaybackChange = { [weak self] in
+            guard let self, self.accepts(token), !self.renderer.active else { return }
+            if let issue = self.issue {
+                if self.tryNextSource(after: issue) { return }
+                self.together.leave()
+                self.controls = true
+            }
+            self.updateSystem()
+        }
     }
 
     func open(_ at: Int, resume: Double? = nil, startPlaying: Bool = true, keepChoice: Bool = false) {
@@ -339,6 +351,7 @@ final class PlaybackSession {
         lastInfuseAttemptFailed = false
         engine.stop()
         index = at
+        bindPlaybackEvents()
         overlays.open(
             show: show.id, number: track.number, temporary: queue.isTest,
             restore: UserDefaults.kazumi.playbackEnabled("rememberText"))
@@ -512,11 +525,6 @@ final class PlaybackSession {
         }
         if showingSheet { engine.setPlaying(false); pausedBySheet = playWhenReady }
         if !playWhenReady { engine.setPlaying(false) }
-        #if os(macOS)
-        checkpoints = MacPlaybackProgress()
-        #else
-        lastWrite = .distantPast
-        #endif
         updateSystem()
         armDismissal()
     }
@@ -560,12 +568,9 @@ final class PlaybackSession {
 
     private func tick() {
         guard !closed, !renderer.active, !finished, seeking == nil, engine.ready else { return }
-        if engine.position > 0.5, periodicSaveDue {
+        if engine.position > 0.5, checkpoints.isDue {
             save()
             updateSystem()
-            #if !os(macOS)
-            lastWrite = Date()
-            #endif
         }
         if engine.playing, nextAllowed {
             let policy = timing
@@ -598,24 +603,12 @@ final class PlaybackSession {
         let duration = renderer.active ? renderer.duration : engine.duration
         let done =
             completed || (renderer.active && renderer.state == .stopped && duration > 0 && elapsed >= duration)
-        #if os(macOS)
         guard
             let mark = checkpoints.checkpoint(
-                episode: track.number, elapsed: elapsed, duration: duration, completed: done,
+                for: playbackToken, elapsed: elapsed, duration: duration, completed: done,
                 diagnostic: queue.isTest, ready: engine.ready || renderer.active,
                 closed: closed, finished: finished, previous: entry?.progress[track.number])
         else { return }
-        #else
-        guard !queue.isTest, engine.ready || renderer.active, !closed, !finished || done,
-            elapsed > 0.25 || done
-        else { return }
-        if renderer.active, let old = entry?.progress[track.number],
-            old.elapsed == elapsed, old.duration == duration, old.completed == done
-        {
-            return
-        }
-        let mark = PlaybackMark(episode: track.number, elapsed: elapsed, duration: duration, completed: done)
-        #endif
         model?.edit(show) { $0.record(mark) }
     }
 
@@ -883,6 +876,7 @@ final class PlaybackSession {
         save()
         renderer.invalidate()
         closed = true
+        checkpoints.end()
         watchdog?.cancel()
         cancelRecovery()
         queue.lookup?.cancelPending()
@@ -1024,6 +1018,7 @@ extension PlaybackSession {
         plan.lookup.selected(rule)
         queue.lookup = plan.lookup
         index = fresh.initial
+        if recovering { bindPlaybackEvents() }
         sourcePerformance = preview.performance
         resolvedURL = preview.url
         resolving = false

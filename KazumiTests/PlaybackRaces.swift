@@ -136,6 +136,8 @@ extension PlaybackLab {
         try await Self.wait("换源前未就绪") { session.engine.playing }
         session.play(false)
         session.seek(to: 5)
+        let oldTick = session.engine.onTick
+        let oldEnd = session.engine.onEnd
         session.replace(playlist(source: "迟到线路"))
         try await Self.wait("解析未进入门控") { timeline.waiting(until: deadline) }
         session.select(1, fromBeginning: true)
@@ -145,13 +147,16 @@ extension PlaybackLab {
         try await Self.wait("第二集定位超时") { !session.engine.isSeeking }
         let item = session.engine.player.currentItem
         let old = app.library.entries[show.id]?.progress[1]?.elapsed
+        oldTick?()
+        oldEnd?()
         timeline.advance(.milliseconds(999))
         try Self.check(!delivered, "解析早于指定时点回调")
         timeline.advance(.milliseconds(1))
         try await Self.wait("未投递旧回调") { delivered }
         try await retired.drain()
         try Self.check(
-            cancelled && !session.resolving && session.issue == nil && !session.engine.intendsPlayback
+            cancelled && !session.resolving && !session.finished && session.issue == nil
+                && !session.engine.intendsPlayback
                 && session.track.number == 2 && abs(session.engine.position - 12) < 0.3
                 && session.engine.player.currentItem === item
                 && app.library.entries[show.id]?.progress[1]?.elapsed == old,
