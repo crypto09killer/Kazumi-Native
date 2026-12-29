@@ -20,6 +20,15 @@ public struct RequestBudget: Sendable {
         deadline = clock.now() + duration
     }
 
+    private init(deadline: NetworkClock.Instant, clock: NetworkClock) {
+        self.clock = clock
+        self.deadline = deadline
+    }
+
+    func limited(to duration: Duration) -> Self {
+        Self(deadline: min(deadline, clock.now() + duration), clock: clock)
+    }
+
     var remaining: Duration { max(.zero, clock.now().duration(to: deadline)) }
 
     func check() throws {

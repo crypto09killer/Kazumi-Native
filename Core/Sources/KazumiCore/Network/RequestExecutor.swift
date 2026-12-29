@@ -1,0 +1,176 @@
+import Foundation
+
+struct ValidatedResponse<Value: Sendable>: Sendable {
+    let value: Value
+    var fromNetwork = true
+}
+
+/// Adapters construct candidates from known endpoints and return only validated values.
+/// The executor never copies URL parameters, headers or a body between candidates.
+struct RequestCandidate<Value: Sendable>: Sendable {
+    let host: String
+    let load: @Sendable (NetworkSnapshot, RequestBudget) async throws -> ValidatedResponse<Value>
+}
+
+struct RequestExecutor: Sendable {
+    let routing: CatalogRouting
+    let health: EndpointHealth
+
+    init(routing: CatalogRouting, clock: NetworkClock = NetworkClock()) {
+        self.routing = routing
+        health = EndpointHealth(routing: routing, clock: clock)
+    }
+
+    private enum Event<Value: Sendable>: Sendable {
+        case result(Int, Result<ValidatedResponse<Value>, NetworkFailure>)
+        case hedge, invalidated
+    }
+
+    private struct Attempt {
+        let permit: EndpointHealth.Permit
+        let work: Task<Void, Never>
+        let timer: Task<Void, Never>
+
+        func cancel() {
+            work.cancel()
+            timer.cancel()
+        }
+    }
+
+    /// Use one event stream for completions, timeouts and path changes. A slow or
+    /// non-cooperative cancelled loader has no access to the winning result or to health.
+    func run<Value: Sendable>(
+        _ candidates: [RequestCandidate<Value>], original: URLRequest, category: RequestCategory,
+        service: EndpointHealth.Service, snapshot: NetworkSnapshot, budget: RequestBudget,
+        hedgeAfter: Duration? = nil, lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
+    ) async throws -> Value {
+        try budget.check()
+        guard let origin = original.url, WebAddress.allowed(origin), !candidates.isEmpty,
+            candidates.count <= 3,
+            (candidates.count == 1 && candidates.first?.host == origin.host)
+                || category.allowsAlternates(for: original)
+        else { throw NetworkFailure(.policy) }
+        guard snapshot.route != .invalid else { throw NetworkFailure(.policy, proxy: true) }
+        guard snapshot.path?.status != .unsatisfied else { throw NetworkFailure(.offline) }
+        let proxy = snapshot.route != .system
+        let serial = lowPower || snapshot.path?.constrained == true || snapshot.path?.metered == true
+        let (events, sender) = AsyncStream<Event<Value>>.makeStream()
+        let changes = routing.changes()
+        let observer = Task {
+            for await _ in changes where routing.snapshot.epoch != snapshot.epoch {
+                sender.yield(.invalidated)
+                return
+            }
+        }
+        var hedge: Task<Void, Never>?
+        var active: [Int: Attempt] = [:]
+        defer {
+            sender.finish()
+            observer.cancel()
+            hedge?.cancel()
+            for attempt in active.values { attempt.cancel() }
+        }
+
+        var queue: [(candidate: RequestCandidate<Value>, key: EndpointHealth.Key, date: NetworkClock.Instant?)] = []
+        for candidate in candidates {
+            let key = EndpointHealth.Key(snapshot, category, candidate.host)
+            queue.append((candidate, key, await health.success(key)))
+        }
+        queue.sort { a, b in
+            guard let date = a.date else { return false }
+            return b.date.map { date > $0 } ?? true
+        }
+
+        var capacity = 1
+        var next = 0
+        var lastFailure = NetworkFailure(.connect, proxy: proxy)
+        var iterator = events.makeAsyncIterator()
+        do {
+            while true {
+                try Task.checkCancellation()
+                guard snapshot.epoch == routing.snapshot.epoch else { throw CancellationError() }
+                while active.count < capacity && next < queue.count && budget.remaining > .zero {
+                    let index = next
+                    next += 1
+                    let entry = queue[index]
+                    guard let permit = try await health.acquire(entry.key, service: service) else { continue }
+                    let left = budget.remaining
+                    // Leave at least one slot and a slice of time for the third endpoint.
+                    let duration: Duration
+                    if serial || hedgeAfter == nil {
+                        duration = left / (queue.count - index)
+                    } else {
+                        duration = queue.count - index > 2 ? left * 2 / 3 : left
+                    }
+                    let slice = budget.limited(to: duration)
+                    let work = Task {
+                        do {
+                            try slice.check()
+                            guard routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
+                            let value = try await entry.candidate.load(snapshot, slice)
+                            try slice.check()
+                            sender.yield(.result(index, .success(value)))
+                        } catch {
+                            sender.yield(.result(index, .failure(.classify(error, proxy: proxy))))
+                        }
+                    }
+                    let timer = Task {
+                        do {
+                            try await slice.clock.sleep(slice.deadline)
+                            sender.yield(.result(index, .failure(NetworkFailure(.connect, proxy: proxy))))
+                        } catch {}
+                    }
+                    active[index] = Attempt(permit: permit, work: work, timer: timer)
+                    if hedge == nil, !serial, next < queue.count, let hedgeAfter {
+                        let start = budget.clock.now() + hedgeAfter
+                        hedge = Task {
+                            do {
+                                try await budget.clock.sleep(start)
+                                sender.yield(.hedge)
+                            } catch {}
+                        }
+                    }
+                }
+                guard !active.isEmpty else { throw lastFailure }
+                guard let event = await iterator.next() else { throw CancellationError() }
+                try Task.checkCancellation()
+                guard routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
+                switch event {
+                case .invalidated: throw CancellationError()
+                case .hedge:
+                    capacity = 2
+                case let .result(index, result):
+                    guard let attempt = active.removeValue(forKey: index) else { continue }
+                    attempt.cancel()
+                    switch result {
+                    case .success(let response):
+                        guard budget.remaining > .zero else {
+                            await health.finish(attempt.permit, .ignored, service: service)
+                            throw NetworkFailure(.connect, proxy: proxy)
+                        }
+                        await health.finish(
+                            attempt.permit, response.fromNetwork ? .validated : .ignored, service: service)
+                        for other in active.values {
+                            other.cancel()
+                            await health.finish(other.permit, .ignored, service: service)
+                        }
+                        try Task.checkCancellation()
+                        guard routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
+                        return response.value
+                    case .failure(let failure):
+                        await health.finish(attempt.permit, .failed(failure), service: service)
+                        if failure.kind == .cancelled { throw CancellationError() }
+                        guard failure.permitsAlternate else { throw failure }
+                        lastFailure = failure
+                    }
+                }
+            }
+        } catch {
+            for attempt in active.values {
+                attempt.cancel()
+                await health.finish(attempt.permit, .ignored, service: service)
+            }
+            throw error
+        }
+    }
+}
