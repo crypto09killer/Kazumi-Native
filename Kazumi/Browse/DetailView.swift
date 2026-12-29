@@ -16,6 +16,9 @@ struct DetailView: View {
     @State private var related: [Show] = []
     @State private var loading = true
     @State private var trouble: String?
+    @State private var cachedAt: Date?
+    @State private var refreshing = false
+    @State private var handover = CatalogHandover()
     @State private var expanded = false
     @State private var revision = 0
     @State private var showTiming = false
@@ -91,6 +94,13 @@ struct DetailView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 25) {
                     header(wide: wide)
+                    if let cachedAt {
+                        Label(
+                            "缓存资料 · 更新于 \(cachedAt.formatted(date: .abbreviated, time: .shortened))",
+                            systemImage: "clock"
+                        )
+                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
+                    }
                     if let trouble {
                         HStack(spacing: 14) {
                             Text(trouble).font(.footnote).foregroundStyle(.secondary)
@@ -163,6 +173,9 @@ struct DetailView: View {
             }
         }
         .task(id: revision) { await load() }
+        .onChange(of: app.discovery.epoch) { _, _ in
+            if refreshing || trouble != nil, handover.consume() { revision += 1 }
+        }
         .task(id: show.id) { app.tracking.refreshEpisodes(show.id) }
         .onChange(of: show.isPersonal ? entry?.show : nil) { _, value in
             if let value { show = value; revision += 1 }
@@ -424,7 +437,19 @@ struct DetailView: View {
     }
 
     private func load() async {
-        loading = true; trouble = nil
+        loading = true
+        trouble = nil
+        cachedAt = nil
+        refreshing = true
+        let key = revision
+        handover = CatalogHandover()
+        defer {
+            if revision == key {
+                refreshing = false
+                loading = false
+                if !Task.isCancelled, handover.consume() { revision += 1 }
+            }
+        }
         let id = show.id
         #if DEBUG && targetEnvironment(simulator)
         if PlaybackFixture.usesCatalogPages && show.title.hasPrefix(PlaybackFixture.title + " ") {
@@ -439,82 +464,144 @@ struct DetailView: View {
             episodes = entry.localEpisodes()
             if let catalogID = entry.match?.subjectID {
                 let cache = await CatalogCache.shared.detail(catalogID)
-                guard !Task.isCancelled else { return }
-                if let cache { episodes = entry.localEpisodes(catalog: cache.episodes) }
+                guard !Task.isCancelled, key == revision else { return }
+                if let cache {
+                    episodes = entry.localEpisodes(catalog: cache.episodes)
+                    if CatalogFreshness.state(cache.date, validUntil: cache.validUntil) == .stale {
+                        cachedAt = cache.date
+                    }
+                }
                 do {
                     let catalog = try await CatalogCache.shared.episodeMetadata(catalogID)
                     try Task.checkCancellation()
-                    guard !catalog.isEmpty else { return }
+                    guard key == revision, !catalog.isEmpty else { return }
+                    cachedAt = nil
                     episodes = entry.localEpisodes(catalog: catalog)
                 } catch {
-                    if cache == nil && !Task.isCancelled { trouble = "分集简介暂时不可用，可以照常播放本地视频。" }
+                    if key == revision, cache == nil, !Task.isCancelled { trouble = "分集简介暂时不可用，可以照常播放本地视频。" }
                 }
             }
             return
         }
-        let api = Bangumi.shared
-        if let cached = await CatalogCache.shared.detail(id), !Task.isCancelled {
+        let cache = CatalogCache.shared
+        let ticket = await cache.ticket()
+        let cached = await cache.detail(id)
+        guard !Task.isCancelled, revision == key else { return }
+        if let cached {
             show = cached.show
             if !cached.episodes.isEmpty { episodes = cached.episodes; numbersOnly = false }
             characters = cached.cast ?? []
             staff = cached.staff ?? []
             related = cached.related ?? []
             loading = numbersOnly
+            let fresh = CatalogFreshness.state(cached.date, validUntil: cached.validUntil) == .fresh
+            let creditsFresh = cached.supplementalState() == .fresh
+            if fresh && creditsFresh && revision == 0 && !cached.episodes.isEmpty && cached.cast != nil
+                && cached.staff != nil && cached.related != nil
+            {
+                return
+            }
+            if !fresh || !creditsFresh { cachedAt = min(cached.date, cached.supplementalDate) }
         }
+        let api = Bangumi.shared.scoped()
+        if let epoch = api.operation?.epoch { handover = CatalogHandover(epoch) }
+        let began = Date()
         enum Part: Sendable {
-            case info(Show?), episodes([Episode]?), cast([Credit]?), team([Credit]?), related([Show]?)
+            case info(Show), episodes([Episode]), cast([Credit]), team([Credit]), related([Show])
+            case failed(String, NetworkFailure)
         }
-        await withTaskGroup(of: Part.self) { group in
-            group.addTask { .info(try? await api.detail(id)) }
-            group.addTask { .episodes(try? await api.episodes(id)) }
-            group.addTask { .cast(try? await api.credits(id, staff: false)) }
-            group.addTask { .team(try? await api.credits(id, staff: true)) }
-            group.addTask { .related(try? await api.related(id)) }
-            for await part in group {
-                guard !Task.isCancelled else { group.cancelAll(); return }
-                switch part {
-                case .info(let info):
-                    if let info {
-                        show = info
-                        if (numbersOnly || episodes.isEmpty), let count = info.episodeCount,
-                            (1...5000).contains(count)
-                        {
-                            episodes = Self.ordinals(count); numbersOnly = true
+        struct Response: Sendable {
+            let part: Part
+            let expiry: Date?
+        }
+        let reads: [(String, @Sendable (Bangumi) async throws -> Part)] = [
+            ("作品资料", { .info(try await $0.detail(id)) }),
+            ("分集", { .episodes(try await $0.episodes(id)) }),
+            ("角色", { .cast(try await $0.credits(id, staff: false)) }),
+            ("制作人员", { .team(try await $0.credits(id, staff: true)) }),
+            ("关联作品", { .related(try await $0.related(id)) }),
+        ]
+        var primaryExpiry: Date?
+        var creditsExpiry: Date?
+        var savedPrimary = false
+        var receivedInfo = false
+        var receivedEpisodes = false
+        var cast: [Credit]?
+        var team: [Credit]?
+        var links: [Show]?
+        await withTaskGroup(of: Response.self) { group in
+            var pending = reads[...]
+            let width = api.operation?.serial == true ? 1 : reads.count
+            while !pending.isEmpty || !group.isEmpty {
+                while !pending.isEmpty && (group.isEmpty || width > 1) {
+                    let (name, read) = pending.removeFirst()
+                    group.addTask {
+                        do {
+                            let resource = try api.independentResource()
+                            let part = try await read(resource)
+                            return Response(part: part, expiry: resource.operation?.cacheExpiry)
+                        } catch {
+                            return Response(part: .failed(name, .classify(error)), expiry: nil)
                         }
-                    } else {
-                        trouble = "作品资料未能更新。"
+                    }
+                }
+                guard let response = await group.next(), !Task.isCancelled, key == revision,
+                    api.operation?.current == true
+                else { group.cancelAll(); return }
+                if let limit = response.expiry {
+                    switch response.part {
+                    case .info, .episodes: primaryExpiry = min(primaryExpiry ?? limit, limit)
+                    case .cast, .team, .related: creditsExpiry = min(creditsExpiry ?? limit, limit)
+                    case .failed: break
+                    }
+                }
+                switch response.part {
+                case .info(let info):
+                    receivedInfo = true
+                    show = info
+                    if (numbersOnly || episodes.isEmpty), let count = info.episodeCount, (1...5000).contains(count)
+                    {
+                        episodes = Self.ordinals(count)
+                        numbersOnly = true
                     }
                 case .episodes(let list):
                     loading = false
-                    if let list, !list.isEmpty {
+                    if !list.isEmpty {
                         episodes = list
                         numbersOnly = false
-                    } else if list == nil {
-                        trouble = "分集资料未能更新。"
+                        receivedEpisodes = true
                     }
-                case .cast(let list): if let list { characters = Array(list.prefix(40)) }
-                case .team(let list): if let list { staff = Array(list.prefix(40)) }
-                case .related(let list): if let list { related = Array(list.prefix(80)) }
+                case .cast(let list):
+                    characters = Array(list.prefix(40))
+                    cast = characters
+                case .team(let list):
+                    staff = Array(list.prefix(40))
+                    team = staff
+                case .related(let list):
+                    related = Array(list.prefix(80))
+                    links = related
+                case .failed(let name, let reason):
+                    if reason.kind != .cancelled && trouble == nil {
+                        trouble = name + "未能更新。" + readableError(reason)
+                    }
                 }
-                if !numbersOnly && !episodes.isEmpty {
-                    switch part {
-                    case .info(.some), .episodes(.some):
-                        await cacheDetail()
-                    default: break
-                    }
+                if receivedInfo && receivedEpisodes && !savedPrimary {
+                    // Publish the main record even if a slower supplemental
+                    // request fails, or the viewer navigates away meanwhile.
+                    savedPrimary = true
+                    await cache.store(
+                        CachedDetail(show: show, episodes: episodes, date: began, validUntil: primaryExpiry),
+                        ticket: ticket)
                 }
             }
         }
-        if !Task.isCancelled, !numbersOnly, !episodes.isEmpty { await cacheDetail() }
-    }
-
-    private func cacheDetail() async {
-        await CatalogCache.shared.store(
+        guard !Task.isCancelled, key == revision, api.operation?.current == true, receivedInfo, receivedEpisodes
+        else { return }
+        cachedAt = trouble == nil ? nil : cached?.supplementalDate
+        await cache.store(
             CachedDetail(
-                show: show, episodes: episodes, date: Date(),
-                cast: characters.isEmpty ? nil : characters,
-                staff: staff.isEmpty ? nil : staff,
-                related: related.isEmpty ? nil : related
-            ))
+                show: show, episodes: episodes, date: began, validUntil: primaryExpiry,
+                cast: cast, staff: team, related: links, creditsDate: began, creditsExpiry: creditsExpiry),
+            ticket: ticket)
     }
 }

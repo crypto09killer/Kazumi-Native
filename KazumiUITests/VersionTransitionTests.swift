@@ -4,7 +4,7 @@ import XCTest
 // Only its synthetic library and isolated defaults suite are shared across launches.
 extension KazumiUITests {
     // A sheet or a scrolling form may still be moving when its controls become hittable.
-    private func waitForStationaryControl(_ control: XCUIElement) -> Bool {
+    func waitForStationaryControl(_ control: XCUIElement) -> Bool {
         let deadline = ContinuousClock.now + .seconds(6)
         var previous = CGRect.null
         var since = ContinuousClock.now

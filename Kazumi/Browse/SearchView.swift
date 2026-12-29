@@ -12,7 +12,13 @@ struct SearchView: View {
     @State private var searching = false
     @State private var next: Int?
     @State private var failure: String?
+    @State private var limited = false
+    @State private var localOnly = false
+    @State private var cachedAt: Date?
+    @State private var firstPageDate: Date?
+    @State private var firstPageExpiry: Date?
     @State private var revision = 0
+    @State private var handover = CatalogHandover()
     @State private var submitted = ""
     @State private var showClear = false
     @State private var searchingImage = false
@@ -120,16 +126,30 @@ struct SearchView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .task(id: key) {
-            // A navigation pop starts a new task even when the query has not
-            // changed. Keep every loaded page and its original scroll extent.
+            // A navigation pop preserves all loaded pages while they remain fresh.
             let current = key
-            guard displayed != current else { return }
+            let query = options
+            let changed = displayed?.options != query || displayed?.scope != scope
+            var expired = false
+            if !changed, scope == .catalog, let firstPageDate {
+                switch CatalogFreshness.state(firstPageDate, freshFor: 180, validUntil: firstPageExpiry) {
+                case .fresh: if displayed == current { return }
+                case .stale: cachedAt = firstPageDate
+                case .expired: expired = true
+                }
+            } else if displayed == current {
+                return
+            }
             let token = UUID()
             request = token
-            let query = options
-            if displayed?.options != query || displayed?.scope != scope {
+            if changed || expired {
                 next = nil
                 matches = []
+                limited = false
+                localOnly = false
+                cachedAt = nil
+                firstPageDate = nil
+                firstPageExpiry = nil
                 displayed = nil
             }
             failure = nil
@@ -153,15 +173,25 @@ struct SearchView: View {
                 !Task.isCancelled, current == key, token == request
             {
                 matches = page.items
-                next = page.next
+                limited = page.limited == true
+                firstPageDate = page.date
+                firstPageExpiry = page.validUntil
+                next = limited ? nil : page.next
                 displayed = current
-                if revision == 0 && Date().timeIntervalSince(page.date) < 180 {
+                let state = CatalogFreshness.state(page.date, freshFor: 180, validUntil: page.validUntil)
+                cachedAt = state == .stale ? page.date : nil
+                if revision == 0 && state == .fresh {
                     searching = false
                     return
                 }
             }
             guard !Task.isCancelled, current == key, token == request else { return }
             await load(current, offset: 0)
+        }
+        .onChange(of: app.discovery.epoch) { _, _ in
+            if scope == .catalog, active, searching || failure != nil || localOnly, handover.consume() {
+                revision += 1
+            }
         }
         .task(id: scope == .catalog && !active) {
             if scope == .catalog && !active { await app.discovery.load([.trends]) }
@@ -263,6 +293,17 @@ struct SearchView: View {
     }
 
     @ViewBuilder private var searchResults: some View {
+        if let cachedAt {
+            Text("缓存结果 · 更新于 \(cachedAt.formatted(date: .abbreviated, time: .shortened))")
+                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
+        }
+        if limited {
+            HStack {
+                Text(localOnly ? "精简结果 · 仅匹配本机已有的公开片名" : "精简结果 · 仅按片名匹配")
+                Spacer()
+                Button("重新搜索") { revision += 1 }.disabled(searching)
+            }.font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
+        }
         if !matches.isEmpty {
             PosterWall(shows: matches) { show in
                 [show.year, show.format.nonEmpty].compactMap { $0 }.joined(separator: " · ")
@@ -363,15 +404,17 @@ struct SearchView: View {
         .frame(minHeight: 44).contentShape(Rectangle())
     }
 
-    private func results(_ query: SearchOptions, offset: Int) async throws -> (items: [Show], next: Int?) {
+    private func results(
+        _ query: SearchOptions, offset: Int, api: Bangumi
+    ) async throws -> (items: [Show], next: Int?, limited: Bool) {
         #if DEBUG && targetEnvironment(simulator)
         if PlaybackFixture.usesCatalogPages {
             let items = (1...24).map { Show(id: 700000 + offset + $0, title: "搜索样本 \(offset + $0)") }
-            return (items, offset < 48 ? offset + items.count : nil)
+            return (items, offset < 48 ? offset + items.count : nil, false)
         }
         #endif
-        let page = try await Bangumi.shared.search(query, offset: offset)
-        return (page.items, page.next)
+        let page = try await api.search(query, offset: offset)
+        return (page.items, page.next, page.limited)
     }
 
     private func load(_ current: SearchKey, offset: Int) async {
@@ -381,22 +424,48 @@ struct SearchView: View {
         let query = current.options
         searching = true
         failure = nil
+        let api = Bangumi.shared.scoped()
+        if let epoch = api.operation?.epoch { handover = CatalogHandover(epoch) }
         defer {
-            if current == key, request == token { searching = false }
+            if current == key, request == token {
+                searching = false
+                // The request may notice a handover before SwiftUI observes it.
+                if !Task.isCancelled, handover.consume() { revision += 1 }
+            }
         }
+        let began = Date()
+        let ticket = await CatalogCache.shared.ticket()
         do {
-            let response = try await results(query, offset: offset)
+            let response = try await results(query, offset: offset, api: api)
             try Task.checkCancellation()
-            guard current == key, request == token else { return }
+            guard current == key, request == token, api.operation?.current == true else { return }
+            limited = response.limited
+            localOnly = false
             matches = (offset == 0 ? response.items : matches + response.items).unique()
             next = response.next
             if offset == 0 {
-                let page = CachedSearch(items: matches, next: next, date: Date())
-                Task { await CatalogCache.shared.store(page, for: query) }
+                cachedAt = nil
+                firstPageDate = began
+                firstPageExpiry = api.operation?.cacheExpiry
+                let page = CachedSearch(
+                    limited: limited, items: matches, next: next, date: began,
+                    validUntil: api.operation?.cacheExpiry)
+                await CatalogCache.shared.store(page, for: query, ticket: ticket)
+                guard !Task.isCancelled, current == key, request == token else { return }
             }
         } catch {
             guard !Task.isCancelled, current == key, request == token else { return }
-            failure = readableError(error)
+            let reason = NetworkFailure.classify(error)
+            guard api.operation?.current == true, reason.kind != .cancelled else { return }
+            if offset == 0, matches.isEmpty, query.simpleTitle, reason.transient || reason.kind == .offline {
+                matches = app.discovery.items.matchingTitle(query)
+                if !matches.isEmpty {
+                    limited = true
+                    localOnly = true
+                    next = nil
+                }
+            }
+            if !localOnly || reason.kind != .offline { failure = readableError(error) }
         }
         displayed = current
     }

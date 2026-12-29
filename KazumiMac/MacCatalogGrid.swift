@@ -44,9 +44,9 @@ final class MacCatalogStream {
     @ObservationIgnored private var seen = Set<Int>()
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var work: Task<Void, Never>?
-    @ObservationIgnored private let fetch: Fetch
+    @ObservationIgnored private let fetch: Fetch?
 
-    init(fetch: @escaping Fetch = { try await Bangumi.shared.catalogPage(from: $0) }) {
+    init(fetch: Fetch? = nil) {
         self.fetch = fetch
     }
 
@@ -65,6 +65,11 @@ final class MacCatalogStream {
         loading = false
     }
 
+    func networkChanged() {
+        cancel()
+        issue = nil
+    }
+
     @discardableResult
     func more() -> Task<Void, Never>? {
         guard !loading, cursor != .end else { return nil }
@@ -79,11 +84,18 @@ final class MacCatalogStream {
                 }
             }
             var next = cursor
+            let api = Bangumi.shared.scoped()
             do {
                 // Skip one completely overlapping page after a ranking change.
                 // Don't spin against a service that keeps returning the same data.
                 for _ in 0..<2 {
-                    let page = try await fetch(next)
+                    let page: MacCatalogPage
+                    if let fetch {
+                        page = try await fetch(next)
+                    } else {
+                        page = try await api.catalogPage(from: next)
+                    }
+                    guard api.operation?.current == true else { return }
                     guard let self, !Task.isCancelled, self.generation == key else { return }
                     let lastDate = self.shows.last?.date
                     let additions = page.shows.filter { show in
@@ -98,7 +110,7 @@ final class MacCatalogStream {
                 self?.issue = "暂时没有更多新条目"
             } catch {
                 guard let self, !Task.isCancelled, self.generation == key else { return }
-                self.issue = "未能载入下一页"
+                self.issue = "未能载入下一页。" + readableError(error)
             }
         }
         work = job
@@ -115,21 +127,26 @@ struct MacCatalogGrid: View {
     @Environment(\.macBrowserLayout) private var layout
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var textSize
-    @AppStorage("imageMode") private var mode = "automatic"
+    private var settings = ArtworkNetworkPreferences()
     @State private var visible = Set<Int>()
     @State private var owner = UUID()
 
     private struct Viewport: Equatable {
         let next: MacPosterGrid.Lookahead?
-        let mode: String
+        let options: ArtworkOptions
+        let prefetch: Bool
         let stamp: Date?
+        let epoch: NetworkEpoch
     }
 
     var body: some View {
         let offline = app.discovery.offline
         let grid = MacPosterGrid(layout: layout, accessibility: textSize.isAccessibilitySize)
         let next = !offline && phase == .active ? grid.lookahead(visible: visible, count: stream.shows.count) : nil
-        let window = Viewport(next: next, mode: mode, stamp: app.discovery.items.updates?[chart.part.rawValue])
+        let window = Viewport(
+            next: next, options: settings.options, prefetch: app.discovery.canPrefetchCovers,
+            stamp: app.discovery.items.updates?[chart.part.rawValue],
+            epoch: app.discovery.epoch)
         LazyVGrid(
             columns: [GridItem(.adaptive(minimum: grid.minimum), spacing: grid.spacing, alignment: .top)],
             alignment: .leading, spacing: 20
@@ -148,8 +165,8 @@ struct MacCatalogGrid: View {
                 await ArtworkCache.shared.stopPrefetch(owner: owner)
                 return
             }
-            if next.needsPage && stream.issue == nil { stream.more() }
-            guard !ProcessInfo.processInfo.isLowPowerModeEnabled else {
+            if next.needsPage && stream.issue == nil && !stream.shows.isEmpty { stream.more() }
+            guard window.prefetch, !ProcessInfo.processInfo.isLowPowerModeEnabled else {
                 await ArtworkCache.shared.stopPrefetch(owner: owner)
                 return
             }
@@ -157,7 +174,9 @@ struct MacCatalogGrid: View {
             try? await Task.sleep(for: .milliseconds(65))
             guard !Task.isCancelled, next.covers.upperBound <= stream.shows.count else { return }
             let urls = stream.shows[next.covers].compactMap(\.posterURL)
-            await ArtworkCache.shared.prefetch(urls, mode: mode, owner: owner)
+            await ArtworkCache.shared.prefetch(
+                urls, mode: window.options.mode, permitted: window.options.permitted, owner: owner,
+                epoch: window.epoch)
         }
         .onDisappear {
             stream.cancel()
@@ -194,6 +213,12 @@ struct MacChartPage: View {
         let discovery = app.discovery
         ScrollView {
             VStack(spacing: 18) {
+                if let date = discovery.items.oldestStaleDate([chart.part]) {
+                    Label(
+                        "缓存内容 · 更新于 \(date.formatted(date: .abbreviated, time: .shortened))", systemImage: "clock"
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
+                }
                 if let issue = discovery.issue([chart.part]) {
                     Button("更新失败，点按重试", systemImage: "arrow.clockwise") {
                         Task { await discovery.retry([chart.part]) }
@@ -202,6 +227,7 @@ struct MacChartPage: View {
                 MacCatalogGrid(chart: chart, stream: discovery.stream(chart))
             }.padding(.vertical, 16)
         }
+        .task(id: chart) { await discovery.load([chart.part]) }
         .navigationTitle(chart.title)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

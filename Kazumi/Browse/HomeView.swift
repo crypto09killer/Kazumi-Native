@@ -142,6 +142,13 @@ struct HomeView: View {
                     Label("当前离线，显示上次更新的内容", systemImage: "wifi.slash")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
                 }
+                if let date = feed.oldestStaleDate(parts) {
+                    Label(
+                        "部分内容来自缓存，最早更新于 \(date.formatted(date: .abbreviated, time: .shortened))",
+                        systemImage: "clock"
+                    )
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
+                }
                 ForEach(content.rows) { row in
                     switch row {
                     case .resume:
@@ -281,10 +288,10 @@ struct HomeView: View {
         .task(id: parts) { await app.discovery.load(parts) }
         #else
         .task(id: parts) {
-            // Popping a detail must not shuffle the shelves or change the
-            // scroll extent, even if the visit outlasted the network cache.
+            // Returning to fresh shelves must preserve their scroll extent.
+            // Discovery refreshes only the sections that have actually aged out.
             if loadedParts == nil { updateDay() }
-            guard loadedParts != parts || parts.contains(where: { !feed.hasContent($0) }) else { return }
+            guard loadedParts != parts || parts.contains(where: { !feed.fresh($0) }) else { return }
             await app.discovery.load(parts)
             if !Task.isCancelled { loadedParts = parts }
         }

@@ -162,6 +162,74 @@ final class KazumiUITests: XCTestCase {
         capture("About")
     }
 
+    func testPublicArtworkPermissionAndProxyAreIndependent() {
+        let key = UUID().uuidString
+        func open() -> XCUIApplication {
+            let app = launch(["-TestRunId", key, "-fixtureSources", "-fixtureCatalog", "-fixtureHomeRotation"])
+            tap(app.buttons["settings"].firstMatch, "设置", timeout: 20)
+            let network = app.buttons["settingsNetwork"].firstMatch
+            if !network.isHittable { app.swipeUp() }
+            tap(network, "网络设置")
+            return app
+        }
+        func checkProxy(_ app: XCUIApplication) {
+            let proxy = app.buttons["catalogProxy"].firstMatch
+            XCTAssertTrue(proxy.waitForExistence(timeout: 8))
+            XCTAssertTrue((proxy.label + (proxy.value as? String ?? "")).contains("跟随系统"))
+        }
+        func changePermission(_ app: XCUIApplication, from expected: String) {
+            let permission = app.switches["publicImageAcceleration"].firstMatch
+            XCTAssertTrue(permission.waitForExistence(timeout: 8))
+            XCTAssertEqual(permission.value as? String, expected)
+            let control = permission.switches.firstMatch
+            let inner = control.exists
+            XCTAssertTrue(waitForStationaryControl(inner ? control : permission), "图片设置仍在移动")
+            if inner {
+                control.tap()
+            } else if permission.frame.width < 96 {
+                permission.tap()
+            } else {
+                permission.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            }
+            let value = expected == "0" ? "1" : "0"
+            let changed = app.switches.matching(
+                NSPredicate(format: "identifier == %@ AND value == %@", "publicImageAcceleration", value)
+            ).firstMatch
+            XCTAssertTrue(changed.waitForExistence(timeout: 5), "公开图片授权开关没有改变")
+        }
+
+        let app = open()
+        checkProxy(app)
+        XCTAssertTrue(app.descendants(matching: .any)["imageOriginalOnly"].firstMatch.waitForExistence(timeout: 5))
+        capture("NetworkOriginalOnly")
+        changePermission(app, from: "0")
+        let picker = app.descendants(matching: .any)["imageLoadingMode"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue((picker.label + (picker.value as? String ?? "")).contains("自动"))
+        capture("NetworkArtwork")
+        picker.tap()
+        tap(app.buttons["仅原图"].firstMatch, "仅原图")
+        let selected = app.descendants(matching: .any).matching(
+            NSPredicate(
+                format: "identifier == %@ AND (value CONTAINS %@ OR label CONTAINS %@)", "imageLoadingMode", "仅原图",
+                "仅原图")
+        ).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        checkProxy(app)
+        app.terminate()
+
+        let reopened = open()
+        let kept = reopened.descendants(matching: .any)["imageLoadingMode"].firstMatch
+        XCTAssertTrue(kept.waitForExistence(timeout: 5))
+        XCTAssertTrue((kept.label + (kept.value as? String ?? "")).contains("仅原图"))
+        changePermission(reopened, from: "1")
+        XCTAssertTrue(kept.waitForNonExistence(timeout: 5))
+        let plain = reopened.descendants(matching: .any)["imageOriginalOnly"].firstMatch
+        XCTAssertTrue(plain.waitForExistence(timeout: 5))
+        XCTAssertTrue((plain.label + (plain.value as? String ?? "")).contains("仅原图"))
+        checkProxy(reopened)
+    }
+
     func testPublicNetworkSettings() {
         let app = launch(["-TestRunId", UUID().uuidString])
         tap(app.buttons["settings"].firstMatch, "设置", timeout: 20)

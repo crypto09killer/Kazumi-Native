@@ -6,6 +6,9 @@ struct RuleCatalogPage: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
     @AppStorage("ruleRepository") private var source = ""
+    @AppStorage("allowReviewedRuleMirrors") private var allowMirrors = false
+    @State private var forceRefresh = false
+    @State private var indexStatus: String?
     @State private var repository: (any RuleCatalogProviding)?
     @State private var index: [CatalogRule] = []
     @State private var loading = true
@@ -30,6 +33,12 @@ struct RuleCatalogPage: View {
         query.trimmed.isEmpty ? index : index.filter { $0.name.localizedCaseInsensitiveContains(query.trimmed) }
     }
     private var store: RuleStore { app.ruleStore }
+    private var usesDefault: Bool {
+        #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+        if CatalogFixture.active { return false }
+        #endif
+        return source.trimmed.isEmpty || source.trimmed == RuleRepository.official
+    }
     private var repositoryName: String {
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if CatalogFixture.active { return "本机测试仓库" }
@@ -46,6 +55,16 @@ struct RuleCatalogPage: View {
                 } label: {
                     LabeledContent("仓库地址", value: repositoryName)
                 }.disabled(installer.busy)
+                if usesDefault {
+                    Toggle("允许已核验的规则备用入口", isOn: $allowMirrors)
+                        .disabled(installer.busy || confirmation != nil)
+                    Text("允许向 GitCode 和 jsDelivr 请求公开索引和文件名。备用入口只接受本版应用核验过的版本，上游更新后可能暂时仅 GitHub Raw 可用。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if let indexStatus { Text(indexStatus).font(.footnote).foregroundStyle(.secondary) }
+                    if !loading && repository != nil {
+                        Button("刷新规则索引") { reloadIndex() }.disabled(installer.busy)
+                    }
+                }
                 if !loading, let repository, !index.isEmpty {
                     batchControls(repository)
                 }
@@ -63,7 +82,7 @@ struct RuleCatalogPage: View {
                 ProgressView("正在获取索引")
             } else if let loadError {
                 Text(loadError).foregroundStyle(.secondary)
-                Button("重试") { revision = UUID() }
+                Button("重试") { reloadIndex() }
             } else if let repository {
                 if let result = installer.result, result.displaySummary {
                     report(result, repository: repository)
@@ -101,8 +120,24 @@ struct RuleCatalogPage: View {
         .navigationDestination(item: $selected) { item in
             if let repository { CatalogInstall(item: item, repository: repository) }
         }
+        .onChange(of: allowMirrors) { _, _ in
+            guard usesDefault else { return }
+            selected = nil
+            confirmation = nil
+            CatalogRouting.shared.resetHealth()
+            reloadIndex()
+        }
+        .onChange(of: source) { _, _ in
+            if let ownedPlan, installer.active?.id == ownedPlan { installer.cancel() }
+            confirmation = nil
+            selected = nil
+            indexStatus = nil
+            reloadIndex()
+        }
         .task(id: revision) { if repository == nil || loading { await load() } }
-        .refreshable { await load() }
+        .refreshable {
+            forceRefresh = true; await load()
+        }
         .onChange(of: installer.busy) { _, busy in
             if !busy && repository == nil && loading { revision = UUID() }
         }
@@ -129,10 +164,7 @@ struct RuleCatalogPage: View {
             Button("保存") {
                 do {
                     _ = try RuleRepository(address)
-                    source = address.trimmed
-                    repository = nil
-                    index = []
-                    revision = UUID()
+                    if source == address.trimmed { reloadIndex() } else { source = address.trimmed }
                 } catch { self.error = readableError(error) }
             }
         } message: {
@@ -148,7 +180,7 @@ struct RuleCatalogPage: View {
             }
         } message: { plan in
             Text(
-                "将从 \(plan.base.absoluteString) \(plan.kind.rawValue) \(plan.items.count) 条规则。\n\n仅下载并校验规则文件。新规则可用时将启用，更新若改变目标域名会暂停使用。"
+                "将从 \(repositoryName) \(plan.kind.rawValue) \(plan.items.count) 条规则。\n\n仅下载并校验规则文件。新规则可用时将启用，更新若改变目标域名会暂停使用。"
             )
         }
         .statusMessage($error)
@@ -228,7 +260,19 @@ struct RuleCatalogPage: View {
         #endif
         if installer.run(plan, repository: repository, store: store) != nil {
             ownedPlan = plan.id
+        } else {
+            error = "未能开始安装，请检查仓库或稍后重试。"
         }
+    }
+
+    private func reloadIndex() {
+        loading = true
+        ticket = UUID()
+        repository = nil
+        index = []
+        indexStatus = nil
+        forceRefresh = true
+        revision = UUID()
     }
 
     private func load() async {
@@ -242,20 +286,32 @@ struct RuleCatalogPage: View {
         do {
             let provider: any RuleCatalogProviding
             #if DEBUG && (targetEnvironment(simulator) || os(macOS))
-            if CatalogFixture.active { provider = CatalogFixture() } else { provider = try RuleRepository(source) }
+            if CatalogFixture.active {
+                provider = CatalogFixture()
+            } else {
+                provider = try RuleRepository.configured(source, refresh: forceRefresh)
+            }
             #else
-            provider = try RuleRepository(source)
+            provider = try RuleRepository.configured(source, refresh: forceRefresh)
             #endif
             let snapshot = try await provider.catalog()
             guard !Task.isCancelled, ticket == request else { return }
+            forceRefresh = false
+            if let date = snapshot.fetchedAt, let host = snapshot.source {
+                let state = snapshot.cached ? "缓存" : "已更新"
+                let stamp = date.formatted(date: .abbreviated, time: .shortened)
+                let notice = snapshot.refreshFailure.map { "。刷新失败，" + readableError($0) } ?? ""
+                indexStatus = "\(host) · \(state) · \(stamp)\(notice)"
+            }
             repository = provider
             index = snapshot.rules
             invalidCount = snapshot.invalidCount
         } catch {
             guard !Task.isCancelled, ticket == request else { return }
+            indexStatus = nil
             repository = nil
             index = []
-            loadError = readableError(error)
+            loadError = error is CancellationError ? "网络已更改，请重新获取索引。" : "规则索引读取失败。" + readableError(error)
         }
     }
 }
