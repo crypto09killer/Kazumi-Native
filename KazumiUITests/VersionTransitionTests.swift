@@ -3,8 +3,8 @@ import XCTest
 // A dedicated runner installs each version on the same disposable simulator.
 // Only its synthetic library and isolated defaults suite are shared across launches.
 extension KazumiUITests {
-    // A scrolling form can absorb a tap even when its switch is already hittable.
-    private func waitForStationarySwitch(_ control: XCUIElement) -> Bool {
+    // A sheet or a scrolling form may still be moving when its controls become hittable.
+    private func waitForStationaryControl(_ control: XCUIElement) -> Bool {
         let deadline = ContinuousClock.now + .seconds(6)
         var previous = CGRect.null
         var since = ContinuousClock.now
@@ -33,7 +33,12 @@ extension KazumiUITests {
 
         func readSetting() -> XCUIElement {
             tap(app.buttons["settings"].firstMatch, "设置", timeout: 32)
-            tap(app.buttons["settingsPlayer"].firstMatch, "播放设置")
+            let player = app.buttons["settingsPlayer"].firstMatch
+            XCTAssertTrue(player.waitForExistence(timeout: 8), "找不到播放设置")
+            XCTAssertTrue(waitForStationaryControl(player), "播放设置入口尚未稳定")
+            player.tap()
+            let audio = app.buttons["preferredAudio"].firstMatch
+            XCTAssertTrue(audio.waitForExistence(timeout: 8), "未进入播放设置页")
             let setting = app.switches["showPlaybackInfo"].firstMatch
             for _ in 0..<5 {
                 if setting.exists && setting.isHittable { break }
@@ -51,7 +56,7 @@ extension KazumiUITests {
             // SwiftUI may expose the system control inside a row that is also a switch.
             let control = setting.switches.firstMatch
             let hasControl = control.exists
-            XCTAssertTrue(waitForStationarySwitch(hasControl ? control : setting), "旧版播放设置未停止滚动")
+            XCTAssertTrue(waitForStationaryControl(hasControl ? control : setting), "旧版播放设置未停止滚动")
             if hasControl {
                 control.tap()
             } else {
