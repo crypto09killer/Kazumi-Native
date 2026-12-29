@@ -149,7 +149,10 @@ struct CatalogProxySettings: View {
             Section("适用范围") {
                 Label("公开番剧资料、海报和规则的网络请求", systemImage: "checkmark.circle")
                 Label("视频页面使用按站点隔离的临时会话。账号、同步与个人媒体服务另按系统设置连接。", systemImage: "info.circle")
-                Label("指定代理下，不能验证出口的网络视频和系统下载会停用。已下载内容和本地文件仍可播放。", systemImage: "lock.shield")
+                Label(
+                    "指定代理下仅支持已授权的同站 HLS 点播。播放时通过本机临时端口传输，关闭投屏与外部播放。跨站分片、加密清单和无法确认代理出口的视频会停止。",
+                    systemImage: "lock.shield")
+                Label("系统下载无法保证代理出口，启用指定代理会停止未完成的下载。本地文件和已下载剧集仍可播放。", systemImage: "arrow.down.circle")
                     .foregroundStyle(.secondary)
             }.font(.subheadline)
         }

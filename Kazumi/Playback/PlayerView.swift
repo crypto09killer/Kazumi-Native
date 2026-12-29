@@ -205,7 +205,7 @@ struct PlayerView: View {
                                 }
                             }
                     case .sources:
-                        SourcePicker(request: session.request) { queue in
+                        SourcePicker(request: session.request, playback: session) { queue in
                             sheet = nil; session.replace(queue)
                         }
                     }

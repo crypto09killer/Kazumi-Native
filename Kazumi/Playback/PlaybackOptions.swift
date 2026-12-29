@@ -65,7 +65,7 @@ struct PlaybackOptions: View {
                         }.accessibilityIdentifier("switchRoad")
                     }
                     NavigationLink {
-                        SourcePicker(request: session.request) { fresh in
+                        SourcePicker(request: session.request, playback: session) { fresh in
                             dismiss(); session.replace(fresh)
                         }
                     } label: {

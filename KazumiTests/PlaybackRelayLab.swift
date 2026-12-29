@@ -1,0 +1,102 @@
+#if DEBUG && (targetEnvironment(simulator) || os(macOS))
+import AVFoundation
+import Foundation
+import Synchronization
+@testable import Kazumi
+@testable import KazumiCore
+
+/// The trusted upstream is replaced, but the player, listener, HTTP framing,
+/// playlist parser and all AVFoundation selection/seek operations are real.
+private final class OwnedHLS: HLSFetching {
+    let read: @Sendable (String) async throws -> Data
+    let visited = Mutex<Set<String>>([])
+    let closed = Mutex(false)
+
+    init(_ read: @escaping @Sendable (String) async throws -> Data) { self.read = read }
+
+    func send(_ request: URLRequest, limit: Int) async throws -> HLSResponse {
+        guard !closed.withLock({ $0 }), let url = request.url, url.host() == PlaybackFixture.host,
+            request.httpMethod == "GET", url.scheme == "https", url.path == "/" + url.lastPathComponent,
+            request.value(forHTTPHeaderField: "Referer") == "https://" + PlaybackFixture.host + "/",
+            request.value(forHTTPHeaderField: "Origin") == "https://" + PlaybackFixture.host,
+            request.value(forHTTPHeaderField: "User-Agent") == "KazumiFixture/1.0",
+            request.value(forHTTPHeaderField: "Authorization") == nil,
+            request.value(forHTTPHeaderField: "Cookie") == nil,
+            ["m3u8", "mp4", "m4s", "vtt"].contains(url.pathExtension)
+        else { throw PlaybackProbeFailure("测试来源收到错误的地址或请求头") }
+        let data = try await read(url.lastPathComponent)
+        guard data.count <= limit else { throw MediaError.tooLarge }
+        _ = visited.withLock { $0.insert(url.lastPathComponent) }
+        return HLSResponse(data: data, status: 200)
+    }
+
+    func stop() { closed.withLock { $0 = true } }
+}
+
+extension PlaybackLab {
+    func relayPlayback(read: @escaping @Sendable (String) async throws -> Data) async throws {
+        var fields = try PlaybackFixture.makeRule("本机分轨").raw.object
+        let base = "https://" + PlaybackFixture.host + "/"
+        fields["referer"] = .string(base)
+        fields["userAgent"] = .string("KazumiFixture/1.0")
+        let rule = try SourceRule(.object(fields))
+        try app.ruleStore.install([rule])
+        let url = try WebAddress.checked(base + "Tracks.m3u8")
+        let tracks = [
+            PlayTrack(number: 1, name: "测试分轨", url: url, rule: rule, provider: rule.name),
+            PlayTrack(number: 2, name: "本地文件", url: sample, rule: nil, provider: "本机"),
+        ]
+        let queue = Playlist(request: PlayRequest(show), tracks: tracks, initial: 0)
+        let fixture = OwnedHLS(read)
+        let session = PlaybackSession(
+            queue: queue,
+            openRelay: { grant in
+                try await PlaybackRelay.open(origin: HLSOrigin(grant: grant, routing: .shared, client: fixture))
+            })
+        let engine = session.engine
+        engine.player.isMuted = true
+        defer { session.stop() }
+        #if os(macOS)
+        let host = MacVideoLayerHost()
+        let container = CALayer()
+        container.bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
+        host.display(engine.surface, player: engine.player, in: container, fill: false)
+        defer { host.detach() }
+        #else
+        engine.surface.player = engine.player
+        #endif
+        session.start(app)
+        try await Self.wait("未进入受控播放", timeout: .seconds(12)) {
+            session.issue != nil || (engine.playing && engine.subtitles.count == 2 && engine.audio.count == 2)
+        }
+        if let failure = session.failure {
+            throw PlaybackProbeFailure("回环失败 " + failure.stage.rawValue + " " + failure.reason.kind.rawValue)
+        }
+        guard engine.usesRelay, !session.allowsExport, session.castURL == nil,
+            !engine.player.allowsExternalPlayback,
+            let asset = engine.player.currentItem?.asset as? AVURLAsset, asset.url.host() == "127.0.0.1",
+            session.resolvedURL == url
+        else { throw PlaybackProbeFailure("媒体出口或外发边界错误") }
+        engine.select(1, subtitles: false)
+        engine.select(0, subtitles: true)
+        session.seek(to: 8)
+        try await Self.wait("定位后未播放音轨与字幕") {
+            !engine.isSeeking && engine.position > 8 && engine.audioIndex == 1 && engine.subtitleIndex == 0
+        }
+        let frame = try await Self.decodedTime(engine, after: 8)
+        try await Self.wait("回环未收到独立音轨、视频与字幕请求") {
+            let paths = fixture.visited.withLock { $0 }
+            return paths.contains("init.mp4") && paths.contains("silence.mp4")
+                && paths.contains(where: { $0.hasPrefix("audio") && $0.hasSuffix(".m4s") })
+                && paths.contains(where: { $0.hasSuffix(".vtt") })
+        }
+        let old = session.playbackToken
+        session.select(1, fromBeginning: true)
+        try await Self.wait("切集后本地文件未播放") { session.engine.playing && session.track.number == 2 }
+        try Self.check(
+            !session.accepts(old) && !engine.usesRelay && fixture.closed.withLock { $0 },
+            "旧回环未随切集注销")
+        print("KAZUMI_RELAY decoded=\(frame) audio=2 text=2 scoped=1 retired=1")
+    }
+}
+#endif

@@ -33,6 +33,7 @@ final class SourceSelection {
     /// Do not repeat an 18 second web resolution if that same page already
     /// timed out during the race. A decoded runner-up can remain paused.
     private(set) var resolvedSeed = false
+    private(set) var relaySeedURL: URL?
     private(set) var runnerUp: Candidate?
     private(set) var interruptedSeek: Playlist?
     private(set) var attempted: Set<Route> = []
@@ -145,6 +146,15 @@ final class SourceSelection {
         }
         guard work.valid, !Task.isCancelled, search.permits(rule), !excluded.contains(url), !seen.contains(url)
         else { return nil }
+        // A relay may only be opened for the selected item. Do not send a
+        // speculative direct request when the site requires scoped headers.
+        if rule.referrer != nil && ["m3u8", "m3u"].contains(url.pathExtension.lowercased()) {
+            if queue.id == seed && !target.recovering {
+                relaySeedURL = url
+                resolvedSeed = true
+            }
+            return nil
+        }
         guard work.claim(track) else { deferredWarm = queue; return nil }
         seen.insert(url)
         if queue.id == seed { resolvedSeed = true }

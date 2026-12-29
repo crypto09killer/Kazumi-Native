@@ -1,3 +1,4 @@
+import AVFoundation
 import KazumiCore
 import SwiftUI
 
@@ -40,8 +41,78 @@ struct SourceLookupProgress: View {
     }
 }
 
+/// Reuse only evidence from the current episode. Opening the picker must
+/// never trigger another matching or media request.
+private struct PlaybackSources: View {
+    let session: PlaybackSession
+    let choose: (Playlist) -> Void
+
+    var body: some View {
+        Section("当前来源") {
+            let size = session.engine.surface.isReadyForDisplay ? resolution(session.engine.player) : nil
+            Label(label(session.track, size), systemImage: "play.rectangle")
+            if let failure = session.failure {
+                Text(failure.localizedDescription).font(.footnote).foregroundStyle(.secondary)
+                Button("重试当前来源") {
+                    choose(
+                        Playlist(
+                            request: session.request, tracks: session.queue.tracks, initial: session.index,
+                            binding: session.queue.binding, roads: session.queue.roads))
+                }
+            }
+        }
+        #if os(iOS)
+        if let candidate = recent {
+            Section {
+                Button {
+                    guard let current = recent, current.queue.id == candidate.queue.id else {
+                        session.notice = "试播结果已过期，请重新选择来源。"
+                        return
+                    }
+                    var manual = current.queue
+                    manual.lookup = nil
+                    choose(manual)
+                } label: {
+                    let track = candidate.queue.tracks[candidate.queue.initial]
+                    Label(label(track, resolution(candidate.preview.player)), systemImage: "rectangle.stack")
+                }
+                .accessibilityIdentifier("selectPreviewedSource")
+            } header: {
+                Text("本集最近试播")
+            } footer: {
+                Text("已静音解码出画面，声音需在播放时确认。")
+            }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private var recent: SourceSelection.Candidate? {
+        guard session.canAutoSelect, session.mayPrepareStandby, let candidate = session.standby.recent,
+            candidate.queue.show.id == session.show.id
+        else { return nil }
+        let track = candidate.queue.tracks[candidate.queue.initial]
+        guard track.number == session.track.number, let rule = track.rule, session.permitsRule(rule)
+        else { return nil }
+        return candidate
+    }
+    #endif
+
+    private func label(_ track: PlayTrack, _ size: String?) -> String {
+        track.provider + (size.map { " · " + $0 } ?? "")
+    }
+
+    private func resolution(_ player: AVPlayer) -> String? {
+        guard let size = player.currentItem?.presentationSize,
+            (1...65536).contains(size.width), (1...65536).contains(size.height)
+        else { return nil }
+        return "\(Int(size.width.rounded())) × \(Int(size.height.rounded()))"
+    }
+}
+
 struct SourcePicker: View {
     let request: PlayRequest
+    var playback: PlaybackSession? = nil
     let choose: (Playlist) -> Void
     @Environment(AppModel.self) private var app
     @State private var alias = ""
@@ -86,6 +157,9 @@ struct SourcePicker: View {
                         app.playAfterSetup(request)
                     }.accessibilityIdentifier("playAfterSourceSetup")
                 }
+            }
+            if let playback {
+                PlaybackSources(session: playback, choose: choose)
             }
             if keyword == request.show.title {
                 let suggestions = request.suggestions.filter { available.contains($0.rule) }

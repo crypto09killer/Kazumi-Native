@@ -2,8 +2,8 @@
 import Foundation
 import XCTest
 
-@MainActor final class PlaybackSafetyTests: XCTestCase {
-    private func run(_ work: (PlaybackLab) async throws -> Void) async throws {
+extension PlaybackLab {
+    static func withSample(_ work: (PlaybackLab) async throws -> Void) async throws {
         let sample = try XCTUnwrap(Bundle.main.url(forResource: "Dusk", withExtension: "mp4"))
         let lab = try PlaybackLab(sample: sample)
         do {
@@ -16,16 +16,19 @@ import XCTest
         try await lab.clean()
     }
 
+}
+
+@MainActor final class PlaybackSafetyTests: XCTestCase {
     func testThirtySwitchesRetireTheirItemsObserversAndSessions() async throws {
-        try await run { try await $0.switchThirty() }
+        try await PlaybackLab.withSample { try await $0.switchThirty() }
     }
 
     func testWarmHandoffAndDeadlineBoundaries() async throws {
-        try await run { try await $0.controlledDeadlines() }
+        try await PlaybackLab.withSample { try await $0.controlledDeadlines() }
     }
 
     func testDragEpisodeSheetAndGraceRaces() async throws {
-        try await run { try await $0.exerciseRaces() }
+        try await PlaybackLab.withSample { try await $0.exerciseRaces() }
     }
 }
 

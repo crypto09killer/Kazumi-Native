@@ -4,6 +4,8 @@ import KazumiCore
 /// The catalogue lookup, candidate race and first frame share one deadline.
 /// A new episode or explicit retry starts over. A different provider does not.
 @MainActor final class PlaybackStartupCoordinator {
+    typealias OpenRelay = @Sendable (HLSGrant) async throws -> PlaybackRelay
+    private let openRelay: OpenRelay
     private let clock: PlaybackClock
     private let limit: Duration
     private var alarm: Task<Void, Never>?
@@ -13,7 +15,8 @@ import KazumiCore
     private(set) var budget: RequestBudget?
     private(set) var automatic = false
 
-    init(clock: PlaybackClock, limit: Duration) {
+    init(clock: PlaybackClock, limit: Duration, openRelay: @escaping OpenRelay) {
+        self.openRelay = openRelay
         self.clock = clock
         self.limit = limit
     }
@@ -71,7 +74,9 @@ import KazumiCore
         let duration = self.automatic ? min(.seconds(25), limit) : limit
         budget = continuing?.limited(to: duration) ?? RequestBudget(duration, timer: clock)
         let token = session.playbackToken
-        let epoch = CatalogRouting.shared.snapshot.epoch
+        let snapshot = CatalogRouting.shared.snapshot
+        let epoch = snapshot.epoch
+        let openRelay = self.openRelay
         let track = session.track
         stage = .page
         race = plan?.race
@@ -102,13 +107,34 @@ import KazumiCore
                 // cannot show a frame. It still spends the same startup budget.
                 try Task.checkCancellation()
                 let url: URL
-                if let resolve { url = try await resolve(track) } else { url = try await track.resolve() }
-                guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
+                if let ready = plan?.race.relaySeedURL {
+                    url = ready
+                } else if let resolve {
+                    url = try await resolve(track)
+                } else {
+                    url = try await track.resolve()
+                }
+                try Task.checkCancellation()
+                guard session?.accepts(token) == true,
+                    track.url.isFileURL || snapshot.epoch == CatalogRouting.shared.snapshot.epoch
+                else { return }
+                var relay: PlaybackRelay?
+                if let grant = try HLSGrant.selected(
+                    page: track.url, media: url, rule: track.rule,
+                    snapshot: snapshot, token: token)
+                {
+                    self?.stage = .manifest
+                    relay = try await openRelay(grant)
+                }
+                guard let self, let session, self.valid(session, token, epoch: epoch) else {
+                    relay?.stop()
+                    return
+                }
                 self.stage = .preparing
-                session.resolved(url)
+                session.resolved(url, relay: relay)
             } catch {
                 guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
-                let failure = PlaybackFailure(.page, error: error)
+                let failure = PlaybackFailure(self.stage, error: error)
                 if !session.tryNextSource(after: failure) { session.failOpening(failure) }
             }
         }

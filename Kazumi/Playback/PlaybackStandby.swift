@@ -43,7 +43,14 @@ final class PlaybackStandby {
     }
 
     var active: Bool { ready != nil || pending != nil }
-    var provider: String? { ready.map { $0.queue.tracks[$0.queue.initial].provider } }
+    var recent: Candidate? {
+        guard let ready, clock.now < expires, ready.preview.layer.isReadyForDisplay,
+            ready.preview.player.currentItem?.status == .readyToPlay
+        else { return nil }
+        return ready
+    }
+
+    var provider: String? { recent.map { $0.queue.tracks[$0.queue.initial].provider } }
 
     func start() {
         reset()

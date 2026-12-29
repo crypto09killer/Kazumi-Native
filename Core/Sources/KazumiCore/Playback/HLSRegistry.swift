@@ -51,7 +51,7 @@ actor HLSRegistry {
         if let saved = playlists[path] { return (saved, Self.playlistType) }
         if let recent, recent.path == path { return (recent.data, recent.type) }
 
-        let (data, finalURL) = try await gate.perform { [origin] in try await origin.fetch(resource) }
+        let (data, finalURL) = try await origin.fetch(resource, gate: gate)
         try origin.check()
         guard !stopped else { throw CancellationError() }
         if resource.kind == .playlist {

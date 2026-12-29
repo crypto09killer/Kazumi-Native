@@ -63,10 +63,31 @@ struct HLSOrigin: Sendable {
         guard routing.snapshot.epoch == grant.snapshot.epoch else { throw CancellationError() }
     }
 
-    func fetch(_ item: HLSResource) async throws -> (Data, URL) {
+    // Queue time, redirects, and the one transient retry share a wall-clock
+    // deadline. URLRequest.timeoutInterval alone restarts on incoming data.
+    func fetch(_ item: HLSResource, gate: RequestGate? = nil) async throws -> (Data, URL) {
+        let budget = RequestBudget(.seconds(item.kind == .playlist ? 9 : 12))
+        return try await withThrowingTaskGroup(of: (Data, URL).self) { tasks in
+            tasks.addTask {
+                if let gate {
+                    return try await gate.perform { try await transfer(item, budget: budget) }
+                }
+                return try await transfer(item, budget: budget)
+            }
+            tasks.addTask {
+                try await budget.waitUntilExpired()
+                throw PlaybackFailure(item.stage, .init(.connect, proxy: grant.snapshot.route != .system))
+            }
+            defer { tasks.cancelAll() }
+            guard let result = try await tasks.next() else { throw CancellationError() }
+            return result
+        }
+    }
+
+    private func transfer(_ item: HLSResource, budget: RequestBudget) async throws -> (Data, URL) {
         var url = item.url
         let limit = item.bytes?.count ?? item.limit
-        let budget = RequestBudget(.seconds(item.kind == .playlist ? 9 : 12))
+        var retried = false
         var visited: Set<URL> = []
         do {
             for _ in 0...2 {
@@ -94,14 +115,30 @@ struct HLSOrigin: Sendable {
                         }
                     }
                 }
-                try check()
-                try budget.check()
-                request.timeoutInterval = budget.remaining / .seconds(1)
-                let result = try await client.send(request, limit: limit)
-                try check()
-                try budget.check()
-                if grant.snapshot.route != .system && !result.proxyObserved {
-                    throw NetworkFailure(.policy, proxy: true)
+                let result: HLSResponse
+                while true {
+                    try check()
+                    try budget.check()
+                    request.timeoutInterval = budget.remaining / .seconds(1)
+                    do {
+                        let response = try await client.send(request, limit: limit)
+                        try check()
+                        try budget.check()
+                        if grant.snapshot.route != .system && !response.proxyObserved {
+                            throw NetworkFailure(.policy, proxy: true)
+                        }
+                        if retried || ![502, 503, 504].contains(response.status)
+                            || response.retryAfter != nil || budget.remaining < .seconds(1)
+                        {
+                            result = response
+                            break
+                        }
+                    } catch let error as URLError {
+                        guard !retried, error.code == .networkConnectionLost, budget.remaining >= .seconds(1)
+                        else { throw error }
+                    }
+                    retried = true
+                    try await Task.sleep(for: .milliseconds(250))
                 }
                 if [301, 302, 303, 307, 308].contains(result.status) {
                     guard let value = result.location, value.utf8.count <= 16384, !value.contains("\\"),

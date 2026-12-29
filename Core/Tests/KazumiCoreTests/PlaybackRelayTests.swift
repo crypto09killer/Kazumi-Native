@@ -135,6 +135,23 @@ import Testing
         }
     }
 
+    @Test func oneTransientRetryOnlyAndRespectRetryAfter() async throws {
+        for (delay, count) in [(nil as String?, 2), ("60", 1)] {
+            let fixture = Fixture([
+                "/entry.m3u8": .init(data: Data(), status: 503, retryAfter: delay, proxyObserved: true)
+            ])
+            let source = try origin(fixture, route: explicit())
+            let item = try HLSResource(WebAddress.checked(root))
+            do {
+                _ = try await source.fetch(item)
+                Issue.record("持续 503 不应返回清单")
+            } catch let error as PlaybackFailure {
+                #expect(error.stage == .manifest && error.reason.status == 503)
+            }
+            #expect(fixture.requests.withLock { $0.count } == count)
+        }
+    }
+
     @Test func loopbackServesRegisteredRangesAndRevokesOnEpochChange() async throws {
         let route = try explicit()
         var media = Data(repeating: 0, count: 188 * 4)

@@ -204,7 +204,7 @@ extension PlaybackLab {
         retired.watch(engine.surface, "layer", trial.number)
     }
 
-    private static func decodedTime(_ engine: AppleEngine, after seconds: Double) async throws -> Double {
+    static func decodedTime(_ engine: AppleEngine, after seconds: Double) async throws -> Double {
         guard let item = engine.player.currentItem else { throw PlaybackProbeFailure("缺少待解码项目") }
         let format = CVPixelFormatType(rawValue: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: .init(pixelFormatTypes: [format]))

@@ -34,6 +34,7 @@ final class PlaybackSession {
     var standby: PlaybackStandby { coordinator.standby }
     #endif
     @ObservationIgnored private var automaticSource = false
+    @ObservationIgnored private var pendingConnection = false
     private(set) var openingFailure: PlaybackFailure?
     var failure: PlaybackFailure? { openingFailure ?? coordinator.failure ?? engine.failure }
     var problem: String? { (openingFailure ?? coordinator.failure)?.localizedDescription }
@@ -228,7 +229,8 @@ final class PlaybackSession {
     init(
         queue: Playlist, textStorage: OverlayFiles = .shared, renderer: RendererSession = RendererSession(),
         resolutionLimit: Duration = .seconds(30), remote: RemotePlayback = RemotePlayback(),
-        clock: PlaybackClock = .init()
+        clock: PlaybackClock = .init(),
+        openRelay: @escaping PlaybackStartupCoordinator.OpenRelay = { try await PlaybackRelay.open($0) }
     ) {
         self.queue = queue
         checkpoints = PlaybackCheckpoint(clock: clock)
@@ -236,7 +238,7 @@ final class PlaybackSession {
         coordinator = PlaybackRecoveryCoordinator(clock: clock)
         self.automaticSource = queue.lookup != nil && queue.binding?.requiresExplicitNumbers == true
         self.remote = remote
-        startup = PlaybackStartupCoordinator(clock: clock, limit: resolutionLimit)
+        startup = PlaybackStartupCoordinator(clock: clock, limit: resolutionLimit, openRelay: openRelay)
         self.index = queue.initial
         self.renderer = renderer
         self.overlays = EpisodeText(engine: engine, storage: textStorage)
@@ -323,6 +325,7 @@ final class PlaybackSession {
         intent.open(playing: startPlaying, sheet: showingSheet)
         startup.cancel()
         awaitingFrame = false
+        pendingConnection = false
         coordinator.startEpisode()
         sourcePerformance = nil
         trackGeneration = UUID()
@@ -369,10 +372,15 @@ final class PlaybackSession {
         return usePreview(result, plan: plan, recovering: false)
     }
 
-    func resolved(_ url: URL) {
+    func resolved(_ url: URL, relay: PlaybackRelay?) {
         resolving = false
         resolvedURL = url
-        engine.load(url, userAgent: track.rule?.userAgent, referer: track.rule?.referrer, resumeAt: pendingResume)
+        if let relay {
+            engine.load(relay, for: playbackToken, resumeAt: pendingResume)
+        } else {
+            engine.load(
+                url, userAgent: track.rule?.userAgent, referer: track.rule?.referrer, resumeAt: pendingResume)
+        }
         if !intent.shouldPlay { engine.setPlaying(false) }
     }
 
@@ -517,6 +525,7 @@ final class PlaybackSession {
         startup.cancel()
         finished = true
         engine.setPlaying(false)
+        engine.closeRelay()
         save(completed: true)
         if endOfEpisodeSleep {
             endOfEpisodeSleep = false
@@ -549,6 +558,7 @@ final class PlaybackSession {
         if renderer.active { renderer.play(enabled); return }
         if enabled && renderer.stage == .loading { return }
         intent.request(enabled)
+        if resumeConnection() { return }
         if enabled && issue != nil {
             retry()
             return
@@ -559,6 +569,7 @@ final class PlaybackSession {
             fastForward(false)
         }
         if enabled && finished {
+            if engine.usesRelay { open(index, resume: 0); return }
             finished = false; showNext = false
             stopAfterCurrent = false
             engine.seek(0)
@@ -606,6 +617,7 @@ final class PlaybackSession {
             timers.keepVisible()
         } else {
             guard let time = seeking else { return }
+            if pendingConnection { pendingResume = time }
             coordinator.committedSeek()
             finished = false; showNext = false
             engine.seek(time)
@@ -656,6 +668,7 @@ final class PlaybackSession {
 
     private func applyIntent() {
         guard !closed, !renderer.active, !finished else { return }
+        if resumeConnection() { return }
         guard issue == nil || !intent.shouldPlay else { return }
         engine.setPlaying(intent.shouldPlay)
         updateSystem(playing: intent.shouldPlay)
@@ -725,7 +738,7 @@ final class PlaybackSession {
     func timer(minutes: Int?) { timers.setSleep(minutes, in: self) }
 
     private(set) var lastInfuseAttemptFailed = false
-    var allowsExport: Bool { CatalogRouting.shared.route == .system }
+    var allowsExport: Bool { !engine.usesRelay && !pendingConnection && CatalogRouting.shared.route == .system }
 
     func external(includeSubtitle: Bool = false) async {
         guard allowsExport, !renderer.active, !renderer.preparing else { return }
@@ -806,23 +819,50 @@ extension PlaybackSession {
     func networkChanged(configurationChanged: Bool) {
         guard !closed, !track.url.isFileURL else { return }
         queue.lookup?.cancelPending()
-        if configurationChanged && CatalogRouting.shared.route != .system && resolvedURL != nil {
+        let snapshot = CatalogRouting.shared.snapshot
+        let requiresNewAsset =
+            engine.usesRelay || (configurationChanged && snapshot.route != .system && resolvedURL != nil)
+        guard requiresNewAsset || pendingConnection || (resolving && !engine.ready) else { return }
+        if engine.ready {
             save()
-            failOpening(.init(.preparing, .init(.policy, proxy: true)))
+            pendingResume = seeking ?? engine.position
+        }
+        if requiresNewAsset && (finished || !intent.shouldPlay || snapshot.path?.status == .unsatisfied) {
+            startup.cancel()
+            coordinator.stopMonitoring()
+            engine.stop()
+            resolvedURL = nil
+            resolving = false
+            comparingSources = false
+            pendingConnection = true
+            if snapshot.path?.status == .unsatisfied { openingFailure = .init(.segment, .init(.offline)) }
             return
         }
-        if resolving && !engine.ready {
-            open(
-                index, resume: openingPending ? nil : pendingResume, startPlaying: intent.requested,
-                keepChoice: true,
-                continuing: startup.budget)
+        if pendingConnection {
+            guard !finished else { return }
+            _ = resumeConnection()
+            return
         }
+        open(
+            index, resume: openingPending ? nil : pendingResume, startPlaying: intent.requested,
+            keepChoice: true, continuing: startup.budget)
+    }
+
+    private func resumeConnection() -> Bool {
+        guard pendingConnection, intent.shouldPlay, !closed, !renderer.active else { return false }
+        guard CatalogRouting.shared.snapshot.path?.status != .unsatisfied else {
+            openingFailure = .init(.segment, .init(.offline))
+            return true
+        }
+        open(index, resume: finished ? 0 : pendingResume, keepChoice: true)
+        return true
     }
 
     func permitsRule(_ rule: SourceRule) -> Bool { model?.ruleStore.enabled.contains(rule) == true }
 
     private var automaticAllowed: Bool {
-        guard CatalogRouting.shared.route == .system, automaticSource, !queue.isTest, show.id > 0,
+        guard !engine.usesRelay, CatalogRouting.shared.route == .system, automaticSource, !queue.isTest,
+            show.id > 0,
             !queue.request.download,
             let model, model.ruleStore.automaticMatching, let rule = track.rule,
             !track.url.isFileURL, model.ruleStore.enabled.contains(rule)

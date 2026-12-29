@@ -37,6 +37,10 @@ final class AppleEngine: VideoEngine {
     private(set) var hasNetworkStream = false
     var intendsPlayback: Bool { playing || (buffering && wasPlaying && problem == nil) }
     private var requiresReferrer = false
+    private var relay: PlaybackRelay?
+    var usesRelay: Bool { relay != nil }
+
+    func closeRelay() { relay?.stop() }
     var speed: Float = 1 {
         didSet {
             player.defaultRate = speed
@@ -100,6 +104,25 @@ final class AppleEngine: VideoEngine {
         attach(Self.mediaItem(url, userAgent: userAgent), url: url, referer: referer, resumeAt: seconds)
     }
 
+    func load(_ relay: PlaybackRelay, for token: PlaybackToken, resumeAt seconds: Double) {
+        stop()
+        guard token == relay.token, relay.epoch == CatalogRouting.shared.snapshot.epoch,
+            let url = relay.localURL
+        else {
+            relay.stop()
+            fail(.init(.preparing, .init(.policy)))
+            return
+        }
+        self.relay = relay
+        let restrictions: AVAssetReferenceRestrictions = [
+            .forbidCrossSiteReference, .forbidLocalReferenceToRemote, .forbidRemoteReferenceToLocal,
+        ]
+        let asset = AVURLAsset(url: url, options: [AVURLAssetReferenceRestrictionsKey: restrictions.rawValue])
+        let item = AVPlayerItem(asset: asset)
+        item.audioTimePitchAlgorithm = .timeDomain
+        attach(item, url: url, referer: nil, resumeAt: seconds)
+    }
+
     /// Keep the winning player's loaded segments and decoder. A player item must
     /// never be attached to a second AVPlayer, even briefly.
     func adopt(_ preview: MediaPreview, referer: String?) -> Bool {
@@ -134,10 +157,10 @@ final class AppleEngine: VideoEngine {
         if !url.isFileURL { Self.configureBuffer(item, path: CatalogRouting.shared.snapshot.path) }
         hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
         #if DEBUG && os(macOS)
-        player.allowsExternalPlayback = !LocalFiles.verifyingPlayback
+        player.allowsExternalPlayback = relay == nil && !LocalFiles.verifyingPlayback
         if LocalFiles.verifyingPlayback { player.isMuted = true }
         #else
-        player.allowsExternalPlayback = true
+        player.allowsExternalPlayback = relay == nil
         #endif
         player.actionAtItemEnd = .pause
         buffering = true
@@ -252,11 +275,13 @@ final class AppleEngine: VideoEngine {
             guard let self, self.generation == key, self.player.currentItem === item,
                 self.failure == nil
             else { return }
-            self.fail(cause)
+            if let relay = self.relay, relay.epoch != CatalogRouting.shared.snapshot.epoch { return }
+            self.fail(self.relay?.failure ?? cause)
         }
     }
 
     private func fail(_ cause: PlaybackFailure) {
+        closeRelay()
         failure = cause
         problem = cause.localizedDescription + (requiresReferrer ? " 该规则指定了 Referer，系统播放器无法保证传递该请求头。" : "");
         buffering = false;
@@ -365,6 +390,8 @@ final class AppleEngine: VideoEngine {
 
     func stop() {
         generation = UUID()
+        closeRelay()
+        relay = nil
         pendingSeek = nil
         observers.removeAll()
         for token in notifications { NotificationCenter.default.removeObserver(token) }
