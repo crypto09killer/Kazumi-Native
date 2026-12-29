@@ -287,10 +287,7 @@ final class PlaybackSession {
 
     private func bindPlaybackEvents() {
         let token = playbackToken
-        observations = PlaybackObservations(
-            local: track.url.isFileURL,
-            matched: queue.lookup != nil && queue.binding?.requiresExplicitNumbers == true)
-        model?.network.playback = observations
+        observations = model?.network.beginPlayback(playlist: queue.id, local: track.url.isFileURL)
         checkpoints.begin(token)
         timers.bind(self)
         engine.onReady = { [weak self] in

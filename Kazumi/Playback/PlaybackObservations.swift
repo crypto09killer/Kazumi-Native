@@ -2,20 +2,24 @@ import Foundation
 import KazumiCore
 
 /// A single memory-only summary. It owns no media, player, URL, catalogue
-/// object, episode identifier or callback. A new attempt creates a new object.
+/// object, episode identifier or playback callback. Each opening has its own timeline.
 @MainActor final class PlaybackObservations {
     private typealias Row = NetworkDiagnostic
     private var rows: [PlaybackStage: Row] = [:]
-    private let start = ContinuousClock.now
+    private let clock: PlaybackClock
+    private let start: PlaybackClock.Instant
     private let mode: Row.Mode
     private var target: Row.Target
     private var firstPosition: Double?
     private var finishedObserving = false
 
-    init(local: Bool, matched: Bool, route: CatalogRoute = CatalogRouting.shared.route) {
+    init(
+        local: Bool, route: CatalogRoute, since start: PlaybackClock.Instant? = nil, clock: PlaybackClock = .init()
+    ) {
+        self.clock = clock
+        self.start = start ?? clock.now
         mode = local ? .local : .init(route)
         target = local ? .local : .player
-        if matched { reached(.matching) }
     }
 
     func reached(_ stage: PlaybackStage) {
@@ -60,7 +64,7 @@ import KazumiCore
             && (stage == .manifest || stage == .segment)
         return Row(
             .playback(stage), target: target, mode: mode, result: result, proxyObserved: verified,
-            status: status, elapsed: start.duration(to: .now))
+            status: status, elapsed: start.duration(to: clock.now))
     }
 
     var summary: [NetworkDiagnostic] {

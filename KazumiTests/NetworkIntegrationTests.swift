@@ -24,7 +24,7 @@ final class NetworkIntegrationTests: XCTestCase {
         let restored = CatalogNetwork(defaults: defaults, routing: routes, key: key)
         XCTAssertEqual(restored.route, .proxy(proxy))
         XCTAssertFalse(restored.catalogEnabled)
-        restored.playback = PlaybackObservations(local: false, matched: true, route: restored.route)
+        restored.recordLookup(since: .now, playlist: UUID())
         let epoch = routes.snapshot.epoch
         restored.clearHistory()
         XCTAssertNil(restored.playback)
@@ -39,6 +39,41 @@ final class NetworkIntegrationTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: key))
         XCTAssertEqual(routes.route, .system)
     }
+
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+    func testMatchingAndFrameShareOneClockOnlyForTheWinningQueue() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let routes = CatalogRouting()
+        let network = CatalogNetwork(defaults: defaults, routing: routes)
+        let timer = PlaybackTestClock()
+        let start = timer.now
+        timer.advance(.milliseconds(1250))
+        network.recordLookup(since: start, playlist: nil, clock: timer.clock)
+        let miss = try XCTUnwrap(network.playback?.summary.first { $0.step == .playback(.matching) })
+        XCTAssertEqual(miss.result, .failed(.noMatch))
+        XCTAssertEqual(miss.elapsedMilliseconds, 1250)
+
+        let id = UUID()
+        let retry = timer.now
+        timer.advance(.milliseconds(420))
+        network.recordLookup(since: retry, playlist: id, clock: timer.clock)
+        timer.advance(.milliseconds(80))
+        let report = network.beginPlayback(playlist: id, local: false)
+        timer.advance(.milliseconds(900))
+        report.reached(.firstFrame)
+        XCTAssertEqual(report.summary.first { $0.step == .playback(.matching) }?.elapsedMilliseconds, 420)
+        XCTAssertEqual(report.summary.first { $0.step == .playback(.firstFrame) }?.elapsedMilliseconds, 1400)
+
+        let next = network.beginPlayback(playlist: id, local: false)
+        XCTAssertTrue(next.summary.allSatisfy { $0.result == .notObserved })
+        network.recordLookup(since: retry, playlist: id, clock: timer.clock)
+        routes.resetHealth()
+        let afterChange = network.beginPlayback(playlist: id, local: false)
+        XCTAssertTrue(afterChange.summary.allSatisfy { $0.result == .notObserved })
+    }
+    #endif
 
     func testWKStoreNeverFallsBackOrPersists() throws {
         let proxy = try CatalogProxy(kind: .http, host: "127.0.0.1", port: 18374)

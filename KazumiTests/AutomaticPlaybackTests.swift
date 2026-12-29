@@ -76,6 +76,8 @@ final class AutomaticPlaybackTests: XCTestCase {
         try await wait { !restored.resolving }
         let queue = try XCTUnwrap(restored.playback)
         XCTAssertTrue(queue.request.restart)
+        XCTAssertEqual(
+            restored.network.playback?.summary.first { $0.step == .playback(.matching) }?.result, .observed)
         XCTAssertEqual(queue.tracks[queue.initial].name, "第二话")
         XCTAssertEqual(queue.tracks[queue.initial].number, 2)
         XCTAssertEqual(queue.binding?.ruleID, "可用")
@@ -176,6 +178,9 @@ final class AutomaticPlaybackTests: XCTestCase {
         guard case .sources(let request) = app.sheet else { return XCTFail("应回到手动确认") }
         XCTAssertEqual(request.number, 2)
         XCTAssertEqual(request.suggestions.filter { $0.rule.id == "同名" }.count, 2)
+        let outcome = app.network.playback?.summary.first { $0.step == .playback(.matching) }
+        XCTAssertNotNil(outcome?.elapsedMilliseconds)
+        guard case .failed = outcome?.result else { return XCTFail("未记录匹配失败") }
         XCTAssertNotNil(request.explanation)
         XCTAssertNil(app.playback)
         XCTAssertEqual(app.library.entries[show.id]?.binding?.ruleID, "断开")

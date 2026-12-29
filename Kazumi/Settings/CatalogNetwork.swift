@@ -55,10 +55,40 @@ final class CatalogNetwork {
         routing.select(route)
     }
 
-    @ObservationIgnored var playback: PlaybackObservations?
+    @ObservationIgnored private(set) var playback: PlaybackObservations?
+    @ObservationIgnored private var matchedQueue: (id: UUID, epoch: NetworkEpoch)?
+
+    /// Keep matching and the first frame on one timeline. A queued opening
+    /// can be consumed only once, by the playlist that won this lookup.
+    func recordLookup(
+        since start: PlaybackClock.Instant, playlist: UUID?, failure: PlaybackFailure? = nil,
+        clock: PlaybackClock = .init()
+    ) {
+        let snapshot = routing.snapshot
+        let report = PlaybackObservations(local: false, route: snapshot.route, since: start, clock: clock)
+        matchedQueue = playlist.map { ($0, snapshot.epoch) }
+        if playlist != nil {
+            report.reached(.matching)
+        } else {
+            report.fail(failure ?? PlaybackFailure(.matching, .init(.noMatch)))
+        }
+        playback = report
+    }
+
+    func beginPlayback(playlist: UUID, local: Bool) -> PlaybackObservations {
+        defer { matchedQueue = nil }
+        let snapshot = routing.snapshot
+        if !local, let match = matchedQueue, match.id == playlist, match.epoch == snapshot.epoch, let playback {
+            return playback
+        }
+        let report = PlaybackObservations(local: local, route: snapshot.route)
+        playback = report
+        return report
+    }
 
     func clearHistory() {
         playback = nil
+        matchedQueue = nil
         routing.resetHealth()
     }
 

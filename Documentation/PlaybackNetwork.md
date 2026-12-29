@@ -10,6 +10,10 @@
 4. [PlaybackCheckpoint](../Core/Sources/KazumiCore/Playback/PlaybackCheckpoint.swift) 负责进度和退役代次检查。[PlaybackIntent](../Core/Sources/KazumiCore/Playback/PlaybackIntent.swift) 分开处理用户意愿、弹层、拖动与系统中断。后台宽限期结束时复核前台状态与画中画，已主动暂停的播放保持暂停。[PlaybackTimers](../Kazumi/Playback/PlaybackTimers.swift) 随代次收回旧计时任务。
 5. 普通系统播放稳定时，切换网络只更新缓冲目标和撤销过期的预备。需要撤销本机回环或切换到指定代理时才重新建立媒体出口，用户暂停、拖动或离线时保留位置等待。低数据或低电量的前向缓冲目标为 4 秒，计费网络 6 秒，非计费 Wi-Fi 或以太网 16 秒，未知交给系统。倍速保留 timeDomain。尚无有声对照数据，因此未加响度归一化或切换音高算法。
 
+### 诊断计时
+
+从目录自动查找来源时，匹配成功或失败都从首次发起查询计时。只有接收这次匹配结果的播放列表能沿用该起点，首帧耗时包含选源和媒体准备。切集、手动重开或匹配完成后发生切网会使用新的记录，未观测到的阶段保持未确认。下载选集不会覆盖最近播放记录。
+
 ## 指定代理下的能力
 
 | 环节 | 处理 | 仍待验证 |
