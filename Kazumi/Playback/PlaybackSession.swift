@@ -54,9 +54,7 @@ final class PlaybackSession {
     @ObservationIgnored private let remote: RemotePlayback
     private let startup: PlaybackStartupCoordinator
     @ObservationIgnored private var awaitingFrame = false
-    @ObservationIgnored private var hideTask: Task<Void, Never>?
-    @ObservationIgnored private var noteTask: Task<Void, Never>?
-    @ObservationIgnored private var sleepTask: Task<Void, Never>?
+    private let timers: PlaybackTimers
     @ObservationIgnored private var checkpoints: PlaybackCheckpoint
     var playbackToken: PlaybackToken {
         PlaybackToken(showID: show.id, episode: track.number, generation: trackGeneration)
@@ -65,15 +63,12 @@ final class PlaybackSession {
 
     private(set) var finished = false
     @ObservationIgnored private var closed = false
-    @ObservationIgnored private var wasPlaying = false
-    @ObservationIgnored private var pausedBySheet = false
+    private var intent = PlaybackIntent()
     private var pendingResume = 0.0
     private var waitToken = UUID()
     @ObservationIgnored private var openingPending = false
     @ObservationIgnored private var trackGeneration = UUID()
     @ObservationIgnored private var priorSpeed: Float?
-    @ObservationIgnored private var resumeAfterInterruption = false
-    @ObservationIgnored private var playWhenReady = true
 
     var show: Show { queue.show }
     var track: PlayTrack { queue.tracks[index] }
@@ -202,15 +197,14 @@ final class PlaybackSession {
         }
     }
     var viewingState: ViewingState {
-        ViewingState(position: engine.position, paused: !playWhenReady, duration: engine.duration)
+        ViewingState(position: engine.position, paused: !intent.requested, duration: engine.duration)
     }
 
     func prepareToSync() {
         cancelScrubbing()
         fastForward(false)
-        pausedBySheet = false
-        playWhenReady = false
-        resumeAfterInterruption = false
+        intent.hold(.sheet, false)
+        intent.request(false)
         engine.setPlaying(false)
     }
 
@@ -218,16 +212,16 @@ final class PlaybackSession {
         guard canSynchronize, together.phase == .joined, seeking == nil else { return }
         if let time = action.seekTo { engine.seek(time) }
         if let enabled = action.play {
-            playWhenReady = enabled
-            pausedBySheet = false
-            engine.setPlaying(enabled)
+            intent.request(enabled)
+            intent.hold(.sheet, false)
+            engine.setPlaying(intent.shouldPlay)
             if !enabled { controls = true }
             if let actor = action.actor, actor != together.nickname {
                 flash(String(actor.prefix(16)) + (enabled ? " 开始播放" : " 暂停了播放"))
             }
         }
         save()
-        updateSystem(playing: playWhenReady)
+        updateSystem(playing: intent.shouldPlay)
         armDismissal()
     }
 
@@ -238,6 +232,7 @@ final class PlaybackSession {
     ) {
         self.queue = queue
         checkpoints = PlaybackCheckpoint(clock: clock)
+        timers = PlaybackTimers(clock: clock)
         coordinator = PlaybackRecoveryCoordinator(clock: clock)
         self.automaticSource = queue.lookup != nil && queue.binding?.requiresExplicitNumbers == true
         self.remote = remote
@@ -290,6 +285,7 @@ final class PlaybackSession {
     private func bindPlaybackEvents() {
         let token = playbackToken
         checkpoints.begin(token)
+        timers.bind(self)
         engine.onReady = { [weak self] in
             guard let self, self.accepts(token) else { return }
             self.didBecomeReady()
@@ -299,7 +295,7 @@ final class PlaybackSession {
             self.tick()
         }
         engine.onEnd = { [weak self] in
-            guard let self, self.accepts(token) else { return }
+            guard let self, self.accepts(token), self.intent.shouldPlay, !self.engine.isSeeking else { return }
             self.didFinish()
         }
         engine.onPlaybackChange = { [weak self] in
@@ -324,9 +320,7 @@ final class PlaybackSession {
         renderer.invalidate()
         together.leave()
         fastForward(false)
-        playWhenReady = startPlaying
-        pausedBySheet = false
-        resumeAfterInterruption = false
+        intent.open(playing: startPlaying, sheet: showingSheet)
         startup.cancel()
         awaitingFrame = false
         coordinator.startEpisode()
@@ -365,7 +359,7 @@ final class PlaybackSession {
             resolve: model?.resolveTrack)
     }
 
-    var canKeepSpare: Bool { mayPrepareStandby && playWhenReady && !showingSheet }
+    var canKeepSpare: Bool { mayPrepareStandby && intent.shouldPlay }
 
     func compared(_ plan: SelectionPlan, result: SourceSelection.Candidate?) -> Bool {
         guard coordinator.accepts(plan, in: self) else { return true }
@@ -379,7 +373,7 @@ final class PlaybackSession {
         resolving = false
         resolvedURL = url
         engine.load(url, userAgent: track.rule?.userAgent, referer: track.rule?.referrer, resumeAt: pendingResume)
-        if !playWhenReady || showingSheet { engine.setPlaying(false) }
+        if !intent.shouldPlay { engine.setPlaying(false) }
     }
 
     func failOpening(_ failure: PlaybackFailure) {
@@ -402,6 +396,7 @@ final class PlaybackSession {
         else { return false }
         trackGeneration = UUID()
         waitToken = trackGeneration
+        timers.bind(self)
         engine.stop()
         resolvedURL = nil
         resolving = true
@@ -420,7 +415,7 @@ final class PlaybackSession {
 
     private func didBecomeReady() {
         awaitingFrame = sourcePerformance == nil && queue.binding != nil && track.rule != nil
-        startup.ready(waitForFrame: awaitingFrame && startup.automatic && playWhenReady && !showingSheet)
+        startup.ready(waitForFrame: awaitingFrame && startup.automatic && intent.shouldPlay)
         queue.lookup = nil
         coordinator.monitor(self)
         if openingPending {
@@ -451,8 +446,7 @@ final class PlaybackSession {
         } else if pendingResume > 0 && engine.duration > pendingResume {
             flash("已跳至 " + MediaTime.string(pendingResume))
         }
-        if showingSheet { engine.setPlaying(false); pausedBySheet = playWhenReady }
-        if !playWhenReady { engine.setPlaying(false) }
+        if !intent.shouldPlay { engine.setPlaying(false) }
         updateSystem()
         armDismissal()
     }
@@ -470,7 +464,7 @@ final class PlaybackSession {
         guard !closed, !renderer.active, !renderer.preparing else { return }
         let same = fresh.show.id == show.id && fresh.tracks[fresh.initial].number == track.number
         let position = same && !finished && !openingPending ? recoveryPosition : nil
-        let resumePlaying = same ? playWhenReady : true
+        let resumePlaying = same ? intent.requested : true
         save()
         automaticSource = fresh.lookup != nil && fresh.binding?.requiresExplicitNumbers == true
         queue = fresh
@@ -493,7 +487,7 @@ final class PlaybackSession {
     func retry() {
         let resume = recoveryPosition
         save()
-        open(index, resume: openingPending ? nil : resume, startPlaying: playWhenReady, keepChoice: true)
+        open(index, resume: openingPending ? nil : resume, startPlaying: intent.requested, keepChoice: true)
     }
 
     private func tick() {
@@ -520,6 +514,7 @@ final class PlaybackSession {
         let advance = nextAllowed
         together.leave()
         coordinator.cancel()
+        startup.cancel()
         finished = true
         engine.setPlaying(false)
         save(completed: true)
@@ -553,7 +548,7 @@ final class PlaybackSession {
         guard !closed else { return }
         if renderer.active { renderer.play(enabled); return }
         if enabled && renderer.stage == .loading { return }
-        playWhenReady = enabled
+        intent.request(enabled)
         if enabled && issue != nil {
             retry()
             return
@@ -562,23 +557,20 @@ final class PlaybackSession {
             if engine.ready { startup.cancel() }
             coordinator.cancel()
             fastForward(false)
-            pausedBySheet = false
-            wasPlaying = false
-            resumeAfterInterruption = false
         }
         if enabled && finished {
             finished = false; showNext = false
             stopAfterCurrent = false
             engine.seek(0)
         }
-        engine.setPlaying(enabled)
+        engine.setPlaying(intent.shouldPlay)
         together.localChange(seek: false)
         if !enabled { save(); controls = true }
-        updateSystem(playing: enabled)
+        updateSystem(playing: intent.shouldPlay)
         armDismissal()
     }
     func toggle() {
-        play(renderer.active ? !renderer.playing : (resolving ? !playWhenReady : !engine.intendsPlayback))
+        play(renderer.active ? !renderer.playing : (finished || issue != nil || !intent.requested))
     }
     func jump(_ seconds: Double) {
         guard !closed, seconds.isFinite, abs(seconds) < 1_000_000 else { return }
@@ -607,19 +599,19 @@ final class PlaybackSession {
         if active {
             guard engine.ready, engine.duration > 0 else { return }
             coordinator.prepareForSeek(self)
-            wasPlaying = engine.intendsPlayback
+            intent.hold(.scrub, true)
             fastForward(false)
             engine.setPlaying(false)
             if seeking == nil { seeking = engine.position }
-            hideTask?.cancel()
+            timers.keepVisible()
         } else {
             guard let time = seeking else { return }
             coordinator.committedSeek()
             finished = false; showNext = false
             engine.seek(time)
             seeking = nil
-            if wasPlaying && !showingSheet { engine.setPlaying(true) }
-            wasPlaying = false
+            intent.hold(.scrub, false)
+            applyIntent()
             together.localChange(seek: true)
             save()
             updateSystem()
@@ -629,9 +621,8 @@ final class PlaybackSession {
     func cancelScrubbing() {
         guard seeking != nil else { return }
         seeking = nil
-        if wasPlaying && !closed && !showingSheet { engine.setPlaying(true) }
-        wasPlaying = false
-        armDismissal()
+        intent.hold(.scrub, false)
+        applyIntent()
     }
 
     #if os(iOS)
@@ -639,91 +630,87 @@ final class PlaybackSession {
         engine.player.audiovisualBackgroundPlaybackPolicy = enabled ? .continuesIfPossible : .automatic
     }
 
-    /// Starting automatic PiP can complete after the scene backgrounds.
-    /// A possible route alone doesn't mean the video actually left the app.
+    private var canContinueInBackground: Bool {
+        renderer.active || picture.active || engine.player.isExternalPlaybackActive
+            || engine.player.audiovisualBackgroundPlaybackPolicy == .continuesIfPossible
+    }
+
+    func enteringForeground() { intent.enterForeground() }
+
     func enteringBackground(
         automaticPicture: Bool, grace: Duration = .seconds(2), clock: PlaybackClock = .init()
     ) async {
-        guard !closed, !renderer.active, engine.player.audiovisualBackgroundPlaybackPolicy != .continuesIfPossible,
-            !engine.player.isExternalPlaybackActive, !picture.active
-        else { return }
-        if automaticPicture && picture.possible {
+        guard !closed, !Task.isCancelled else { return }
+        coordinator.cancel()
+        let token = playbackToken
+        let ticket = intent.enterBackground()
+        if !canContinueInBackground && automaticPicture && picture.possible {
             do { try await clock.sleep(for: grace) } catch { return }
         }
-        guard !Task.isCancelled, !closed, !renderer.active, !picture.active,
-            !engine.player.isExternalPlaybackActive,
-            engine.player.audiovisualBackgroundPlaybackPolicy != .continuesIfPossible
+        guard !Task.isCancelled, accepts(token),
+            intent.finishGrace(ticket, canContinue: canContinueInBackground)
         else { return }
         play(false)
     }
     #endif
 
+    private func applyIntent() {
+        guard !closed, !renderer.active, !finished else { return }
+        guard issue == nil || !intent.shouldPlay else { return }
+        engine.setPlaying(intent.shouldPlay)
+        updateSystem(playing: intent.shouldPlay)
+        if intent.shouldPlay { armDismissal() }
+    }
+
     func interruption(began: Bool, mayResume: Bool) {
-        guard !renderer.active else { return }
+        guard !closed, !renderer.active else { return }
         if began {
-            let wasSharing = together.active
+            intent.interrupt(sharing: together.active)
             together.leave()
-            let active = engine.intendsPlayback || (resolving && playWhenReady)
-            play(false)
-            resumeAfterInterruption = active && !wasSharing
+            coordinator.cancel()
+            fastForward(false)
+            if engine.ready { startup.cancel() }
+            controls = true
+            save()
         } else {
-            defer { resumeAfterInterruption = false }
-            if mayResume && resumeAfterInterruption && !showingSheet && !closed && !finished { play(true) }
+            guard intent.resumeAudio(allowed: mayResume) else { return }
         }
+        applyIntent()
     }
 
     func outputDisconnected() {
-        guard !renderer.active else { return }
+        guard !closed, !renderer.active else { return }
         together.leave()
-        if engine.intendsPlayback || pausedBySheet || resolving || resumeAfterInterruption || wasPlaying {
+        if intent.requested || engine.intendsPlayback {
             play(false)
             flash("音频设备已断开")
         }
     }
+
     func modal(_ open: Bool) {
+        guard !closed, showingSheet != open else { return }
         showingSheet = open
-        if renderer.active { pausedBySheet = false; return }
+        intent.hold(.sheet, open && !renderer.active && !together.active)
+        guard !renderer.active else { return }
         if open {
             coordinator.cancel(keepReady: true)
-            hideTask?.cancel()
+            timers.keepVisible()
             fastForward(false)
-            if together.active { pausedBySheet = false; return }
-            pausedBySheet = engine.intendsPlayback || (resolving && playWhenReady)
-            engine.setPlaying(false)
+            if together.active { return }
+            if engine.ready { startup.cancel() }
             save()
-        } else {
-            if pausedBySheet && !finished && playWhenReady { engine.setPlaying(true) }
-            pausedBySheet = false
-            armDismissal()
         }
+        applyIntent()
     }
+
     func showControls() {
         controls.toggle()
         if controls { armDismissal() }
     }
-    func armDismissal() {
-        hideTask?.cancel()
-        #if os(iOS)
-        guard !UIAccessibility.isVoiceOverRunning else { return }
-        #else
-        guard !NSWorkspace.shared.isVoiceOverEnabled else { return }
-        #endif
-        hideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3.6))
-            guard let self, !Task.isCancelled, self.engine.playing, self.seeking == nil, !self.showingSheet else {
-                return
-            }
-            withAnimation(.easeOut(duration: 0.22)) { self.controls = false }
-        }
-    }
-    func flash(_ text: String) {
-        noteTask?.cancel()
-        banner = text
-        noteTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
-            if !Task.isCancelled { self?.banner = nil }
-        }
-    }
+
+    func armDismissal() { timers.armDismissal(self) }
+    func flash(_ text: String) { timers.flash(text, in: self) }
+
     func fastForward(_ active: Bool) {
         if active && engine.playing && priorSpeed == nil && !together.active && !renderer.active {
             priorSpeed = engine.speed
@@ -735,19 +722,8 @@ final class PlaybackSession {
             updateSystem()
         }
     }
-    func timer(minutes: Int?) {
-        sleepTask?.cancel(); endOfEpisodeSleep = false
-        guard let minutes else { sleepTime = nil; return }
-        sleepTime = Date().addingTimeInterval(Double(minutes) * 60)
-        sleepTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(minutes * 60))
-            if !Task.isCancelled {
-                self?.together.leave()
-                self?.play(false); self?.sleepTime = nil
-                self?.flash("定时暂停")
-            }
-        }
-    }
+    func timer(minutes: Int?) { timers.setSleep(minutes, in: self) }
+
     private(set) var lastInfuseAttemptFailed = false
     func external(includeSubtitle: Bool = false) async {
         guard !renderer.active, !renderer.preparing else { return }
@@ -755,13 +731,13 @@ final class PlaybackSession {
             notice = "Infuse 需要可直接访问的网络视频地址。"
             return
         }
-        let resume = engine.intendsPlayback || pausedBySheet
         let position = recoveryPosition
         let token = playbackToken
         together.leave()
-        // A failed engine is already stopped. Keep the user's play/pause
-        // choice in case the external application cannot open the stream.
-        if issue == nil { play(false) }
+        coordinator.cancel()
+        intent.hold(.handoff, true)
+        applyIntent()
+        save()
         do {
             let info = try InfuseTicket(
                 url: url, title: show.title + " - E" + String(track.number), seconds: position,
@@ -770,14 +746,19 @@ final class PlaybackSession {
             guard accepts(token) else { return }
             lastInfuseAttemptFailed = !launched
             if launched {
+                intent.request(false)
+                intent.hold(.handoff, false)
                 onClose?()
             } else {
                 notice = "没有找到可用的 Infuse。已保留内置播放器。"
-                if resume && issue == nil { play(true) }
+                intent.hold(.handoff, false)
+                applyIntent()
             }
         } catch {
+            guard accepts(token) else { return }
             notice = readableError(error)
-            if resume && issue == nil { play(true) }
+            intent.hold(.handoff, false)
+            applyIntent()
         }
     }
     func updateSystem(playing: Bool? = nil) {
@@ -804,7 +785,7 @@ final class PlaybackSession {
         coordinator.stop()
         queue.lookup?.cancelPending()
         startup.cancel()
-        hideTask?.cancel(); noteTask?.cancel(); sleepTask?.cancel()
+        timers.stop()
         picture.stop()
         overlays.end()
         engine.stop()
@@ -824,7 +805,8 @@ extension PlaybackSession {
         guard !closed, !track.url.isFileURL else { return }
         if resolving && !engine.ready {
             open(
-                index, resume: openingPending ? nil : pendingResume, startPlaying: playWhenReady, keepChoice: true,
+                index, resume: openingPending ? nil : pendingResume, startPlaying: intent.requested,
+                keepChoice: true,
                 continuing: startup.budget)
         }
     }
@@ -928,7 +910,7 @@ extension PlaybackSession {
         sourcePerformance = preview.performance
         resolvedURL = preview.url
         resolving = false
-        if !playWhenReady || showingSheet { engine.setPlaying(false) }
+        if !intent.shouldPlay { engine.setPlaying(false) }
         if !recovering { startup.ready(waitForFrame: false) }
         return true
     }
@@ -939,8 +921,8 @@ extension PlaybackSession {
     }
 
     var permitsAutomaticWork: Bool {
-        guard !closed, !finished, playWhenReady, engine.ready, !resolving,
-            !showingSheet, priorSpeed == nil, !pausedBySheet, !resumeAfterInterruption,
+        guard !closed, !finished, intent.shouldPlay, engine.ready, !resolving,
+            !showingSheet, priorSpeed == nil,
             !renderer.active, !renderer.preparing, !together.active, !picture.active,
             !engine.player.isExternalPlaybackActive, engine.duration > engine.position + 2,
             !Task.isCancelled
@@ -986,7 +968,8 @@ extension PlaybackSession {
         // group and continue this episode via the normal one-source path.
         if comparingSources, resolving, !allowsSelection(recovering: false) {
             open(
-                index, resume: openingPending ? nil : pendingResume, startPlaying: playWhenReady, keepChoice: true,
+                index, resume: openingPending ? nil : pendingResume, startPlaying: intent.requested,
+                keepChoice: true,
                 continuing: startup.budget)
         }
     }

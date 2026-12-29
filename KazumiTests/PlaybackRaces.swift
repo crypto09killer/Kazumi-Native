@@ -182,6 +182,14 @@ extension PlaybackLab {
                 session.engine.player.rate == 0 && !session.engine.intendsPlayback,
                 "关闭弹层或中断结束覆盖了用户暂停")
         }
+        session.play(true)
+        try await Self.wait("重试播放失败") { session.engine.playing }
+        session.modal(true)
+        session.interruption(began: true, mayResume: false)
+        session.interruption(began: false, mayResume: true)
+        try Self.check(!session.engine.intendsPlayback, "弹层期间中断过早恢复")
+        session.modal(false)
+        try await Self.wait("关闭弹层后没有遵守播放意向") { session.engine.playing }
         print("KAZUMI_RACE sheet=passed")
     }
 
@@ -201,10 +209,19 @@ extension PlaybackLab {
         }
         try await Self.wait("未进入画中画宽限期") { timeline.pending == 1 }
         timeline.advance(.milliseconds(1999))
-        request.cancel()  // PlayerView's scenePhase task has left the background.
+        // Deliver the stale wakeup even if the scene task has not yet been cancelled.
+        session.enteringForeground()
         timeline.advance(.milliseconds(1))
         await request.value
         try Self.check(session.engine.intendsPlayback && timeline.pending == 0, "回到前台后旧计时器误停")
+        let pip = Task { await session.enteringBackground(automaticPicture: true, clock: timeline.clock) }
+        try await Self.wait("第二次宽限期未启动") { timeline.pending == 1 }
+        session.picture.active = true
+        timeline.advance(.seconds(2))
+        await pip.value
+        try Self.check(session.engine.intendsPlayback, "画中画已开启仍暂停")
+        session.enteringForeground()
+        session.picture.active = false
         session.play(false)
         session.interruption(began: false, mayResume: true)
         try Self.check(!session.engine.intendsPlayback, "迟到的音频恢复覆盖用户暂停")

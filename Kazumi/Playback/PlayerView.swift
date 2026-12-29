@@ -140,7 +140,7 @@ struct PlayerView: View {
         }
         .onChange(of: phase) { _, newPhase in
             if newPhase != .active { session.save() }
-            if newPhase == .background { session.together.leave() }
+            if newPhase == .background { session.together.leave() } else { session.enteringForeground() }
         }
         .onChange(of: background) { _, enabled in session.setBackgroundAudio(enabled) }
         .task(id: phase) {

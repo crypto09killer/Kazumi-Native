@@ -190,15 +190,31 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     }
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController
-    ) { Task { @MainActor in active = true } }
+    ) {
+        let id = ObjectIdentifier(pictureInPictureController)
+        Task { @MainActor [weak self] in
+            guard let self, let controller, ObjectIdentifier(controller) == id else { return }
+            active = true
+        }
+    }
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController
-    ) { Task { @MainActor in active = false } }
+    ) {
+        let id = ObjectIdentifier(pictureInPictureController)
+        Task { @MainActor [weak self] in
+            guard let self, let controller, ObjectIdentifier(controller) == id else { return }
+            active = false
+        }
+    }
     nonisolated func pictureInPictureController(
         _ pictureInPictureController: AVPictureInPictureController,
         failedToStartPictureInPictureWithError error: Error
     ) {
-        Task { @MainActor in self.error = "当前媒体无法启动画中画。" }
+        let id = ObjectIdentifier(pictureInPictureController)
+        Task { @MainActor [weak self] in
+            guard let self, let controller, ObjectIdentifier(controller) == id else { return }
+            self.error = "当前媒体无法启动画中画。"
+        }
     }
     nonisolated func pictureInPictureController(
         _ pictureInPictureController: AVPictureInPictureController,
