@@ -13,6 +13,24 @@ struct ArtworkResponse: Sendable {
     static let lifetime: TimeInterval = 7 * 86400
     static let byteLimit = 8 << 20
 
+    /// Matching a subject number alone is insufficient: a replaced cover has
+    /// the same number. Preserve the complete revisioned filename and shards.
+    /// These keys are only for URLCache. Never turn them into HTTP candidates.
+    static func otherCoverSizes(_ url: URL) -> [URL] {
+        guard case .subject = PublicImageID(url), url.host == "lain.bgm.tv",
+            url.lastPathComponent.contains("_")
+        else { return [] }
+        let path = url.path(percentEncoded: true)
+        let tail = path.split(separator: "/").suffix(3).joined(separator: "/")
+        let paths = ["/pic/cover/l/", "/r/400/pic/cover/l/", "/pic/cover/c/", "/pic/cover/m/"]
+        guard paths.contains(where: { $0 + tail == path }) else { return [] }
+        return paths.compactMap { prefix in
+            let variant = prefix + tail
+            guard variant != path else { return nil }
+            return URL(string: "https://lain.bgm.tv" + variant)
+        }
+    }
+
     func store(in cache: URLCache, now: Date) {
         guard start <= now, now < expiry, expiry.timeIntervalSince(start) <= Self.lifetime,
             let response = HTTPURLResponse(

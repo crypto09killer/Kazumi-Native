@@ -246,7 +246,10 @@ actor ArtworkCache {
         guard inFlight[key]?.id == id, let flight = inFlight.removeValue(forKey: key) else { return }
         // Publish before waking any visible readers, including readers that
         // joined a prefetch. A discarded task cannot remove its replacement.
-        if case .success(let image) = result, response?.validUntil.map({ Date() < $0 }) ?? true {
+        // A substitute may be displayed but must not occupy the requested size's key.
+        if case .success(let image) = result, response?.source != .cachedVariant,
+            response?.validUntil.map({ Date() < $0 }) ?? true
+        {
             response?.storeResponse()
             images.setObject(
                 WillDisplay(image, expiry: response?.validUntil), forKey: key as NSString,

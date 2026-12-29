@@ -404,6 +404,65 @@ private actor ArtworkFixture {
         #expect(await fixture.requests.count == 1)
     }
 
+    @Test func offlineDetailReusesOnlyTheSameCoverRevisionAndKeepsTheDeadline() async throws {
+        let thumbnail = try WebAddress.checked("https://lain.bgm.tv/r/400/pic/cover/l/ab/cd/5_first.jpg")
+        let detail = try WebAddress.checked("https://lain.bgm.tv/pic/cover/l/ab/cd/5_first.jpg")
+        let changed = try WebAddress.checked("https://lain.bgm.tv/pic/cover/l/ab/cd/5_next.jpg")
+        let cache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0, directory: nil)
+        let online = Task {
+            try await scheduler.load(thumbnail, allowAcceleration: false, responseCache: cache) { _ in 5 }
+        }
+        try await eventually { await fixture.active == 1 }
+        await fixture.reply(0)
+        let original = try await online.value
+        original.storeResponse()
+        router.setCatalogEnabled(false)
+        let saved = try await scheduler.load(detail, allowAcceleration: false, responseCache: cache) {
+            $0 == Data("decoded".utf8) ? 5 : nil
+        }
+        #expect(saved.source == .cachedVariant && saved.image == 5)
+        #expect(saved.validUntil == original.validUntil)
+        saved.storeResponse()
+        #expect(cache.cachedResponse(for: ArtworkRequestScheduler.imageRequest(detail)) == nil)
+        await #expect(throws: NetworkFailure(.policy)) {
+            try await scheduler.load(changed, allowAcceleration: false, responseCache: cache) { _ in 1 }
+        }
+        clock.advance(.seconds(121))
+        await #expect(throws: NetworkFailure(.policy)) {
+            try await scheduler.load(detail, allowAcceleration: false, responseCache: cache) { _ in 1 }
+        }
+        #expect(await fixture.requests.count == 1)
+    }
+
+    @Test func thumbnailRescuesConnectionFailureButNeverHidesProxyFailureOrReportsSuccess() async throws {
+        let thumbnail = try WebAddress.checked("https://lain.bgm.tv/r/400/pic/cover/l/ab/cd/6_stamp.jpg")
+        let detail = try WebAddress.checked("https://lain.bgm.tv/pic/cover/l/ab/cd/6_stamp.jpg")
+        let cache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0, directory: nil)
+        let start = Date().addingTimeInterval(-2)
+        ArtworkResponse(url: thumbnail, bytes: Data([6]), start: start, expiry: start.addingTimeInterval(120))
+            .store(in: cache, now: Date())
+        func open() -> Task<LoadedArtwork<Int>, Error> {
+            Task {
+                try await scheduler.load(
+                    detail, allowAcceleration: false, lowPower: false, responseCache: cache
+                ) { data in data == Data([6]) ? 6 : nil }
+            }
+        }
+        router.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        let failed = open()
+        try await eventually { await fixture.active == 1 && clock.pending == 1 }
+        clock.advance(.seconds(8))
+        let saved = try await failed.value
+        #expect(saved.source == .cachedVariant && saved.image == 6)
+        #expect(await http.executor.health.success(.init(router.snapshot, .artwork, host)) == nil)
+        router.select(.proxy(try CatalogProxy(kind: .https, host: "proxy.example.org", port: 8888)))
+        let viaProxy = open()
+        try await eventually { await fixture.requests.count == 2 }
+        await fixture.resolve(1, .failure(URLError(.cannotConnectToHost)))
+        await #expect(throws: NetworkFailure(.connect, proxy: true)) { try await viaProxy.value }
+        #expect(await fixture.requests.map(\.url) == [detail, detail])
+    }
+
     @Test func cachedAcceleratorIsInvisibleWithPermissionOffOrOriginalOnly() async throws {
         let url = try WebAddress.checked("https://lain.bgm.tv/pic/cover/m/ab/cd/7.jpg")
         let cache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0, directory: nil)
