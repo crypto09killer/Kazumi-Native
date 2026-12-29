@@ -50,7 +50,12 @@ private actor ArtworkFixture {
             routing: router, clock: clock.clock,
             transport: { request, snapshot in try await f.fetch(request, snapshot) })
         http = client
-        scheduler = ArtworkRequestScheduler(http: client, gate: gate, clock: clock.clock)
+        let timer = clock
+        let base = timer.now
+        let date = Date()
+        scheduler = ArtworkRequestScheduler(
+            http: client, gate: gate, clock: timer.clock,
+            now: { date.addingTimeInterval((timer.now - base) / .seconds(1)) })
     }
 
     private func start(
@@ -329,6 +334,9 @@ private actor ArtworkFixture {
         await #expect(throws: CancellationError.self) {
             try await scheduler.load(url, allowAcceleration: false, epoch: previous) { _ in 1 }
         }
+        await #expect(throws: CancellationError.self) {
+            try await scheduler.load(url, allowAcceleration: false, cached: 1, epoch: previous) { _ in 1 }
+        }
         let work = Task {
             try await scheduler.load(url, allowAcceleration: false, epoch: epoch) { _ in 1 }
         }
@@ -363,5 +371,131 @@ private actor ArtworkFixture {
         #expect(await fixture.requests.last?.url?.host == host)
         await fixture.reply(1)
         #expect(try await first.value.source == .original)
+    }
+
+    @Test func decodedPublicImageSurvivesHandoverOfflineWithoutRefreshingHealthOrExpiry() async throws {
+        let url = try WebAddress.checked("https://lain.bgm.tv/pic/cover/m/ab/cd/5.jpg")
+        let cache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0, directory: nil)
+        let request = ArtworkRequestScheduler.imageRequest(url)
+        let online = Task {
+            try await scheduler.load(url, allowAcceleration: false, responseCache: cache) { _ in 5 }
+        }
+        try await eventually { await fixture.active == 1 }
+        await fixture.reply(0)
+        let loaded = try await online.value
+        #expect(loaded.source == .original)
+        #expect(cache.cachedResponse(for: request) == nil)
+        loaded.storeResponse()
+        #expect(cache.cachedResponse(for: request)?.data == Data("decoded".utf8))
+        router.observe(.init(status: .unsatisfied, interfaces: []))
+        clock.advance(.seconds(119))
+        let saved = try await scheduler.load(url, allowAcceleration: false, responseCache: cache) {
+            $0 == Data("decoded".utf8) ? 5 : nil
+        }
+        #expect(saved.source == .cache && saved.image == 5)
+        #expect(saved.validUntil == loaded.validUntil)
+        saved.storeResponse()
+        #expect(await http.executor.health.success(.init(router.snapshot, .artwork, host)) == nil)
+        clock.advance(.seconds(2))
+        await #expect(throws: NetworkFailure(.offline)) {
+            try await scheduler.load(url, allowAcceleration: false, responseCache: cache) { _ in 5 }
+        }
+        #expect(await fixture.requests.count == 1)
+    }
+
+    @Test func cachedAcceleratorIsInvisibleWithPermissionOffOrOriginalOnly() async throws {
+        let url = try WebAddress.checked("https://lain.bgm.tv/pic/cover/m/ab/cd/7.jpg")
+        let cache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0, directory: nil)
+        let online = Task {
+            try await scheduler.load(
+                url, allowAcceleration: true, preference: .relay, lowPower: true, responseCache: cache
+            ) { _ in 7 }
+        }
+        try await eventually { await fixture.active == 1 }
+        #expect(await fixture.requests.first?.url?.host == "wsrv.nl")
+        await fixture.reply(0)
+        try await online.value.storeResponse()
+        router.observe(.init(status: .unsatisfied, interfaces: []))
+        for (allow, choice) in [(true, ArtworkPreference.original), (false, .automatic), (false, .relay)] {
+            await #expect(throws: NetworkFailure(.offline)) {
+                try await scheduler.load(
+                    url, allowAcceleration: allow, preference: choice, responseCache: cache
+                ) { _ in 7 }
+            }
+        }
+        let hit = try await scheduler.load(url, allowAcceleration: true, responseCache: cache) { _ in 7 }
+        #expect(hit.source == .cache && hit.image == 7)
+        #expect(await fixture.requests.count == 1)
+    }
+
+    @Test func cachePublicationExcludesRejectedResponsesPrivateOriginalsAndOldEpochs() async throws {
+        let cache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0, directory: nil)
+        let publicURL = try WebAddress.checked("https://lain.bgm.tv/pic/cover/m/ab/cd/8.jpg")
+        let unknown = try WebAddress.checked("https://catalog.example.org/p.png?token=example")
+        for (index, directive) in ["no-store", "private", "max-age=0", "max-age=600", "max-age=900"].enumerated() {
+            let url = index == 3 ? unknown : publicURL
+            let work = Task {
+                try await scheduler.load(url, allowAcceleration: false, responseCache: cache) { _ in 8 }
+            }
+            try await eventually { await fixture.requests.count == index + 1 }
+            let payload = HTTPPayload(data: Data([8]), cacheControl: directive)
+            await fixture.resolve(index, .success(payload))
+            let value = try await work.value
+            if index == 4 { router.resetHealth() }
+            value.storeResponse()
+            #expect(cache.cachedResponse(for: ArtworkRequestScheduler.imageRequest(url)) == nil)
+        }
+    }
+
+    @Test func cancelledCacheDecodeNeverStartsACandidate() async throws {
+        let url = try WebAddress.checked("https://lain.bgm.tv/pic/cover/m/ab/cd/91.jpg")
+        let cache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0, directory: nil)
+        let start = Date().addingTimeInterval(-5)
+        let entry = ArtworkResponse(
+            url: url, bytes: Data([1]), start: start, expiry: start.addingTimeInterval(60))
+        entry.store(in: cache, now: start)
+        router.observe(.init(status: .unsatisfied, interfaces: []))
+        await #expect(throws: CancellationError.self) {
+            try await scheduler.load(url, allowAcceleration: true, responseCache: cache) { _ -> Int? in
+                throw URLError(.cancelled)
+            }
+        }
+        #expect(await fixture.requests.isEmpty)
+    }
+
+    @Test func legacyResponsesNeedValidDatesAndDecodedBytesWithinSevenDays() async throws {
+        let cache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0, directory: nil)
+        let url = try WebAddress.checked("https://lain.bgm.tv/pic/cover/m/ab/cd/6.jpg")
+        let request = ArtworkRequestScheduler.imageRequest(url)
+        let date = "Thu, 01 Jan 1970 00:00:10 GMT"
+        let origin = Date(timeIntervalSince1970: 10)
+        func seed(_ headers: [String: String]) throws {
+            let response = try #require(
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers))
+            let cached = CachedURLResponse(response: response, data: Data("<html>".utf8))
+            cache.storeCachedResponse(cached, for: request)
+        }
+        try seed([:])
+        #expect(ArtworkResponse.read(url, in: cache, now: origin) == nil)
+        try seed(["Date": date, "Cache-Control": "private"])
+        #expect(ArtworkResponse.read(url, in: cache, now: origin) == nil)
+        try seed(["Date": date, "Cache-Control": "max-age=30", "Age": "10"])
+        #expect(ArtworkResponse.read(url, in: cache, now: origin.addingTimeInterval(21)) == nil)
+        try seed(["Date": date, "Cache-Control": "max-age=864000"])
+        #expect(ArtworkResponse.read(url, in: cache, now: origin.addingTimeInterval(7 * 86400)) == nil)
+        #expect(ArtworkResponse.read(url, in: cache, now: origin)?.expiry == origin.addingTimeInterval(7 * 86400))
+        let loader = ArtworkRequestScheduler(http: http, gate: gate, clock: clock.clock, now: { origin })
+        let task = Task {
+            try await loader.load(url, allowAcceleration: false, responseCache: cache) {
+                $0 == Data("decoded".utf8) ? 6 : nil
+            }
+        }
+        try await eventually { await fixture.active == 1 }
+        #expect(await http.executor.health.success(.init(router.snapshot, .artwork, host)) == nil)
+        await fixture.reply(0)
+        let loaded = try await task.value
+        #expect(loaded.source == .original && loaded.image == 6)
+        loaded.storeResponse()
+        #expect(cache.cachedResponse(for: request)?.data == Data("decoded".utf8))
     }
 }

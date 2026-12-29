@@ -11,6 +11,12 @@ public struct LoadedArtwork<Value: Sendable>: Sendable {
     public let image: Value
     public let source: Source
     public let validUntil: Date?
+    fileprivate var publish: (@Sendable () -> Void)?
+
+    /// Call synchronously from the owning cache after its generation check.
+    public func storeResponse() {
+        if !Task.isCancelled { publish?() }
+    }
 }
 
 /// Only canonical public Bangumi images can use alternate sources. Callers
@@ -21,27 +27,31 @@ public struct ArtworkRequestScheduler: Sendable {
     private let http: HTTPClient
     private let gate: RequestGate
     private let clock: NetworkClock
+    private let now: @Sendable () -> Date
 
     public init(http: HTTPClient = .shared) {
         self.init(http: http, gate: Self.downloads, clock: NetworkClock())
     }
 
-    init(http: HTTPClient, gate: RequestGate, clock: NetworkClock) {
+    init(
+        http: HTTPClient, gate: RequestGate, clock: NetworkClock, now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.http = http
         self.gate = gate
         self.clock = clock
+        self.now = now
     }
 
     public func load<Value: Sendable>(
         _ url: URL, allowAcceleration: Bool, preference: ArtworkPreference = .automatic, cached: Value? = nil,
         lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled, epoch: NetworkEpoch? = nil,
-        decode: @escaping @Sendable (Data) throws -> Value?
+        responseCache: URLCache? = nil, decode: @escaping @Sendable (Data) throws -> Value?
     ) async throws -> LoadedArtwork<Value> {
         try Task.checkCancellation()
-        if let cached { return .init(image: cached, source: .cache, validUntil: nil) }
         let budget = RequestBudget(.seconds(8), clock: clock)
         let snapshot = http.routing.snapshot
         if let epoch, epoch != snapshot.epoch { throw CancellationError() }
+        if let cached { return .init(image: cached, source: .cache, validUntil: nil) }
         let original = Self.imageRequest(url)
         let recognized = RequestCategory.artwork.allowsAlternates(for: original)
         guard WebAddress.allowed(url),
@@ -61,20 +71,50 @@ public struct ArtworkRequestScheduler: Sendable {
             let relay = try WebAddress.adding(["url": url.absoluteString], to: endpoint)
             sources = preference == .relay ? [relay, url] : [url, relay]
         }
+        // Only look up currently permitted endpoints. This runs before the
+        // network gate, so an offline reader can use an unexpired image.
+        let storage = recognized ? responseCache : nil
+        if let storage {
+            for source in sources {
+                try budget.check()
+                guard let saved = ArtworkResponse.read(source, in: storage, now: now()) else { continue }
+                let value: Value
+                do {
+                    guard let decoded = try decode(saved.bytes) else { continue }
+                    value = decoded
+                } catch {
+                    if NetworkFailure.classify(error).kind == .cancelled { throw CancellationError() }
+                    continue
+                }
+                try budget.check()
+                guard snapshot.epoch == http.routing.snapshot.epoch else { throw CancellationError() }
+                if now() < saved.expiry {
+                    return .init(image: value, source: .cache, validUntil: saved.expiry)
+                }
+            }
+        }
         let candidates = sources.map { source in
             RequestCandidate<LoadedArtwork<Value>>(host: source.host ?? "", gate: gate) { active, slice in
-                let start = Date()
+                let start = now()
                 let payload = try await http.fetch(
                     Self.imageRequest(source), category: category, snapshot: active, budget: slice,
-                    limit: recognized ? 8 << 20 : 18 << 20)
+                    limit: recognized ? ArtworkResponse.byteLimit : 18 << 20)
                 try Task.checkCancellation()
                 guard !payload.data.isEmpty, let value = try decode(payload.data) else {
                     throw NetworkFailure(.invalidData)
                 }
-                let maximum = start.addingTimeInterval(7 * 86400)
-                let result = LoadedArtwork(
+                let maximum = start.addingTimeInterval(ArtworkResponse.lifetime)
+                let expiry = min(maximum, payload.cacheExpiry(at: start) ?? maximum)
+                var result = LoadedArtwork(
                     image: value, source: source == url ? .original : .accelerator,
-                    validUntil: min(maximum, payload.cacheExpiry(at: start) ?? maximum))
+                    validUntil: !recognized && url.query != nil ? start : expiry)
+                if let storage, expiry > start {
+                    let entry = ArtworkResponse(url: source, bytes: payload.data, start: start, expiry: expiry)
+                    result.publish = { [routing = http.routing, epoch = active.epoch, now] in
+                        guard routing.snapshot.epoch == epoch else { return }
+                        entry.store(in: storage, now: now())
+                    }
+                }
                 return ValidatedResponse(value: result)
             }
         }
