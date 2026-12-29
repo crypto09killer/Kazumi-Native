@@ -38,7 +38,7 @@ public struct PublicNetworkProbes: Sendable {
             do {
                 let validated = try await withThrowingTaskGroup(of: (T, Row.Target).self) { tasks in
                     tasks.addTask {
-                        try await DiagnosticMetrics.$phase.withValue(step, operation: operation)
+                        try await DiagnosticMetrics.$phase.withValue(step) { try await operation() }
                     }
                     tasks.addTask {
                         try await Task.sleep(for: limit); throw URLError(.timedOut)
