@@ -52,6 +52,7 @@ final class PlaybackSession {
     var endOfEpisodeSleep = false
     var onClose: (() -> Void)?
     @ObservationIgnored private weak var model: AppModel?
+    @ObservationIgnored private(set) var observations: PlaybackObservations?
     @ObservationIgnored private let remote: RemotePlayback
     private let startup: PlaybackStartupCoordinator
     @ObservationIgnored private var awaitingFrame = false
@@ -286,6 +287,10 @@ final class PlaybackSession {
 
     private func bindPlaybackEvents() {
         let token = playbackToken
+        observations = PlaybackObservations(
+            local: track.url.isFileURL,
+            matched: queue.lookup != nil && queue.binding?.requiresExplicitNumbers == true)
+        model?.network.playback = observations
         checkpoints.begin(token)
         timers.bind(self)
         engine.onReady = { [weak self] in
@@ -303,6 +308,7 @@ final class PlaybackSession {
         engine.onPlaybackChange = { [weak self] in
             guard let self, self.accepts(token), !self.renderer.active else { return }
             if self.issue != nil {
+                self.observations?.fail(self.failure)
                 if let failure = self.engine.failure, !self.engine.ready {
                     if self.tryNextSource(after: failure) { return }
                     self.startup.cancel()
@@ -376,6 +382,7 @@ final class PlaybackSession {
         resolving = false
         resolvedURL = url
         if let relay {
+            observations?.acceptedRelay()
             engine.load(relay, for: playbackToken, resumeAt: pendingResume)
         } else {
             engine.load(
@@ -385,6 +392,7 @@ final class PlaybackSession {
     }
 
     func failOpening(_ failure: PlaybackFailure) {
+        observations?.fail(failure)
         startup.cancel()
         queue.lookup?.cancelPending()
         coordinator.stopMonitoring()
@@ -422,6 +430,7 @@ final class PlaybackSession {
     }
 
     private func didBecomeReady() {
+        observations?.reached(.preparing)
         awaitingFrame = sourcePerformance == nil && queue.binding != nil && track.rule != nil
         startup.ready(waitForFrame: awaitingFrame && startup.automatic && intent.shouldPlay)
         queue.lookup = nil
@@ -500,6 +509,7 @@ final class PlaybackSession {
 
     private func tick() {
         guard !closed, !renderer.active, !finished, seeking == nil, engine.ready else { return }
+        observations?.update(engine)
         if awaitingFrame, engine.playing, engine.surface.isReadyForDisplay,
             engine.position > pendingResume + 0.01, let rule = track.rule
         {
@@ -956,6 +966,8 @@ extension PlaybackSession {
         queue.lookup = plan.lookup
         index = fresh.initial
         if recovering { bindPlaybackEvents() }
+        if next.rule?.useWebView == true && !PageResolver.direct(next.url) { observations?.reached(.page) }
+        observations?.reached(.preparing)
         sourcePerformance = preview.performance
         resolvedURL = preview.url
         resolving = false

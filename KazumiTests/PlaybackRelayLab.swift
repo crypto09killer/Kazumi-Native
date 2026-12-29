@@ -90,12 +90,26 @@ extension PlaybackLab {
                 && paths.contains(where: { $0.hasPrefix("audio") && $0.hasSuffix(".m4s") })
                 && paths.contains(where: { $0.hasSuffix(".vtt") })
         }
+        let diagnostics = app.network.playback
+        let rows = diagnostics?.summary ?? []
+        for stage in [PlaybackStage.manifest, .segment, .firstFrame, .progress] {
+            try Self.check(
+                rows.contains { $0.step == .playback(stage) && $0.result == .observed },
+                "缺少回环诊断阶段 " + stage.rawValue)
+        }
+        try Self.check(
+            rows.contains { $0.step == .playback(.audio) && $0.result == .notObserved },
+            "静音样片不能确认声音")
         let old = session.playbackToken
         session.select(1, fromBeginning: true)
         try await Self.wait("切集后本地文件未播放") { session.engine.playing && session.track.number == 2 }
         try Self.check(
             !session.accepts(old) && !engine.usesRelay && fixture.closed.withLock { $0 },
             "旧回环未随切集注销")
+        try Self.check(
+            app.network.playback !== diagnostics
+                && app.network.playback?.summary.allSatisfy { $0.target == .local && !$0.proxyObserved } == true,
+            "上一集的诊断记录污染本地播放")
         print("KAZUMI_RELAY decoded=\(frame) audio=2 text=2 scoped=1 retired=1")
     }
 }

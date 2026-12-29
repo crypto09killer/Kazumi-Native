@@ -146,13 +146,17 @@ public struct RuleRepository: Sendable {
     }
 
     public func download(_ item: CatalogRule) async throws -> SourceRule {
+        try await verifiedDownload(item).0
+    }
+
+    func verifiedDownload(_ item: CatalogRule) async throws -> (SourceRule, RuleEndpoint?) {
         guard item.validEntry else { throw MediaError.badAddress }
         let file = item.name + ".json"
         let budget = RequestBudget(.seconds(10))
         let snapshot = http.routing.snapshot
         if !isDefault {
             guard item.receipt == nil else { throw NetworkFailure(.ruleMismatch) }
-            return try decode(await custom(file, snapshot: snapshot, budget: budget), item: item)
+            return (try decode(await custom(file, snapshot: snapshot, budget: budget), item: item), nil)
         }
         guard let receipt = item.receipt else { throw NetworkFailure(.ruleMismatch) }
         let original = try RuleEndpoint.raw.request(file)
@@ -163,7 +167,7 @@ public struct RuleRepository: Sendable {
         }
         let candidates = try sources.map { source in
             let request = try source.request(file)
-            return RequestCandidate<SourceRule>(host: source.host) { active, slice in
+            return RequestCandidate<(SourceRule, RuleEndpoint?)>(host: source.host) { active, slice in
                 // Every alternate must reproduce the selected index before the rule is read.
                 if source != receipt.source {
                     try await verifyIndex(source, receipt: receipt, snapshot: active, budget: slice)
@@ -179,7 +183,7 @@ public struct RuleRepository: Sendable {
                     guard source == .raw else { throw NetworkFailure(.ruleMismatch) }
                     try await verifyIndex(source, receipt: receipt, snapshot: active, budget: slice)
                 }
-                return ValidatedResponse(value: try decode(data, item: item))
+                return ValidatedResponse(value: (try decode(data, item: item), source))
             }
         }
         return try await http.executor.run(

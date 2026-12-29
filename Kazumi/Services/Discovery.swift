@@ -255,7 +255,7 @@ final class Discovery {
         if let path = snapshot.path {
             offline = path.status == .unsatisfied
             let available = path.status == .satisfied && !path.constrained
-            canPrefetchCovers = available && !path.metered
+            canPrefetchCovers = snapshot.catalogEnabled && available && !path.metered
             standbyNetwork = available ? (path.metered ? .metered : .unmetered) : .unavailable
         }
         guard epoch != snapshot.epoch else { return }
@@ -267,7 +267,7 @@ final class Discovery {
         #if os(macOS)
         for stream in streams.values { stream.networkChanged() }
         #endif
-        guard !offline, snapshot.path?.status != .requiresConnection,
+        guard snapshot.catalogEnabled, !offline, snapshot.path?.status != .requiresConnection,
             !failures.isEmpty || !interrupted.isEmpty
         else { return }
         recovery = Task { [weak self] in
@@ -341,6 +341,10 @@ final class Discovery {
             }
             let resume = interrupted.remove(part) != nil
             guard refresh || resume || !items.fresh(part) else { continue }
+            guard routing.snapshot.catalogEnabled else {
+                failures[part] = "已关闭在线番剧资料与海报，可在“网络与缓存”中开启。"
+                continue
+            }
             guard !offline else {
                 failures[part] = NetworkFailure(.offline).localizedDescription
                 continue

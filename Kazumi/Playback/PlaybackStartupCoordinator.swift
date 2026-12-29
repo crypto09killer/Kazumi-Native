@@ -118,6 +118,9 @@ import KazumiCore
                 guard session?.accepts(token) == true,
                     track.url.isFileURL || snapshot.epoch == CatalogRouting.shared.snapshot.epoch
                 else { return }
+                if track.rule?.useWebView == true && !PageResolver.direct(track.url) {
+                    session?.observations?.reached(.page)
+                }
                 var relay: PlaybackRelay?
                 if let grant = try HLSGrant.selected(
                     page: track.url, media: url, rule: track.rule,

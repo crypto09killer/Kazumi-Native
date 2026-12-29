@@ -399,7 +399,14 @@ final class AppModel {
             guard let self, !Task.isCancelled, self.sourceLookup === search else { return }
             self.sourceLookup = nil
             self.lookup = nil
-            if let list { self.start(list) } else { self.sheet = .sources(search.manualRequest) }
+            if let list {
+                self.start(list)
+            } else {
+                let log = PlaybackObservations(local: false, matched: false)
+                log.fail(search.lastFailure ?? PlaybackFailure(.matching, .init(.noMatch)))
+                self.network.playback = log
+                self.sheet = .sources(search.manualRequest)
+            }
         }
     }
 

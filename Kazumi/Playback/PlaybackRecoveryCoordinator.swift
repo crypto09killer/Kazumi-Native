@@ -277,6 +277,7 @@ final class PlaybackRecoveryCoordinator {
 
     private func exhausted(_ session: PlaybackSession) {
         failure = lastAttempt ?? session.engine.failure ?? PlaybackFailure(.progress, .init(.stall))
+        session.observations?.fail(failure)
         session.controls = true
         session.flash("自动恢复已停止，请重试或手动选择来源")
     }

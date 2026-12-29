@@ -18,6 +18,9 @@
 
 ## 路由与网络恢复
 
+- [网络诊断](Kazumi/Settings/NetworkDiagnosticsView.swift) 只按用户点选触发。[公开探测](Core/Sources/KazumiCore/Network/PublicNetworkProbes.swift) 复用生效的路由、熔断、限流、校验和解码，网络请求使用无 Cookie 的临时会话。目录与图片的单独联网开关不影响规则仓库。缓存结果与实网校验独立呈现。切网和变更权限后丢弃旧结果。
+- [播放阶段记录](Kazumi/Playback/PlaybackObservations.swift) 只保留最近一次尝试的分类和计时，不持有播放器、剧集或地址。[诊断报告](Core/Sources/KazumiCore/Network/NetworkDiagnostic.swift) 只接收枚举、数值和经格式校验的版本号，未观测到的代理和实际声音保持未知。真机见[三端联合验收](Documentation/NetworkAcceptance.md)。
+
 - [CatalogRouting](Core/Sources/KazumiCore/Network/NetworkEpoch.swift) 同步读取路由、代理配置版本和当前路径特征。Discovery 将 NWPathMonitor 的状态、使用中的接口类型、低数据和计费属性写入同一快照。无需经历离线即可识别接口变化。首次在线通知不重复发起首屏请求。相同特征的两个网络可能无法区分。状态只保存在内存。
 - 版本变更后取消旧目录请求。等待 300 毫秒合并连续变化，再恢复中断或失败的分区。保留已验证目录、本地文件、安装的规则和下载。旧回调不能覆盖新分区。播放协调器撤销旧预备，保留稳定的普通播放。指定代理和本机回环按[播放网络边界](Documentation/PlaybackNetwork.md)重新核对。
 - [HTTPClient](Core/Sources/KazumiCore/Catalog/HTTP.swift) 将公开请求与重试绑定到同一份快照，指定代理禁止自动回退。规则站点使用隔离的临时 Cookie 会话。受控候选请求用独立的无凭据、无 Cookie、无 URLCache 会话，默认拒绝跳转。按单个任务允许自定义仓库同源跳转和公开图片接口的受限跳转，由业务层校验结果。账号和签名服务保持独立路由。

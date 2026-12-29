@@ -23,7 +23,7 @@ public struct LoadedArtwork<Value: Sendable>: Sendable {
 /// must disable acceleration for every other original, including TMDB stills.
 public struct ArtworkRequestScheduler: Sendable {
     public static let shared = ArtworkRequestScheduler()
-    private static let downloads = RequestGate(slots: 6)
+    static let downloads = RequestGate(slots: 6)
     private let http: HTTPClient
     private let gate: RequestGate
     private let clock: NetworkClock
@@ -67,8 +67,7 @@ public struct ArtworkRequestScheduler: Sendable {
             ["lain.bgm.tv", "api.bgm.tv"].contains(host) ? .artwork : .other(host)
         var sources = [url]
         if allowAcceleration, preference != .original {
-            let endpoint = try WebAddress.checked("https://wsrv.nl/")
-            let relay = try WebAddress.adding(["url": url.absoluteString], to: endpoint)
+            let relay = try Self.acceleratedURL(url)
             sources = preference == .relay ? [relay, url] : [url, relay]
         }
         // Only look up currently permitted endpoints. This runs before the
@@ -93,6 +92,8 @@ public struct ArtworkRequestScheduler: Sendable {
                 }
             }
         }
+        // Also cover unrecognised originals that intentionally use .unknown.
+        guard snapshot.catalogEnabled else { throw NetworkFailure(.policy) }
         let candidates = sources.map { source in
             RequestCandidate<LoadedArtwork<Value>>(host: source.host ?? "", gate: gate) { active, slice in
                 let start = now()
@@ -122,6 +123,14 @@ public struct ArtworkRequestScheduler: Sendable {
             candidates, original: original, category: category, service: service,
             snapshot: snapshot, budget: budget, hedgeAfter: .milliseconds(600),
             preferFirst: preference == .relay, lowPower: lowPower)
+    }
+
+    static func acceleratedURL(_ url: URL) throws -> URL {
+        guard RequestCategory.artwork.allowsAlternates(for: imageRequest(url)) else {
+            throw NetworkFailure(.policy)
+        }
+        let endpoint = try WebAddress.checked("https://wsrv.nl/")
+        return try WebAddress.adding(["url": url.absoluteString], to: endpoint)
     }
 
     static func imageRequest(_ url: URL) -> URLRequest {

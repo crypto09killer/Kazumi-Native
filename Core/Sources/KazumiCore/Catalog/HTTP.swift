@@ -71,24 +71,32 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         }
     }
     private let scope: Scope
+    private let attempt: DiagnosticMetrics.Attempt?
     public override init() {
         scope = .standard
+        attempt = nil
         super.init()
     }
-    init(_ scope: Scope) {
+    init(_ scope: Scope, attempt: DiagnosticMetrics.Attempt? = nil) {
         self.scope = scope
+        self.attempt = attempt
         super.init()
     }
     /// The managed session denies redirects by default. Grant exceptions
     /// to this task only, never to a reused connection.
     static func bytes(
-        for request: URLRequest, in session: URLSession, managed: RequestCategory?
+        for request: URLRequest, in session: URLSession, managed: RequestCategory?,
+        attempt: DiagnosticMetrics.Attempt? = nil
     )
         async throws -> (URLSession.AsyncBytes, URLResponse)
     {
-        let policy = managed.map { SafeRedirects(.init(managed: $0)) }
+        let policy = managed.map { SafeRedirects(.init(managed: $0), attempt: attempt) }
         return try await session.bytes(for: request, delegate: policy)
     }
+
+    public func urlSession(
+        _ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics
+    ) { attempt?.finish(metrics) }
 
     public func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -172,6 +180,19 @@ public final class HTTPClient: Sendable {
     typealias Transport = @Sendable (URLRequest, NetworkSnapshot) async throws -> HTTPPayload
     private let transport: Transport?
     public let cache: URLCache
+    private let measurements: DiagnosticMetrics?
+
+    /// A fresh in-memory pool for an explicit probe. Reuse the same circuit
+    /// breaker and rate limits as the application without inheriting cookies.
+    init(probing source: HTTPClient, measurements: DiagnosticMetrics) {
+        self.measurements = measurements
+        routing = source.routing
+        executor = source.executor
+        transport = source.transport
+        privateSession = false
+        temporaryCookies = false
+        cache = URLCache(memoryCapacity: 0, diskCapacity: 0, directory: nil)
+    }
 
     public convenience init(
         temporaryCookies: Bool = false, privateSession: Bool = false, routing: CatalogRouting = .shared
@@ -184,6 +205,7 @@ public final class HTTPClient: Sendable {
         temporaryCookies: Bool = false, privateSession: Bool = false, routing: CatalogRouting,
         clock: NetworkClock = NetworkClock(), transport: Transport?
     ) {
+        measurements = nil
         executor = RequestExecutor(routing: routing, clock: clock)
         self.transport = transport
         self.temporaryCookies = temporaryCookies
@@ -305,6 +327,7 @@ public final class HTTPClient: Sendable {
     ) async throws -> HTTPPayload {
         let current = try connection(snapshot, controlled: managed != nil)
         defer { withExtendedLifetime(current) {} }
+        let attempt = measurements?.begin(managed, request: request)
         if let snapshot, let transport {
             let result = try await transport(request, snapshot)
             guard result.data.count <= limit else { throw MediaError.tooLarge }
@@ -312,7 +335,8 @@ public final class HTTPClient: Sendable {
         }
         if bounded {
             let (stream, response) = try await SafeRedirects.bytes(
-                for: request, in: current.session, managed: managed)
+                for: request, in: current.session, managed: managed, attempt: attempt)
+            attempt?.status((response as? HTTPURLResponse)?.statusCode)
             do {
                 if managed != nil, let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                     if (300..<400).contains(http.statusCode) { throw NetworkFailure(.policy) }
