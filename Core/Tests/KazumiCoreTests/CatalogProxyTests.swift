@@ -81,7 +81,8 @@ private actor RecordedHTTP {
     }
     let request = try Bangumi().request("/calendar")
     await #expect(throws: URLError(.timedOut)) {
-        try await client.fetch(request, snapshot: routes.snapshot, budget: .init(.seconds(8)))
+        try await client.fetch(
+            request, category: .publicCatalog, snapshot: routes.snapshot, budget: .init(.seconds(8)))
     }
     #expect(await recorder.routes == [.proxy(proxy)])
     var other = request

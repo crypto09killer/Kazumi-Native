@@ -55,7 +55,7 @@ public struct ArtworkRequestScheduler: Sendable {
             RequestCandidate<LoadedArtwork<Value>>(host: source.host ?? "", gate: gate) { active, slice in
                 let start = Date()
                 let payload = try await http.fetch(
-                    Self.imageRequest(source), snapshot: active, budget: slice, limit: 8 << 20)
+                    Self.imageRequest(source), category: .artwork, snapshot: active, budget: slice, limit: 8 << 20)
                 try Task.checkCancellation()
                 guard !payload.data.isEmpty, let value = try decode(payload.data) else {
                     throw NetworkFailure(.invalidData)

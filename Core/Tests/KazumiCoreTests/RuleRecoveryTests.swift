@@ -257,6 +257,27 @@ private actor RuleFixture {
         await #expect(throws: NetworkFailure(.ruleMismatch)) { try await repo.download(item) }
     }
 
+    @Test func customRedirectsStayOnTheRequestedHTTPSOrigin() throws {
+        let original = URLRequest(url: try WebAddress.checked("https://custom.example.org:8443/rules/index.json"))
+        let same = URLRequest(url: try WebAddress.checked("https://custom.example.org:8443/current/index.json"))
+        let scope = SafeRedirects.Scope(managed: .customRepository)
+        #expect(SafeRedirects.redirect(original, to: same, scope: scope)?.url == same.url)
+        for value in [
+            "https://custom.example.org/current/index.json",
+            "https://custom.example.org:443/current/index.json",
+            "https://user@custom.example.org:8443/current/index.json",
+            "http://custom.example.org:8443/current/index.json",
+            "https://other.example.org:8443/current/index.json",
+            RuleRepository.official + "index.json",
+        ] {
+            let target = URLRequest(url: try #require(URL(string: value)))
+            #expect(SafeRedirects.redirect(original, to: target, scope: scope) == nil)
+        }
+        for category: RequestCategory in [.ruleIndex, .ruleFile, .publicCatalog, .search, .artwork, .unknown] {
+            #expect(SafeRedirects.redirect(original, to: same, scope: .init(managed: category)) == nil)
+        }
+    }
+
     @Test func customRepositoryStillReportsInvalidExplicitProxyWithoutTransport() async throws {
         let server = RuleFixture()
         let http = HTTPClient(routing: CatalogRouting(.invalid), transport: { try await server.send($0, $1) })

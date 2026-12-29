@@ -53,7 +53,17 @@ public enum WebAddress {
 }
 
 public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
-    enum Scope { case standard, sameOrigin, controlled, none }
+    enum Scope {
+        case standard, sameOrigin, artwork, none
+
+        init(managed category: RequestCategory) {
+            switch category {
+            case .artwork: self = .artwork
+            case .customRepository: self = .sameOrigin
+            default: self = .none
+            }
+        }
+    }
     private let scope: Scope
     public override init() {
         scope = .standard
@@ -63,18 +73,29 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         self.scope = scope
         super.init()
     }
+    /// The managed session denies redirects by default. Grant exceptions
+    /// to this task only, never to a reused connection.
+    static func bytes(
+        for request: URLRequest, in session: URLSession, managed: RequestCategory?
+    )
+        async throws -> (URLSession.AsyncBytes, URLResponse)
+    {
+        let policy = managed.map { SafeRedirects(.init(managed: $0)) }
+        return try await session.bytes(for: request, delegate: policy)
+    }
+
     public func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
         guard let original = task.originalRequest else { completionHandler(nil); return }
-        if scope == .controlled && response.url != original.url { completionHandler(nil); return }
+        if scope == .artwork && response.url != original.url { completionHandler(nil); return }
         completionHandler(Self.redirect(original, to: request, scope: scope))
     }
 
     static func redirect(_ original: URLRequest, to request: URLRequest, scope: Scope = .standard) -> URLRequest? {
         guard scope != .none else { return nil }
-        if scope == .controlled {
+        if scope == .artwork {
             guard request.httpMethod == "GET", let url = request.url else { return nil }
             return ArtworkRequestScheduler.redirect(original, to: url)
         }
@@ -179,7 +200,7 @@ public final class HTTPClient: Sendable {
     private func connection(_ snapshot: NetworkSnapshot?, controlled: Bool = false) throws -> Connection {
         let route = snapshot?.route ?? .system
         let redirects: SafeRedirects.Scope =
-            controlled ? .controlled : (temporaryCookies || snapshot == nil ? .sameOrigin : .standard)
+            controlled ? .none : (temporaryCookies || snapshot == nil ? .sameOrigin : .standard)
         func prepare(_ value: inout Connection?) throws -> Connection {
             if let value, value.route == route, value.epoch == snapshot?.epoch { return value }
             let config = configuration(isolated: controlled || snapshot == nil)
@@ -237,10 +258,12 @@ public final class HTTPClient: Sendable {
     }
 
     /// One attempt without credentials, URLCache or automatic retries.
-    /// Only the public image API can redirect once to a matching CDN file.
+    /// A custom repository can redirect within its origin. Only the public
+    /// image API can redirect once to a matching CDN file on another host.
     /// Health is committed by the executor only after the adapter validates the body.
     func fetch(
-        _ original: URLRequest, snapshot: NetworkSnapshot, budget: RequestBudget, limit: Int = 8 << 20
+        _ original: URLRequest, category: RequestCategory, snapshot: NetworkSnapshot,
+        budget: RequestBudget, limit: Int = 8 << 20
     )
         async throws -> HTTPPayload
     {
@@ -254,7 +277,8 @@ public final class HTTPClient: Sendable {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let time = budget.remaining.components
         request.timeoutInterval = max(0.001, Double(time.seconds) + Double(time.attoseconds) / 1e18)
-        let result = try await transfer(request, snapshot: snapshot, limit: limit, bounded: true, controlled: true)
+        let result = try await transfer(
+            request, snapshot: snapshot, limit: limit, bounded: true, managed: category)
         try budget.check()
         guard snapshot.epoch == routing.snapshot.epoch else { throw CancellationError() }
         return result
@@ -262,9 +286,9 @@ public final class HTTPClient: Sendable {
 
     private func transfer(
         _ request: URLRequest, snapshot: NetworkSnapshot?, limit: Int, bounded: Bool,
-        controlled: Bool = false
+        managed: RequestCategory? = nil
     ) async throws -> HTTPPayload {
-        let current = try connection(snapshot, controlled: controlled)
+        let current = try connection(snapshot, controlled: managed != nil)
         defer { withExtendedLifetime(current) {} }
         if let snapshot, let transport {
             let result = try await transport(request, snapshot)
@@ -272,9 +296,10 @@ public final class HTTPClient: Sendable {
             return result
         }
         if bounded {
-            let (stream, response) = try await current.session.bytes(for: request)
+            let (stream, response) = try await SafeRedirects.bytes(
+                for: request, in: current.session, managed: managed)
             do {
-                if controlled, let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                if managed != nil, let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                     if (300..<400).contains(http.statusCode) { throw NetworkFailure(.policy) }
                     throw NetworkFailure.http(
                         http.statusCode, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))

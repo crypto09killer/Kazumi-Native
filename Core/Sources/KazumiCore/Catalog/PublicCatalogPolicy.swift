@@ -89,7 +89,7 @@ extension Bangumi {
         let candidates = sources.map { source in
             RequestCandidate<Value>(host: source.url?.host ?? "") { snapshot, budget in
                 let started = Date()
-                let data = try await http.fetch(source, snapshot: snapshot, budget: budget)
+                let data = try await http.fetch(source, category: category, snapshot: snapshot, budget: budget)
                 let value = try validate(JSONValue(data: data.data))
                 try budget.check()
                 op.restrictCache(data.cacheExpiry(at: started))

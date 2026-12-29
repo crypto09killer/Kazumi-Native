@@ -79,7 +79,8 @@ public struct RuleRepository: Sendable {
             let candidates = try endpoints.map { source in
                 let request = try source.request("index.json")
                 return RequestCandidate<(RuleSnapshot, RuleCatalogIndex)>(host: source.host) { active, slice in
-                    let response = try await http.fetch(request, snapshot: active, budget: slice, limit: 1 << 20)
+                    let response = try await http.fetch(
+                        request, category: .ruleIndex, snapshot: active, budget: slice, limit: 1 << 20)
                     let value = RuleSnapshot(
                         data: response.data, source: source,
                         digest: RulePublication.digest(response.data), date: date,
@@ -128,7 +129,9 @@ public struct RuleRepository: Sendable {
         // retry formerly performed by HTTPClient for transient GET failures.
         let initial = budget.limited(to: budget.remaining * 2 / 3)
         do {
-            return try await http.fetch(query, snapshot: snapshot, budget: initial, limit: 1 << 20).data
+            return try await http.fetch(
+                query, category: .customRepository, snapshot: snapshot, budget: initial, limit: 1 << 20
+            ).data
         } catch {
             try Task.checkCancellation()
             let temporary =
@@ -136,7 +139,9 @@ public struct RuleRepository: Sendable {
             let server = (error as? NetworkFailure)?.status.map { [502, 503, 504].contains($0) } ?? false
             guard temporary || server, budget.remaining > .milliseconds(400) else { throw error }
             try await budget.clock.sleep(budget.clock.now() + .milliseconds(400))
-            return try await http.fetch(query, snapshot: snapshot, budget: budget, limit: 1 << 20).data
+            return try await http.fetch(
+                query, category: .customRepository, snapshot: snapshot, budget: budget, limit: 1 << 20
+            ).data
         }
     }
 
@@ -163,7 +168,9 @@ public struct RuleRepository: Sendable {
                 if source != receipt.source {
                     try await verifyIndex(source, receipt: receipt, snapshot: active, budget: slice)
                 }
-                let data = try await http.fetch(request, snapshot: active, budget: slice, limit: 1 << 20).data
+                let data = try await http.fetch(
+                    request, category: .ruleFile, snapshot: active, budget: slice, limit: 1 << 20
+                ).data
                 if let digest = receipt.fileDigest {
                     guard RulePublication.digest(data) == digest else { throw NetworkFailure(.ruleMismatch) }
                 } else {
@@ -185,7 +192,7 @@ public struct RuleRepository: Sendable {
         budget: RequestBudget
     ) async throws {
         let data = try await http.fetch(
-            source.request("index.json"), snapshot: snapshot, budget: budget,
+            source.request("index.json"), category: .ruleIndex, snapshot: snapshot, budget: budget,
             limit: 1 << 20
         ).data
         guard RulePublication.digest(data) == receipt.indexDigest else { throw NetworkFailure(.ruleMismatch) }

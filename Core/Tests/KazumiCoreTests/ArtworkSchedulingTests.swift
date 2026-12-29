@@ -246,20 +246,20 @@ private actor ArtworkFixture {
             let target = "https://lain.bgm.tv/pic/\(pair.1)/m/ab/cd/42_safe.jpg"
             var proposed = URLRequest(url: try WebAddress.checked(target))
             proposed.setValue("private", forHTTPHeaderField: "Cookie")
-            let clean = try #require(SafeRedirects.redirect(source, to: proposed, scope: .controlled))
+            let clean = try #require(SafeRedirects.redirect(source, to: proposed, scope: .init(managed: .artwork)))
             #expect(clean.value(forHTTPHeaderField: "Cookie") == nil)
             #expect(clean.value(forHTTPHeaderField: "Accept") == "image/*")
-            #expect(SafeRedirects.redirect(clean, to: proposed, scope: .controlled) == nil)
+            #expect(SafeRedirects.redirect(clean, to: proposed, scope: .init(managed: .artwork)) == nil)
             for bad in [
                 target + "?token=example", target.replacingOccurrences(of: "42_", with: "420_"),
                 target.replacingOccurrences(of: "lain.bgm.tv", with: "other.example"),
             ] {
                 let wrong = URLRequest(url: try WebAddress.checked(bad))
-                #expect(SafeRedirects.redirect(source, to: wrong, scope: .controlled) == nil)
+                #expect(SafeRedirects.redirect(source, to: wrong, scope: .init(managed: .artwork)) == nil)
             }
             var signed = source
             signed.setValue("private", forHTTPHeaderField: "X-Signature")
-            #expect(SafeRedirects.redirect(signed, to: proposed, scope: .controlled) == nil)
+            #expect(SafeRedirects.redirect(signed, to: proposed, scope: .init(managed: .artwork)) == nil)
             await fixture.reply(index)
             #expect(try await task.value.source == .original)
         }
