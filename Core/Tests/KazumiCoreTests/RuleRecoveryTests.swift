@@ -135,6 +135,20 @@ private actor RuleFixture {
         #expect(await store.bytes() == 0)
     }
 
+    @Test func fileProbeIncludesRejectedPublicationWithoutCountingVerificationTwice() async throws {
+        let server = RuleFixture()
+        await server.set(.raw, index: .success(index), file: .failure(.init(.connect)))
+        await server.set(.gitCode, index: .success(Data(#"[{"name":"Test","version":"1.1"}]"#.utf8)))
+        await server.set(.jsDelivr, index: .success(index), file: .success(file))
+        let client = HTTPClient(routing: CatalogRouting()) { try await server.send($0, $1) }
+        let results = try await PublicNetworkProbes(http: client).rules("", mode: .automatic)
+        #expect(results.first?.attemptedTargets == [.github])
+        let row = try #require(results.last)
+        #expect(row.result == .validated && row.target == .jsDelivr)
+        #expect(row.attemptedTargets == [.github, .gitCode, .jsDelivr])
+        #expect(await !server.calls.contains(RuleEndpoint.gitCode.root + "Test.json"))
+    }
+
     @Test func thirdEndpointRecoversAndProvidesTheSelectedFile() async throws {
         let server = RuleFixture()
         await server.set(.raw, index: .failure(.init(.connect)))

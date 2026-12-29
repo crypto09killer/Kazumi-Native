@@ -143,6 +143,10 @@ public struct NetworkDiagnosticReport: Identifiable, Sendable {
 /// Per operation only. Reduce metrics inside the delegate. Do not retain the
 /// original transaction, which can include endpoints and network addresses.
 final class DiagnosticMetrics: Sendable {
+    // A rule download also checks the selected publication. Keep those index
+    // requests with their parent operation, even if an earlier hedge finishes late.
+    @TaskLocal static var phase: NetworkDiagnostic.Step?
+
     struct Record: Sendable {
         let target: NetworkDiagnostic.Target
         let step: NetworkDiagnostic.Step
@@ -153,8 +157,10 @@ final class DiagnosticMetrics: Sendable {
 
     final class Attempt: Sendable {
         private let value: Mutex<Record>
+        let phase: NetworkDiagnostic.Step
 
         init(_ target: NetworkDiagnostic.Target, _ step: NetworkDiagnostic.Step) {
+            phase = DiagnosticMetrics.phase ?? step
             value = Mutex(Record(target: target, step: step))
         }
         var record: Record { value.withLock { $0 } }
@@ -207,14 +213,18 @@ final class DiagnosticMetrics: Sendable {
     ) {
         attempts.withLock { list in
             defer { list.removeAll() }
-            let records = list.map(\.record).filter { $0.step == step }
+            let records = list.filter { $0.phase == step }.map(\.record)
+            var order: [NetworkDiagnostic.Target] = []
+            for record in records where !order.contains(record.target) {
+                order.append(record.target)
+            }
             let selected: Record?
             if let target {
-                selected = records.last { $0.target == target }
+                selected = records.last { $0.step == step && $0.target == target }
             } else {
-                selected = records.count == 1 ? records.first : nil
+                selected = records.count == 1 && records.first?.step == step ? records.first : nil
             }
-            return (selected, records.map(\.target))
+            return (selected, order)
         }
     }
 }

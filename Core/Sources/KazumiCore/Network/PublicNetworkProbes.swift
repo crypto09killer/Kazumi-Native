@@ -37,7 +37,9 @@ public struct PublicNetworkProbes: Sendable {
             var status: Int?
             do {
                 let validated = try await withThrowingTaskGroup(of: (T, Row.Target).self) { tasks in
-                    tasks.addTask { try await operation() }
+                    tasks.addTask {
+                        try await DiagnosticMetrics.$phase.withValue(step, operation: operation)
+                    }
                     tasks.addTask {
                         try await Task.sleep(for: limit); throw URLError(.timedOut)
                     }
@@ -58,7 +60,7 @@ public struct PublicNetworkProbes: Sendable {
             try check()
             let (evidence, order) = meter.take(step, target: selected)
             let row = Row(
-                step, target: selected ?? evidence?.target ?? .unknown,
+                step, target: selected ?? evidence?.target ?? (order.count == 1 ? order[0] : .unknown),
                 mode: mode, result: result, proxyObserved: evidence?.proxy ?? false,
                 status: status ?? evidence?.status, elapsed: start.duration(to: .now),
                 networkMilliseconds: evidence?.milliseconds, attemptedTargets: order)
