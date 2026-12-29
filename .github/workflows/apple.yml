@@ -10,13 +10,15 @@ on:
         type: boolean
         default: false
   push:
+    branches: [main]
     tags: ['v*', 'ios-v*', 'macos-v*']
 
 permissions:
   contents: read
 
+# Only newer revisions of the same PR supersede one another. Keep each main SHA.
 concurrency:
-  group: apple-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: apple-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -24,25 +26,17 @@ jobs:
     name: Documentation and validation
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      apps: ${{ steps.scope.outputs.apps }}
-      targets: ${{ steps.scope.outputs.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 Scripts/CI/scope.py
       - run: python3 Scripts/CheckDocumentation.py
       - run: python3 -m unittest discover -s Scripts/CI -p 'test_*.py' -v
 
   core:
     name: Swift offline
     needs: plan
-    if: needs.plan.outputs.apps == 'true'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     # GitHub-hosted Apple silicon. iOS-specific SDKs are only required by mobile tests and packaging.
     runs-on: macos-26
     timeout-minutes: 15
@@ -54,13 +48,12 @@ jobs:
 
   apps:
     name: Apple / ${{ matrix.target }}
-    needs: [plan, core]
-    if: needs.plan.outputs.apps == 'true'
+    needs: core
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+        target: [mac, phone, pad]
     # Xcode 27 compiles Kazumi.icon for both apps and provides the iOS 27 simulator.
     runs-on: xcode-27
     timeout-minutes: 35
@@ -75,7 +68,7 @@ jobs:
 
   gate:
     name: Apple CI Gate
-    if: always()
+    if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [plan, core, apps]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -84,16 +77,13 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           CORE: ${{ needs.core.result }}
-          REQUIRED: ${{ needs.plan.outputs.apps }}
           APPS: ${{ needs.apps.result }}
         run: |
-          echo "Documentation=$PLAN, Swift=$CORE, platforms=$APPS (required=$REQUIRED)" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$PLAN" = success || exit 1
-          case "$REQUIRED/$CORE/$APPS" in
-            true/success/success) ;;
-            false/skipped/skipped) echo "仅文档变更，Swift 和平台检查已明确跳过。" >> "$GITHUB_STEP_SUMMARY" ;;
-            *) echo "::error::Missing or unsuccessful required Apple checks"; exit 1 ;;
-          esac
+          echo "Documentation=$PLAN, Swift=$CORE, platforms=$APPS" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$PLAN" != success || "$CORE" != success || "$APPS" != success ]]; then
+            echo "::error::Apple checks incomplete. Inspect the failed job or runner assignment before release."
+            exit 1
+          fi
 
   network:
     name: Optional public services
