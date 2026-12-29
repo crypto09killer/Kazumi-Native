@@ -720,12 +720,14 @@ final class PlaybackSession {
 
     /// Starting automatic PiP can complete after the scene backgrounds.
     /// A possible route alone doesn't mean the video actually left the app.
-    func enteringBackground(automaticPicture: Bool, grace: Duration = .seconds(2)) async {
+    func enteringBackground(
+        automaticPicture: Bool, grace: Duration = .seconds(2), clock: PlaybackClock = .init()
+    ) async {
         guard !closed, !renderer.active, engine.player.audiovisualBackgroundPlaybackPolicy != .continuesIfPossible,
             !engine.player.isExternalPlaybackActive, !picture.active
         else { return }
         if automaticPicture && picture.possible {
-            do { try await Task.sleep(for: grace) } catch { return }
+            do { try await clock.sleep(for: grace) } catch { return }
         }
         guard !Task.isCancelled, !closed, !renderer.active, !picture.active,
             !engine.player.isExternalPlaybackActive,

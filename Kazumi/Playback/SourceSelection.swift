@@ -41,16 +41,19 @@ final class SourceSelection {
     private let target: MediaPreview.Target
     private var seen: Set<URL>
     private let blocked: Set<Route>
+    private let clock: PlaybackClock
 
     init(
         search: PlaybackLookup, resolve: @escaping @MainActor (PlayTrack) async throws -> URL,
-        target: MediaPreview.Target, excluding: Set<URL>, blocked: Set<Route>
+        target: MediaPreview.Target, excluding: Set<URL>, blocked: Set<Route>,
+        clock: PlaybackClock = .init()
     ) {
         self.search = search
         self.resolve = resolve
         self.target = target
         self.seen = excluding
         self.blocked = blocked
+        self.clock = clock
     }
 
     /// Use exactly the same numbering checks for alternate roads as for a
@@ -131,12 +134,13 @@ final class SourceSelection {
         seed: Playlist, warm: PlaybackStandby.Work?, busy: Bool, avoiding: Set<Route>, retry: Playlist?
     ) async -> Candidate? {
         guard let warm else { return try? await best(seed: seed, avoiding: avoiding, retry: retry) }
+        let clock = self.clock
         return await withTaskGroup(of: Candidate?.self) { group in
             defer { group.cancelAll() }
             group.addTask { await self.align(warm) }
             group.addTask {
                 do {
-                    try await Task.sleep(for: .milliseconds(700))
+                    try await clock.sleep(for: .milliseconds(700))
                     // An unfinished warm-up can still own two slots.
                     return try await self.best(
                         seed: seed, avoiding: avoiding, slots: busy ? 1 : 2, retry: retry)
@@ -212,16 +216,17 @@ final class SourceSelection {
         if !spare.isEmpty { primary.insert(spare.removeFirst(), at: 0) }
         #endif
 
-        let start = ContinuousClock.now
+        let clock = self.clock
+        let start = clock.now
         let end = start + (prefetch ? min(target.budget, .seconds(8)) : target.budget)
         let cutoff = start + target.budget
         return try await withThrowingTaskGroup(of: (Int, Event).self) { group in
             group.addTask {
-                try await Task.sleep(until: end, clock: .continuous)
+                try await clock.sleep(until: end)
                 return (0, .deadline)
             }
             group.addTask {
-                try await Task.sleep(for: .seconds(4))
+                try await clock.sleep(for: .seconds(4))
                 return (0, .rotate)
             }
             var pending: [Int: Task<Event, Never>] = [:]
@@ -325,7 +330,7 @@ final class SourceSelection {
                         if !comparing {
                             comparing = true
                             group.addTask {
-                                try await Task.sleep(for: .milliseconds(240))
+                                try await clock.sleep(for: .milliseconds(240))
                                 return (0, .deadline)
                             }
                         }
@@ -347,7 +352,7 @@ final class SourceSelection {
                             : .milliseconds(target.recovering ? 350 : 1400)
                         #endif
                         group.addTask {
-                            try await Task.sleep(for: grace)
+                            try await clock.sleep(for: grace)
                             return (0, .deadline)
                         }
                     }
@@ -380,7 +385,7 @@ final class SourceSelection {
                     // preparation window for the actual media. Let one
                     // active decoder finish within the normal seek budget.
                     // No more pages, matches or extra decoders may start.
-                    if prefetch, !finishingMedia, best == nil, ContinuousClock.now < cutoff,
+                    if prefetch, !finishingMedia, best == nil, clock.now < cutoff,
                         let key = pending.keys.filter({
                             pending[$0]?.isCancelled == false && (stages[$0] == .loading || stages[$0] == .seeking)
                         }).max(by: {
@@ -390,7 +395,7 @@ final class SourceSelection {
                         finishingMedia = true
                         for (id, work) in pending where id != key { work.cancel() }
                         group.addTask {
-                            try await Task.sleep(until: cutoff, clock: .continuous)
+                            try await clock.sleep(until: cutoff)
                             return (0, .deadline)
                         }
                         continue

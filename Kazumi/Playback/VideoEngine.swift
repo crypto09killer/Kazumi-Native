@@ -64,6 +64,15 @@ final class AppleEngine: VideoEngine {
     @ObservationIgnored private var observers: [NSKeyValueObservation] = []
     @ObservationIgnored private var notifications: [NSObjectProtocol] = []
     @ObservationIgnored private var timer: Any?
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+    /// The probes retain only weak references after returning from this accessor.
+    var observationTokensForTesting: [(String, AnyObject)] {
+        var tokens: [(String, AnyObject)] = observers.map { ("kvo", $0) }
+        tokens += notifications.map { ("notification", $0 as AnyObject) }
+        if let timer { tokens.append(("periodic", timer as AnyObject)) }
+        return tokens
+    }
+    #endif
     @ObservationIgnored private var groups: [AVMediaCharacteristic: AVMediaSelectionGroup] = [:]
     @ObservationIgnored private var selectionTask: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
