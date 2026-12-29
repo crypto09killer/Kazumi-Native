@@ -17,7 +17,7 @@ public enum RequestCategory: Sendable, Hashable {
         case .publicCatalog, .publicEpisodes:
             return allowsPublicMetadata(url)
         case .artwork:
-            return Self.publicImage(url)
+            return PublicImageID(url) != nil
         case .ruleIndex, .ruleFile:
             guard url.query == nil, url.deletingLastPathComponent().absoluteString == RuleRepository.official,
                 !url.path(percentEncoded: true).contains("%"), url.pathExtension == "json"
@@ -59,29 +59,68 @@ public enum RequestCategory: Sendable, Hashable {
             && parts[2].isASCIIDigits
             && (parts.count == 3 || ["subjects", "persons", "characters"].contains(parts[3]))
     }
+}
 
-    static func publicImage(_ url: URL) -> Bool {
+/// The API route and the public CDN filename must identify the same resource.
+/// Characters and people can share the crt directory, but not the type marker.
+enum PublicImageID: Equatable {
+    case subject(Int), character(Int), person(Int)
+
+    init?(_ url: URL) {
         let path = url.path(percentEncoded: true)
-        guard !path.contains("%"), !path.contains("//"), !path.contains("..") else { return false }
-        let parts = path.split(separator: "/")
-        if url.host == "api.bgm.tv" {
-            guard parts.count == 4, parts[0] == "v0", ["subjects", "characters", "persons"].contains(parts[1]),
-                parts[2].isASCIIDigits, parts[3] == "image"
-            else { return false }
-            return ["type=small", "type=medium", "type=large", "type=common", "type=grid"].contains(url.query ?? "")
+        guard WebAddress.allowed(url), url.port == nil, url.fragment == nil,
+            !path.contains("%"), !path.contains("//"), !path.contains(".."), !path.hasSuffix("/")
+        else {
+            return nil
         }
-        guard url.host == "lain.bgm.tv", url.query == nil, parts.count == 6, parts[0] == "pic",
-            ["cover", "crt", "mono"].contains(parts[1]), ["s", "m", "l", "c", "g"].contains(parts[2]),
-            parts[3].count == 2, parts[4].count == 2, (parts[3] + parts[4]).allSatisfy(\.isHexDigit),
-            ["jpg", "jpeg", "png", "webp"].contains(url.pathExtension.lowercased())
-        else { return false }
-        let stem = parts[5].split(separator: ".", omittingEmptySubsequences: false)
-        guard stem.count == 2 else { return false }
-        let fields = stem[0].split(separator: "_", omittingEmptySubsequences: false)
-        return (fields.count == 1 || fields.count == 2) && fields[0].isASCIIDigits
-            && (fields.count == 1
-                || ((1...12).contains(fields[1].count)
-                    && fields[1].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }))
+        var parts = path.split(separator: "/")
+        if url.host == "api.bgm.tv" {
+            guard parts.count == 4, parts[0] == "v0", parts[3] == "image",
+                let id = Self.number(parts[2]),
+                ["type=small", "type=medium", "type=large", "type=common", "type=grid"].contains(url.query ?? "")
+            else { return nil }
+            switch parts[1] {
+            case "subjects": self = .subject(id)
+            case "characters": self = .character(id)
+            case "persons": self = .person(id)
+            default: return nil
+            }
+            return
+        }
+        guard url.host == "lain.bgm.tv", url.query == nil else { return nil }
+        if parts.first == "r" {
+            guard parts.count == 8 else { return nil }
+            let dimensions = parts[1].split(separator: "x", omittingEmptySubsequences: false)
+            guard (1...2).contains(dimensions.count),
+                dimensions.allSatisfy({ $0.count <= 4 && Self.number($0) != nil })
+            else { return nil }
+            parts.removeFirst(2)
+        }
+        guard parts.count == 6, parts[0] == "pic", ["s", "m", "l", "c", "g"].contains(parts[2]),
+            parts[3].count == 2, parts[4].count == 2, (parts[3] + parts[4]).allSatisfy(\.isHexDigit)
+        else { return nil }
+        let name = parts[5].split(separator: ".", omittingEmptySubsequences: false)
+        guard name.count == 2, ["jpg", "jpeg", "png", "webp"].contains(name[1].lowercased()) else { return nil }
+        let fields = name[0].split(separator: "_", omittingEmptySubsequences: false)
+        guard (1...3).contains(fields.count), let id = Self.number(fields[0]) else { return nil }
+        if fields.count > 1 {
+            let suffix = fields[fields.count - 1]
+            guard (1...12).contains(suffix.count),
+                suffix.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+            else { return nil }
+        }
+        let marker = fields.count == 3 ? fields[1] : nil
+        switch (parts[1], marker) {
+        case ("cover", nil): self = .subject(id)
+        case ("crt", nil), ("crt", "crt"): self = .character(id)
+        case ("mono", nil), ("mono", "prsn"), ("crt", "prsn"): self = .person(id)
+        default: return nil
+        }
+    }
+
+    private static func number(_ value: Substring) -> Int? {
+        guard value.count <= 10, value.first != "0", value.isASCIIDigits else { return nil }
+        return Int(value)
     }
 }
 

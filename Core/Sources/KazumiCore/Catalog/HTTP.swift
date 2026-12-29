@@ -236,7 +236,8 @@ public final class HTTPClient: Sendable {
         }
     }
 
-    /// Exactly one transport attempt, no redirect, credentials, URLCache or hidden retry.
+    /// One attempt without credentials, URLCache or automatic retries.
+    /// Only the public image API can redirect once to a matching CDN file.
     /// Health is committed by the executor only after the adapter validates the body.
     func fetch(
         _ original: URLRequest, snapshot: NetworkSnapshot, budget: RequestBudget, limit: Int = 8 << 20

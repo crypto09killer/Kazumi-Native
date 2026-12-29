@@ -87,11 +87,9 @@ public struct ArtworkRequestScheduler: Sendable {
             RequestCategory.artwork.allowsAlternates(for: original)
         else { return nil }
         var next = imageRequest(url)
-        guard RequestCategory.artwork.allowsAlternates(for: next) else { return nil }
-        let path = from.path.split(separator: "/")
-        let file = url.path.split(separator: "/")
-        let kind = path[1] == "subjects" ? "cover" : (path[1] == "persons" ? "mono" : "crt")
-        guard file[1] == kind, file[5].prefix(while: { $0.isNumber }) == path[2] else { return nil }
+        guard RequestCategory.artwork.allowsAlternates(for: next),
+            let expected = PublicImageID(from), PublicImageID(url) == expected
+        else { return nil }
         next.cachePolicy = original.cachePolicy
         next.timeoutInterval = original.timeoutInterval
         return next

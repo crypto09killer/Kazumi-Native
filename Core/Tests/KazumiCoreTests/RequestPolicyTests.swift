@@ -71,6 +71,56 @@ import Testing
         }
     }
 
+    @Test func publicCoverAndPortraitSizesKeepTheirTypedIdentity() throws {
+        let root = "https://lain.bgm.tv/"
+        let valid: [(String, PublicImageID)] = [
+            ("pic/cover/l/ab/cd/42_AbC12.jpg", .subject(42)),
+            ("r/400/pic/cover/l/ab/cd/42_AbC12.jpg", .subject(42)),
+            ("r/100x100/pic/cover/l/ab/cd/42_AbC12.jpg", .subject(42)),
+            ("r/100/pic/crt/l/ab/cd/42_crt_Fx123.jpg", .character(42)),
+            ("pic/crt/g/ab/cd/42_prsn_Abc12.jpg", .person(42)),
+            ("r/400/pic/crt/l/ab/cd/42_prsn_Abc12.jpg", .person(42)),
+            ("pic/mono/g/ab/cd/42_Abc12.jpg", .person(42)),
+        ]
+        for (path, expected) in valid {
+            let url = try WebAddress.checked(root + path)
+            #expect(PublicImageID(url) == expected)
+            #expect(RequestCategory.artwork.allowsAlternates(for: URLRequest(url: url)))
+        }
+        let file = "pic/crt/l/ab/cd/42_crt_Fx123.jpg"
+        for bad in [
+            "r/x100/" + file, "r/100x/" + file, "r/0/" + file, "r/100x100x10/" + file,
+            "r/12%2F34/" + file, "r/200/r/100/" + file, "r/10000/" + file,
+            "r/100/" + file + "?token=fixture", "r/400/" + file + "#fragment",
+            "pic/crt/l/ab/cd/42_secret_Fx123.jpg", "pic/crt/l/ab/cd/42_crt_Abc12_more.jpg",
+            "pic/cover/l/ab/cd/42_prsn_Abc12.jpg", "pic/mono/l/ab/cd/42_crt_Fx123.jpg",
+            "pic/crt/l/ab/cd/42_prsn_.jpg", "pic/crt/l/ab/cd/42_prsn_a!b.jpg",
+            "pic/crt/l/ab/cd/42_prsn_1234567890123.jpg",
+        ] {
+            let request = URLRequest(url: try WebAddress.checked(root + bad))
+            #expect(!RequestCategory.artwork.allowsAlternates(for: request))
+        }
+        for origin in ["http://lain.bgm.tv/", "https://user@lain.bgm.tv/", "https://lain.bgm.tv:443/"] {
+            let url = try #require(URL(string: origin + file))
+            #expect(PublicImageID(url) == nil)
+            #expect(!RequestCategory.artwork.allowsAlternates(for: URLRequest(url: url)))
+        }
+    }
+
+    @Test func redirectsRejectTypeConfusionEvenWhenPublicIDsMatch() throws {
+        let root = "https://lain.bgm.tv/r/400/pic/crt/l/ab/cd/42_"
+        let person = URLRequest(url: try WebAddress.checked(root + "prsn_AbC12.jpg"))
+        let character = URLRequest(url: try WebAddress.checked(root + "crt_AbC12.jpg"))
+        for kind in ["persons", "characters", "subjects"] {
+            let url = try WebAddress.checked("https://api.bgm.tv/v0/\(kind)/42/image?type=medium")
+            let origin = ArtworkRequestScheduler.imageRequest(url)
+            let p = SafeRedirects.redirect(origin, to: person, scope: .controlled)
+            let c = SafeRedirects.redirect(origin, to: character, scope: .controlled)
+            #expect((p != nil) == (kind == "persons"))
+            #expect((c != nil) == (kind == "characters"))
+        }
+    }
+
     @Test func failuresDoNotLeakUnderlyingFields() {
         let sensitive = "https://secret.example.org/search?q=fixture"
         let error = URLError(.serverCertificateUntrusted, userInfo: [NSLocalizedDescriptionKey: sensitive])
