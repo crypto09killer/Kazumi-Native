@@ -342,6 +342,15 @@ Apple 芯片 Mac 上使用随包 1280 × 720 静音样片与同源分片的回�
 
 未启动图形宿主。窗口呈现、真实公网 HLS、码率自动选择、HDR 切换、画中画、外接输出、高温回退和移动设备功耗仍待[播放层接线](Documentation/SuperResolution.md)后验证。
 
+## 三端在线低清画面增强
+
+在播放恢复合入后的主线和已验证的 Metal 模块上接入 iPhone、iPad 和 Mac 原生视频容器。开关仅在 HLS 播放选项中出现，默认关闭。现有清晰度上限、本地文件超分、换源和历史记录各自独立。使用方式与回退条件见[画面处理](Documentation/SuperResolution.md)。
+
+- Xcode 27.3 的 Mac arm64 Debug 目标和 iOS 模拟器测试目标编译通过。没有启动 Mac 图形测试宿主。
+- iPhone 17 Pro Max 模拟器 27.3 的 `MediaSelectionTests/testOnlineEnhancementFollowsTheNativeSurface` 初次因未提供统一内存 Metal 设备而跳过。改为检查不满足条件时的原画路径后，该项通过，无跳过。使用[本机回环样片](DEVELOPMENT.md#运行含真实系统播放器的测试)，从 HLS 切换至普通 MP4。切换画幅、开关与跨项时保留正常播放，没有额外的视图或取帧输出。本次未在模拟器得到增强帧。
+- Apple 芯片 Mac 使用两个静音 HLS 播放项及实际的 MacVideoLayerHost 离屏核对。取消首次准备后切换播放器，按需编译并挂载。再次切回时只复用一个 Metal 视图，未连接窗口时两个媒体项均无额外输出。关闭后保留当前播放项与原视频层，增强视图归零。
+- 本次尚未在 iPad 单独操作开关。真机画面、能耗、画中画、外接播放及真实网络码率切换仍待验证。独立模块的离屏画面验证与上述接线验证分别记录。
+
 ## Apple 工程整合验证
 
 本轮在 Apple 芯片 Mac 的 macOS 26.7.4 上验证，Xcode 27.3（27C47）、Swift 6.4.4，iOS 和 macOS SDK 27.3。基线固定提交及[文件取舍](Documentation/AppleIntegration.md)可逐项复核。下表单列跳过项。

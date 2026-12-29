@@ -155,9 +155,18 @@ final class RemotePlayback {
     }
 }
 
+extension PlaybackSession {
+    // The native surface stays installed for every fallback. Its video feed
+    // handles transient display conditions such as PiP, heat and subtitles.
+    var enhanceOnlineVideo: Bool {
+        engine.resolution.enhanceOnline && engine.hasNetworkStream && engine.ready
+            && !engine.ended && !finished && issue == nil && !renderer.active && !renderer.preparing
+    }
+}
+
 @MainActor @Observable
 final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
-    @ObservationIgnored private var controller: AVPictureInPictureController?
+    @ObservationIgnored private(set) var controller: AVPictureInPictureController?
     @ObservationIgnored private var observation: NSKeyValueObservation?
     var possible = false
     var active = false
@@ -230,11 +239,13 @@ struct VideoSurface: UIViewRepresentable {
     let video: AVPlayerLayer
     let fill: Bool
     let picture: PictureInPicture
+    let enhanceOnline: Bool
     let rotation: PlaybackRotation
     let handleKey: (@MainActor (String) -> Void)?
 
     final class LayerView: UIView {
         private(set) var video: AVPlayerLayer?
+        let enhancement = SDRVideoMount()
 
         func install(_ next: AVPlayerLayer) {
             guard video !== next else { return }
@@ -314,9 +325,12 @@ struct VideoSurface: UIViewRepresentable {
             picture.bind(to: video)
         }
         video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+        view.enhancement.display(
+            in: view, video: video, source: enhanceOnline ? .hls : nil, picture: picture.controller)
         view.handleKey = handleKey
     }
     static func dismantleUIView(_ uiView: LayerView, coordinator: ()) {
+        uiView.enhancement.remove()
         uiView.handleKey = nil
         if uiView.video?.superlayer === uiView.layer { uiView.video?.removeFromSuperlayer() }
     }

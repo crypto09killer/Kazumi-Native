@@ -91,7 +91,7 @@ LocalMedia 根据媒体库建立快照，按物理文件合并相同的引用。
 
 ## 低清视频的独立渲染层
 
-[Metal 模块](Documentation/SuperResolution.md)通过现有媒体项的额外视频输出读取低清 SDR 帧。它只管理取帧、纹理、放大和回退，未接入播放器会话、换源与网络策略。现有本地硬件超分路径仍由 `ResolutionControl` 管理。
+[Metal 模块](Documentation/SuperResolution.md)通过现有媒体项的额外视频输出读取低清 SDR 帧。三端共用本次会话的开关。视频容器按需挂载并随媒体项更换或关闭而释放，保留原生画面层和原有换源、播放恢复与网络策略。现有本地硬件超分路径仍由 `ResolutionControl` 管理。
 
 ## 主屏幕图标
 

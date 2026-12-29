@@ -47,7 +47,8 @@ private struct MacPlayer: View {
             ZStack {
                 MacVideoSurface(
                     workspace: workspace, session: session, player: engine.player,
-                    video: engine.surface, action: handle
+                    video: engine.surface, enhanceOnline: !recovery && session.enhanceOnlineVideo,
+                    action: handle
                 )
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { handle(.fullScreen) }
