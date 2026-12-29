@@ -59,6 +59,7 @@ private struct MacRulePickList: View {
                         }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("macCheckPicks")
+                        .disabled(app.network.route == .invalid && !probe.busy)
                         Spacer(minLength: 4)
                         if remaining.isEmpty {
                             Label("均已添加", systemImage: "checkmark.circle").foregroundStyle(.secondary)
@@ -71,7 +72,10 @@ private struct MacRulePickList: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("点右侧“安装”只添加这一条。安装无需联网，会启用新规则，保留已装规则和开关。")
-                        Text("检测会通过系统网络向下列站点查询“\(MacRuleProbe.keyword)”和分集。结果仅代表当前网络，不验证视频能否播放。")
+                        Text("检测遵循公开内容代理设置，向下列站点查询“\(MacRuleProbe.keyword)”和分集。结果仅代表当前网络，不验证视频能否播放。")
+                        if app.network.route == .invalid {
+                            Text("指定代理配置无效，请先检查网络设置。").foregroundStyle(.red)
+                        }
                         if let message = store.loadError {
                             Text(message).foregroundStyle(.red)
                         } else if locked {

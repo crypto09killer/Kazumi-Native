@@ -16,6 +16,13 @@
 - 模拟器 Debug 的 `-UITesting` 启动参数使用独立的 KazumiUITests 目录。诊断用原创视频单独标记，默认不会写入观看历史。
 - Core/Tests 验证不依赖系统 UI 的业务逻辑。KazumiUITests 负责真实界面、播放操作与截图。额外的联网测试和规则样本测试由环境变量明确开启。
 
+## 路由与网络恢复
+
+- [CatalogRouting](Core/Sources/KazumiCore/Network/NetworkEpoch.swift) 同步读取路由、代理配置版本和当前路径特征。Discovery 将 NWPathMonitor 的状态、使用中的接口类型、低数据和计费属性写入同一快照。无需经历离线即可识别接口变化。首次在线通知不重复发起首屏请求。相同特征的两个网络可能无法区分。状态只保存在内存。
+- 版本变更后取消旧目录请求。等待 300 毫秒合并连续变化，再恢复中断或失败的分区。保留已验证目录、本地文件、安装的规则和下载。旧回调不能覆盖新分区。播放会话只继续读取现有的提前预备条件。
+- [HTTPClient](Core/Sources/KazumiCore/Catalog/HTTP.swift) 将公开请求与重试绑定到同一份快照，指定代理禁止自动回退。规则站点使用隔离的临时 Cookie 会话。受控候选请求用独立的无凭据、无 Cookie、无 URLCache 会话，拒绝自动跳转，由业务层校验结果。账号和签名服务保持独立路由。
+- [RequestExecutor](Core/Sources/KazumiCore/Network/RequestExecutor.swift) 使用单调时钟和绝对截止时间。候选由业务层提供，最多三个入口、同时两路，计费、低数据或低电量下串行。缓存、取消和失效版本不计成功。按网络版本、业务和主机记忆成功 5 分钟。连续两次连接失败后熔断 60 秒，期满仅允许一个探测。服务限流跨入口和切网保留。
+
 ## 离线与缓存
 
 - DownloadCenter 管理下载任务，下载队列只记录作品、集号、状态和本机相对路径。URLSessionDownloadTask 处理单文件，[AVAssetDownloadURLSession](https://developer.apple.com/documentation/avfoundation/avassetdownloadurlsession) 处理 m3u8 点播流。系统后台服务在任务期间自行管理原始请求。下载委托分别接收临时文件和系统保存的媒体包，完成后先验证再入库。

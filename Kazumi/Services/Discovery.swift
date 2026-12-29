@@ -152,6 +152,11 @@ final class Discovery {
     private var pending: [DiscoveryPart: Task<Void, Never>] = [:]
     private var restoring: Task<DiscoveryItems?, Never>?
     @ObservationIgnored private let monitor: NWPathMonitor?
+    @ObservationIgnored private let routing: CatalogRouting
+    @ObservationIgnored private var networkObserver: Task<Void, Never>?
+    @ObservationIgnored private var recovery: Task<Void, Never>?
+    @ObservationIgnored private var interrupted = Set<DiscoveryPart>()
+    private(set) var epoch: NetworkEpoch
     @ObservationIgnored private let disk: DiscoveryDisk
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private var generation = UUID()
@@ -167,31 +172,61 @@ final class Discovery {
     }
     #endif
 
-    init(cache: URL? = LocalFiles.discovery, observePath: Bool = true, fetch: Fetch? = nil) {
+    init(
+        cache: URL? = LocalFiles.discovery, observePath: Bool = true,
+        routing: CatalogRouting? = nil, fetch: Fetch? = nil
+    ) {
+        let routes = routing ?? (observePath ? .shared : CatalogRouting())
+        self.routing = routes
+        epoch = routes.snapshot.epoch
         let disk = DiscoveryDisk(file: cache)
         self.disk = disk
         self.fetch = fetch ?? Self.fetchPart
         monitor = observePath ? NWPathMonitor() : nil
         if !observePath { standbyNetwork = .unmetered }
         if cache != nil { restoring = Task { await disk.read() } }
-        monitor?.pathUpdateHandler = { [weak self] path in
-            let disconnected = path.status == .unsatisfied
-            let prefetch = path.status == .satisfied && !path.isConstrained
-            let metered = path.isExpensive || path.usesInterfaceType(.cellular)
-            Task { @MainActor in
-                guard let self else { return }
-                let reconnect = self.offline && !disconnected
-                self.offline = disconnected
-                self.canPrefetchCovers = prefetch
-                self.standbyNetwork = prefetch ? (metered ? .metered : .unmetered) : .unavailable
-                if reconnect { await self.retry(Set(self.failures.keys)) }
+        let signals = routes.changes()
+        networkObserver = Task { [weak self] in
+            for await _ in signals {
+                guard let self, !Task.isCancelled else { return }
+                self.updateNetwork(routes.snapshot)
             }
         }
+        monitor?.pathUpdateHandler = { path in routes.observe(NetworkPathFingerprint(path)) }
         monitor?.start(queue: DispatchQueue(label: "app.kazuminative.network"))
+    }
+
+    private func updateNetwork(_ snapshot: NetworkSnapshot) {
+        if let path = snapshot.path {
+            offline = path.status == .unsatisfied
+            let available = path.status == .satisfied && !path.constrained
+            canPrefetchCovers = available && !path.metered
+            standbyNetwork = available ? (path.metered ? .metered : .unmetered) : .unavailable
+        }
+        guard epoch != snapshot.epoch else { return }
+        epoch = snapshot.epoch
+        recovery?.cancel()
+        interrupted.formUnion(pending.keys)
+        for job in pending.values { job.cancel() }
+        pending.removeAll()
+        #if os(macOS)
+        for stream in streams.values { stream.cancel() }
+        #endif
+        guard !offline, snapshot.path?.status != .requiresConnection,
+            !failures.isEmpty || !interrupted.isEmpty
+        else { return }
+        recovery = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard let self, self.routing.snapshot.epoch == snapshot.epoch, !Task.isCancelled else { return }
+            let parts = self.interrupted.union(self.failures.keys)
+            await self.load(parts, refresh: true)
+        }
     }
 
     isolated deinit {
         monitor?.cancel()
+        networkObserver?.cancel()
+        recovery?.cancel()
         restoring?.cancel()
         for task in pending.values { task.cancel() }
     }
@@ -228,19 +263,32 @@ final class Discovery {
                 restoring = nil
             }
         }
+        updateNetwork(routing.snapshot)
+        let requestEpoch = epoch
         var requests: [Task<Void, Never>] = []
         for part in DiscoveryPart.allCases where parts.contains(part) {
             if let job = pending[part] {
                 requests.append(job)
                 continue
             }
-            guard refresh || !items.fresh(part) else { continue }
+            let resume = interrupted.remove(part) != nil
+            guard refresh || resume || !items.fresh(part) else { continue }
+            guard !offline else {
+                failures[part] = NetworkFailure(.offline).localizedDescription
+                continue
+            }
+            guard routing.route != .invalid else {
+                failures[part] = NetworkFailure(.policy, proxy: true).localizedDescription
+                continue
+            }
             failures[part] = nil
             cleared.remove(part)
             let job = Task { [weak self, fetch] in
                 do {
                     let result = try await fetch(part)
-                    guard let self, self.generation == key, !Task.isCancelled else { return }
+                    guard let self, self.generation == key, self.routing.snapshot.epoch == requestEpoch,
+                        !Task.isCancelled
+                    else { return }
                     try self.items.merge(result, for: part)
                     #if os(macOS)
                     for (chart, stream) in self.streams where chart.part == part {
@@ -251,9 +299,13 @@ final class Discovery {
                     self.revision &+= 1
                     await self.disk.write(self.items, revision: self.revision)
                 } catch {
-                    guard let self, self.generation == key else { return }
+                    guard let self, self.generation == key, self.routing.snapshot.epoch == requestEpoch else {
+                        return
+                    }
                     self.pending[part] = nil
-                    if !Task.isCancelled { self.failures[part] = readableError(error) }
+                    if !Task.isCancelled, NetworkFailure.classify(error).kind != .cancelled {
+                        self.failures[part] = readableError(error)
+                    }
                 }
             }
             requests.append(job)
@@ -266,6 +318,8 @@ final class Discovery {
 
     func clearDiskCache() async throws {
         generation = UUID()
+        recovery?.cancel()
+        interrupted.removeAll()
         restoring?.cancel()
         restoring = nil
         for job in pending.values { job.cancel() }

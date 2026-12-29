@@ -60,7 +60,7 @@ public enum CatalogRoute: Equatable, Sendable {
     case proxy(CatalogProxy)
     case invalid
 
-    func apply(to configuration: URLSessionConfiguration) throws {
+    public func apply(to configuration: URLSessionConfiguration) throws {
         switch self {
         case .system: break
         case .proxy(let proxy): configuration.proxyConfigurations = [try proxy.configuration()]

@@ -53,22 +53,34 @@ public enum WebAddress {
 }
 
 public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
-    public override init() { super.init() }
+    enum Scope { case standard, sameOrigin, none }
+    private let scope: Scope
+    public override init() {
+        scope = .standard
+        super.init()
+    }
+    init(_ scope: Scope) {
+        self.scope = scope
+        super.init()
+    }
     public func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
         guard let original = task.originalRequest else { completionHandler(nil); return }
-        completionHandler(Self.redirect(original, to: request))
+        completionHandler(Self.redirect(original, to: request, scope: scope))
     }
 
-    static func redirect(_ original: URLRequest, to request: URLRequest) -> URLRequest? {
+    static func redirect(_ original: URLRequest, to request: URLRequest, scope: Scope = .standard) -> URLRequest? {
+        guard scope != .none else { return nil }
         // A signed endpoint is valid only for the original path.
         guard original.value(forHTTPHeaderField: "X-Signature") == nil else { return nil }
         guard let url = request.url, WebAddress.allowed(url), let from = original.url else { return nil }
         if from.host == url.host && from.port == url.port && from.scheme == url.scheme { return request }
         // A login response must never fall back to a different origin or an anonymous request.
-        guard original.value(forHTTPHeaderField: "Authorization") == nil, request.httpMethod == "GET" else {
+        guard scope == .standard, original.value(forHTTPHeaderField: "Authorization") == nil,
+            original.httpMethod == "GET", request.httpMethod == "GET"
+        else {
             return nil
         }
         var clean = URLRequest(url: url)
@@ -87,6 +99,11 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     }
 }
 
+struct HTTPPayload: Sendable {
+    let data: Data
+    var cacheControl: String?
+}
+
 public final class HTTPClient: Sendable {
     #if os(macOS)
     public static let userAgent = "KazumiNative/Kazumi-Mac/0.1 (macOS)"
@@ -98,20 +115,42 @@ public final class HTTPClient: Sendable {
     /// the currently selected route, never reusing a connection and cookies from another one.
     private final class Connection: Sendable {
         let route: CatalogRoute
+        let epoch: NetworkEpoch?
         let session: URLSession
-        init(route: CatalogRoute, configuration: URLSessionConfiguration) {
+        init(
+            route: CatalogRoute, epoch: NetworkEpoch?, configuration: URLSessionConfiguration,
+            redirects: SafeRedirects.Scope
+        ) {
+            self.epoch = epoch
             self.route = route
-            session = URLSession(configuration: configuration, delegate: SafeRedirects(), delegateQueue: nil)
+            session = URLSession(
+                configuration: configuration, delegate: SafeRedirects(redirects), delegateQueue: nil)
         }
         deinit { session.finishTasksAndInvalidate() }
     }
     private let current = Mutex<Connection?>(nil)
     private let temporaryCookies: Bool
     private let privateSession: Bool
-    private let routing: CatalogRouting
+    let routing: CatalogRouting
+    let executor: RequestExecutor
+    private let managed = Mutex<Connection?>(nil)
+    typealias Transport = @Sendable (URLRequest, NetworkSnapshot) async throws -> HTTPPayload
+    private let transport: Transport?
     public let cache: URLCache
 
-    public init(temporaryCookies: Bool = false, privateSession: Bool = false, routing: CatalogRouting = .shared) {
+    public convenience init(
+        temporaryCookies: Bool = false, privateSession: Bool = false, routing: CatalogRouting = .shared
+    ) {
+        self.init(
+            temporaryCookies: temporaryCookies, privateSession: privateSession, routing: routing, transport: nil)
+    }
+
+    init(
+        temporaryCookies: Bool = false, privateSession: Bool = false, routing: CatalogRouting,
+        clock: NetworkClock = NetworkClock(), transport: Transport?
+    ) {
+        executor = RequestExecutor(routing: routing, clock: clock)
+        self.transport = transport
         self.temporaryCookies = temporaryCookies
         self.privateSession = privateSession
         self.routing = routing
@@ -120,29 +159,33 @@ public final class HTTPClient: Sendable {
             memoryCapacity: transient ? 0 : 20 << 20, diskCapacity: transient ? 0 : 140 << 20, directory: nil)
     }
 
-    func route(for request: URLRequest) -> CatalogRoute {
-        if privateSession || request.value(forHTTPHeaderField: "Authorization") != nil
+    private func usesPrivateRoute(_ request: URLRequest) -> Bool {
+        privateSession || request.value(forHTTPHeaderField: "Authorization") != nil
             || request.value(forHTTPHeaderField: "X-Signature") != nil
-        {
-            return .system
-        }
-        return routing.route
     }
 
-    private func connection(for request: URLRequest) throws -> Connection {
-        let route = route(for: request)
-        return try current.withLock { value in
-            if let value, value.route == route { return value }
-            let config = configuration()
+    func route(for request: URLRequest) -> CatalogRoute {
+        usesPrivateRoute(request) ? .system : routing.route
+    }
+
+    private func connection(_ snapshot: NetworkSnapshot?, controlled: Bool = false) throws -> Connection {
+        let route = snapshot?.route ?? .system
+        let redirects: SafeRedirects.Scope =
+            controlled ? .none : (temporaryCookies || snapshot == nil ? .sameOrigin : .standard)
+        func prepare(_ value: inout Connection?) throws -> Connection {
+            if let value, value.route == route, value.epoch == snapshot?.epoch { return value }
+            let config = configuration(isolated: controlled || snapshot == nil)
             try route.apply(to: config)
-            let next = Connection(route: route, configuration: config)
+            let next = Connection(route: route, epoch: snapshot?.epoch, configuration: config, redirects: redirects)
             value = next
             return next
         }
+        if controlled { return try managed.withLock { try prepare(&$0) } }
+        return try current.withLock { try prepare(&$0) }
     }
 
-    private func configuration() -> URLSessionConfiguration {
-        let transient = temporaryCookies || privateSession
+    private func configuration(isolated: Bool) -> URLSessionConfiguration {
+        let transient = isolated || temporaryCookies || privateSession
         let config: URLSessionConfiguration = transient ? .ephemeral : .default
         config.urlCache = transient ? nil : cache
         if privateSession { config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData }
@@ -161,37 +204,87 @@ public final class HTTPClient: Sendable {
         for request: URLRequest, limit: Int = 8 << 20, retry: Bool = true, bounded: Bool = false
     ) async throws -> Data {
         guard let url = request.url, WebAddress.allowed(url) else { throw MediaError.badAddress }
-        do {
+        let snapshot = usesPrivateRoute(request) ? nil : routing.snapshot
+        var canRetry =
+            retry && request.httpMethod == "GET" && request.httpBody == nil && request.httpBodyStream == nil
+        while true {
             try Task.checkCancellation()
-            let current = try connection(for: request)
-            defer { withExtendedLifetime(current) {} }
-            let session = current.session
-            if bounded {
-                let (stream, response) = try await session.bytes(for: request)
-                do {
-                    try check(response, limit: limit)
-                    var data = Data()
-                    data.reserveCapacity(min(limit, 128 * 1024))
-                    for try await byte in stream {
-                        guard data.count < limit else { throw MediaError.tooLarge }
-                        data.append(byte)
-                    }
-                    return data
-                } catch { stream.task.cancel(); throw error }
+            if let snapshot, snapshot.epoch != routing.snapshot.epoch { throw CancellationError() }
+            do {
+                let data = try await transfer(request, snapshot: snapshot, limit: limit, bounded: bounded).data
+                try Task.checkCancellation()
+                if let snapshot, snapshot.epoch != routing.snapshot.epoch { throw CancellationError() }
+                return data
+            } catch {
+                if let snapshot, snapshot.epoch != routing.snapshot.epoch { throw CancellationError() }
+                let temporary =
+                    (error as? URLError).map { [.networkConnectionLost, .timedOut].contains($0.code) } ?? false
+                let server =
+                    (error as? MediaError).map { [.status(502), .status(503), .status(504)].contains($0) } ?? false
+                guard canRetry, temporary || server else { throw error }
+                canRetry = false
+                try await Task.sleep(for: .milliseconds(400))
             }
-            let (data, response) = try await session.data(for: request)
-            try check(response, limit: limit)
-            guard data.count <= limit else { throw MediaError.tooLarge }
-            return data
-        } catch {
-            let temporary =
-                (error as? URLError).map { [.networkConnectionLost, .timedOut].contains($0.code) } ?? false
-            let server =
-                (error as? MediaError).map { [.status(502), .status(503), .status(504)].contains($0) } ?? false
-            guard retry, request.httpMethod == "GET", temporary || server else { throw error }
-            try await Task.sleep(for: .milliseconds(400))
-            return try await data(for: request, limit: limit, retry: false, bounded: bounded)
         }
+    }
+
+    /// Exactly one transport attempt, no redirect, credentials, URLCache or hidden retry.
+    /// Health is committed by the executor only after the adapter validates the body.
+    func fetch(
+        _ original: URLRequest, snapshot: NetworkSnapshot, budget: RequestBudget, limit: Int = 8 << 20
+    )
+        async throws -> HTTPPayload
+    {
+        try budget.check()
+        guard let url = original.url, WebAddress.allowed(url), !usesPrivateRoute(original), !temporaryCookies,
+            original.value(forHTTPHeaderField: "Cookie") == nil, snapshot.route != .invalid
+        else { throw NetworkFailure(.policy) }
+        guard snapshot.epoch == routing.snapshot.epoch else { throw CancellationError() }
+        var request = original
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let time = budget.remaining.components
+        request.timeoutInterval = max(0.001, Double(time.seconds) + Double(time.attoseconds) / 1e18)
+        let result = try await transfer(request, snapshot: snapshot, limit: limit, bounded: true, controlled: true)
+        try budget.check()
+        guard snapshot.epoch == routing.snapshot.epoch else { throw CancellationError() }
+        return result
+    }
+
+    private func transfer(
+        _ request: URLRequest, snapshot: NetworkSnapshot?, limit: Int, bounded: Bool,
+        controlled: Bool = false
+    ) async throws -> HTTPPayload {
+        let current = try connection(snapshot, controlled: controlled)
+        defer { withExtendedLifetime(current) {} }
+        if let snapshot, let transport {
+            let result = try await transport(request, snapshot)
+            guard result.data.count <= limit else { throw MediaError.tooLarge }
+            return result
+        }
+        if bounded {
+            let (stream, response) = try await current.session.bytes(for: request)
+            do {
+                if controlled, let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    if (300..<400).contains(http.statusCode) { throw NetworkFailure(.policy) }
+                    throw NetworkFailure.http(
+                        http.statusCode, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
+                }
+                try check(response, limit: limit)
+                var data = Data()
+                data.reserveCapacity(min(limit, 128 * 1024))
+                for try await byte in stream {
+                    guard data.count < limit else { throw MediaError.tooLarge }
+                    data.append(byte)
+                }
+                return HTTPPayload(
+                    data: data,
+                    cacheControl: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Cache-Control"))
+            } catch { stream.task.cancel(); throw error }
+        }
+        let (data, response) = try await current.session.data(for: request)
+        try check(response, limit: limit)
+        guard data.count <= limit else { throw MediaError.tooLarge }
+        return HTTPPayload(data: data)
     }
 
     private func check(_ response: URLResponse, limit: Int) throws {

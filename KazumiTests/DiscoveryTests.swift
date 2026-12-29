@@ -150,3 +150,81 @@ final class DiscoveryTests: XCTestCase {
         XCTAssertEqual(reopened.items.today(1).first?.id, 27)
     }
 }
+
+private actor InterruptedChart {
+    private var first: CheckedContinuation<Void, Never>?
+    private(set) var calls = 0
+    func fetch(_ part: DiscoveryPart) async throws -> Discovery.Response {
+        calls += 1
+        let id = calls
+        if id == 1 { await withCheckedContinuation { first = $0 } }
+        return .shows([Show(id: id, title: "样本")])
+    }
+    func release() { first?.resume(); first = nil }
+}
+
+extension DiscoveryTests {
+    func testOnlineHandoverRecoversFailedSectionOnly() async throws {
+        let server = DiscoveryServer()
+        let routes = CatalogRouting()
+        routes.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        let feed = Discovery(cache: nil, observePath: false, routing: routes, fetch: server.fetch)
+        await server.setFailure(.calendar, enabled: true)
+        await feed.load([.calendar, .trends])
+        await server.setFailure(.calendar, enabled: false)
+        routes.observe(.init(status: .satisfied, interfaces: [.cellular], expensive: true))
+        routes.observe(.init(status: .satisfied, interfaces: [.cellular], constrained: true, expensive: true))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while feed.items.days.isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(feed.offline)
+        XCTAssertFalse(feed.canPrefetchCovers)
+        XCTAssertNil(feed.issue([.calendar]))
+        XCTAssertEqual(feed.items.today(1).first?.id, 27)
+        let calendar = await server.count(.calendar)
+        let trends = await server.count(.trends)
+        XCTAssertEqual(calendar, 2)
+        XCTAssertEqual(trends, 1)
+    }
+
+    func testProxyChangeRejectsLateResultAndPreservesNewSection() async throws {
+        let server = InterruptedChart()
+        let routes = CatalogRouting()
+        let feed = Discovery(cache: nil, observePath: false, routing: routes, fetch: server.fetch)
+        let task = Task { await feed.load([.ranking]) }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while await server.calls == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        routes.select(.proxy(try CatalogProxy(kind: .https, host: "proxy.example.org", port: 443)))
+        while feed.items.ranking.isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(feed.items.ranking.first?.id, 2)
+        await server.release()
+        await task.value
+        XCTAssertEqual(feed.items.ranking.first?.id, 2)
+        XCTAssertFalse(feed.loading([.ranking]))
+    }
+
+    func testOfflineAndInvalidRouteDoNotStartTransport() async throws {
+        let routes = CatalogRouting(.invalid)
+        let server = DiscoveryServer()
+        let feed = Discovery(cache: nil, observePath: false, routing: routes, fetch: server.fetch)
+        await feed.load([.trends])
+        XCTAssertTrue(feed.issue([.trends])?.contains("指定代理") == true)
+        routes.observe(.init(status: .unsatisfied, interfaces: []))
+        routes.select(.system)
+        await feed.load([.trends])
+        XCTAssertTrue(feed.offline)
+        let calls = await server.count(.trends)
+        XCTAssertEqual(calls, 0)
+        routes.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while feed.items.trends.isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(feed.items.trends.first?.id, 180)
+    }
+}
