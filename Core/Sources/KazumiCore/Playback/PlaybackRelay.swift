@@ -7,6 +7,7 @@ public final class PlaybackRelay: Sendable {
     public let token: PlaybackToken
     public let epoch: NetworkEpoch
     public var failure: PlaybackFailure? { state.withLock { $0.failure } }
+    public var resumeResult: Result<Void, PlaybackFailure>? { registry.resumeResult.withLock { $0 } }
 
     private struct Channel: Sendable {
         let connection: NWConnection

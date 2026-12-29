@@ -16,7 +16,13 @@ private final class OwnedHLS: HLSFetching {
     let visited = Mutex<Set<String>>([])
     let closed = Mutex(false)
 
-    init(_ read: @escaping @Sendable (String) async throws -> Data) { self.read = read }
+    let expiredRequests = Mutex(0)
+    let expires: Bool
+
+    init(_ read: @escaping @Sendable (String) async throws -> Data, expires: Bool = false) {
+        self.read = read
+        self.expires = expires
+    }
 
     func send(_ request: URLRequest, limit: Int) async throws -> HLSResponse {
         guard !closed.withLock({ $0 }), let url = request.url, url.host() == Self.expectedHost(for: url),
@@ -28,6 +34,10 @@ private final class OwnedHLS: HLSFetching {
             request.value(forHTTPHeaderField: "Cookie") == nil,
             ["m3u8", "mp4", "m4s", "vtt"].contains(url.pathExtension)
         else { throw PlaybackProbeFailure("测试来源收到错误的地址或请求头") }
+        if expires && url.lastPathComponent == "2.m4s" {
+            expiredRequests.withLock { $0 += 1 }
+            return HLSResponse(data: Data(), status: 410, proxyObserved: true)
+        }
         var data = try await read(url.lastPathComponent)
         if url.lastPathComponent == "Tracks.m3u8" {
             let text = String(decoding: data, as: UTF8.self)
@@ -57,7 +67,8 @@ private final class OwnedHLS: HLSFetching {
 }
 
 extension PlaybackLab {
-    func relayPlayback(read: @escaping @Sendable (String) async throws -> Data) async throws {
+    func relayPlayback(expiring: Bool = false, read: @escaping @Sendable (String) async throws -> Data) async throws
+    {
         var fields = try PlaybackFixture.makeRule("本机分轨").raw.object
         let base = "https://" + PlaybackFixture.host + "/"
         fields["useWebview"] = .bool(true)
@@ -65,7 +76,8 @@ extension PlaybackLab {
         fields["userAgent"] = .string("KazumiFixture/1.0")
         let rule = try SourceRule(.object(fields))
         try app.ruleStore.install([rule])
-        let page = try WebAddress.checked(base + "play/1")
+        let number = expiring ? 2 : 1
+        let page = try WebAddress.checked(base + "play/" + String(number))
         let url = try WebAddress.checked("https://" + OwnedHLS.master + "/Tracks.m3u8")
         let previous = CatalogRouting.shared.route
         let resolve = app.resolveTrack
@@ -75,10 +87,15 @@ extension PlaybackLab {
             app.resolveTrack = resolve
             CatalogRouting.shared.select(previous)
         }
+        let resolutions = Mutex(0)
         app.resolveTrack = { track in
             if track.url.isFileURL { return track.url }
-            guard track.url == page, track.rule == rule else { throw MediaError.badAddress }
-            return url
+            guard track.url == page, track.number == number, track.rule == rule else { throw MediaError.badAddress }
+            guard expiring else { return url }
+            let revision = resolutions.withLock {
+                $0 += 1; return $0
+            }
+            return try WebAddress.checked("https://" + OwnedHLS.video + "/Dusk.m3u8?r=" + String(revision))
         }
         guard
             let cookie = HTTPCookie(properties: [
@@ -88,12 +105,18 @@ extension PlaybackLab {
         let count = try await RuleConnections.shared.acceptVerification(
             [cookie], for: rule, at: page, epoch: CatalogRouting.shared.snapshot.transportEpoch)
         try Self.check(count == 1, "未写入站内验证状态")
-        let tracks = [
-            PlayTrack(number: 1, name: "测试分轨", url: page, rule: rule, provider: rule.name),
-            PlayTrack(number: 2, name: "本地文件", url: sample, rule: nil, provider: "本机"),
-        ]
-        let queue = Playlist(request: PlayRequest(show), tracks: tracks, initial: 0)
-        let fixture = OwnedHLS(read)
+        var tracks = [PlayTrack(number: number, name: "测试分轨", url: page, rule: rule, provider: rule.name)]
+        if !expiring {
+            tracks.append(PlayTrack(number: 2, name: "本地文件", url: sample, rule: nil, provider: "本机"))
+        }
+        var queue = Playlist(request: PlayRequest(show, number: number), tracks: tracks, initial: 0)
+        if expiring {
+            var binding = RuleBinding(ruleID: rule.id, source: "/show/1", title: show.title, road: 0)
+            binding.requiresExplicitNumbers = true
+            queue.binding = binding
+            queue.lookup = lookup()
+        }
+        let fixture = OwnedHLS(read, expires: expiring)
         let replacement = OwnedHLS(read)
         let session = PlaybackSession(
             queue: queue,
@@ -118,6 +141,23 @@ extension PlaybackLab {
         engine.surface.player = engine.player
         #endif
         session.start(app)
+        if expiring {
+            let old = session.playbackToken
+            try await Self.wait("分片过期后未能刷新同一集", timeout: .seconds(30)) {
+                fixture.closed.withLock { $0 } && engine.usesRelay && engine.ready && !engine.isSeeking
+                    && engine.playing
+            }
+            let resumed = engine.position
+            let saved = app.library.entries[show.id]?.progress[number]?.elapsed ?? 0
+            try Self.check(
+                saved >= 7 && abs(resumed - saved) < 1.5 && session.track.number == number && !session.accepts(old)
+                    && session.resolvedURL?.query == "r=2" && fixture.expiredRequests.withLock { $0 } == 1,
+                "分片失效后提前重开、重复请求或丢失续播点")
+            try await Self.wait("刷新后没有越过失效分片") { engine.playing && engine.position > max(10, resumed + 0.5) }
+            try Self.check(resolutions.withLock { $0 } == 2, "重复解析同一次故障")
+            print("KAZUMI_EXPIRY saved=\(saved) resumed=\(resumed) expired=1 refresh=1 retired=1")
+            return
+        }
         try await Self.wait("未进入受控播放", timeout: .seconds(12)) {
             session.issue != nil || (engine.playing && engine.subtitles.count == 2 && engine.audio.count == 2)
         }

@@ -12,6 +12,7 @@ struct HLSResource: Hashable, Sendable {
     let depth: Int
     // A CDN cannot regain a site's cookies by linking back to its host.
     let siteContext: Bool
+    var coversResume = false
 
     init(
         _ url: URL, kind: Kind = .playlist, track: Track = .video, bytes: Range<Int>? = nil, depth: Int = 0,
@@ -64,7 +65,8 @@ struct HLSManifest {
     private var media = false
     private var mapped = false
     private var nextStream = false
-    private var nextSegment = false
+    private var nextDuration: Double?
+    private var elapsed = 0.0
     private var byteRange: String?
     private var previous: HLSResource?
     private var ended = false
@@ -103,7 +105,7 @@ struct HLSManifest {
             }
             guard !(parser.media && parser.master) else { throw invalid }
         }
-        guard !parser.nextStream, !parser.nextSegment, parser.byteRange == nil,
+        guard !parser.nextStream, parser.nextDuration == nil, parser.byteRange == nil,
             parser.master ? parser.streamCount > 0 : (parser.target && parser.ended && parser.segmentCount > 0),
             result.utf8.count <= parent.limit
         else { throw invalid }
@@ -157,10 +159,14 @@ struct HLSManifest {
                 streamCount += 1
                 return try register(resource(raw, kind: .playlist, track: parent.track))
             }
-            guard nextSegment else { throw Self.invalid }
+            guard let duration = nextDuration else { throw Self.invalid }
             let kind: HLSResource.Kind = mapped ? .fragment : (parent.track == .text ? .captions : .segment)
-            let item = try resource(raw, kind: kind, track: parent.track, range: byteRange)
-            nextSegment = false
+            var item = try resource(raw, kind: kind, track: parent.track, range: byteRange)
+            if parent.track == .video, let point = grant?.resumeAt {
+                item.coversResume = elapsed <= point && point < elapsed + duration
+            }
+            elapsed += duration
+            nextDuration = nil
             byteRange = nil
             previous = item
             segmentCount += 1
@@ -221,11 +227,11 @@ struct HLSManifest {
             return nil
         case "#EXTINF":
             media = true
-            guard !nextSegment,
+            guard nextDuration == nil,
                 let label = value.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false).first,
                 let duration = Double(label), duration.isFinite, duration > 0, duration < 86400
             else { throw Self.invalid }
-            nextSegment = true
+            nextDuration = duration
             return "#EXTINF:\(label),"
         case "#EXT-X-TARGETDURATION", "#EXT-X-VERSION", "#EXT-X-MEDIA-SEQUENCE", "#EXT-X-DISCONTINUITY-SEQUENCE":
             guard let number = Int(value), number >= 0 else { throw Self.invalid }

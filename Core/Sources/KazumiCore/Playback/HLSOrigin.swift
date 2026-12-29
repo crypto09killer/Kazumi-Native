@@ -8,9 +8,11 @@ public struct HLSGrant: Sendable {
     let referer: URL?
     let snapshot: NetworkSnapshot
     let token: PlaybackToken
+    let resumeAt: Double?
 
     public static func selected(
-        page: URL, media: URL, rule: SourceRule?, snapshot: NetworkSnapshot, token: PlaybackToken
+        page: URL, media: URL, rule: SourceRule?, snapshot: NetworkSnapshot, token: PlaybackToken,
+        resumeAt: Double? = nil
     ) throws -> Self? {
         let denied = PlaybackFailure(.preparing, .init(.policy, proxy: snapshot.route != .system))
         if media.isFileURL { return nil }
@@ -34,7 +36,7 @@ public struct HLSGrant: Sendable {
             else { throw denied }
             referer = value
         }
-        return Self(root: media, rule: rule, referer: referer, snapshot: snapshot, token: token)
+        return Self(root: media, rule: rule, referer: referer, snapshot: snapshot, token: token, resumeAt: resumeAt)
     }
 
     // Cross-origin access is scoped to HTTPS media references. It never

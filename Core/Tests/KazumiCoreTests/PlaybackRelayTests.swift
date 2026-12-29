@@ -131,7 +131,8 @@ import Testing
         let system = CatalogRouting()
         let cdn = try WebAddress.checked("https://master.example.org/entry.m3u8")
         let grant = try #require(
-            try HLSGrant.selected(page: page, media: cdn, rule: rule, snapshot: system.snapshot, token: token))
+            try HLSGrant.selected(
+                page: page, media: cdn, rule: rule, snapshot: system.snapshot, token: token, resumeAt: 4))
         let playlist = vod.replacingOccurrences(of: "2.ts", with: "https://segments.example.org/2.ts")
         let fixture = Fixture([
             "/entry.m3u8": .init(data: Data(playlist.utf8), status: 200),
@@ -144,6 +145,7 @@ import Testing
             rows.append(item)
             return "/local"
         }
+        #expect(rows.map(\.coversResume) == [false, true])
         let segment = try #require(rows.last)
         #expect(segment.url.host() == "segments.example.org" && !segment.siteContext)
         await #expect(throws: PlaybackFailure.self) { try await origin.fetch(segment) }

@@ -318,7 +318,7 @@ final class PlaybackSession {
 
     func open(
         _ at: Int, resume: Double? = nil, startPlaying: Bool = true, keepChoice: Bool = false,
-        continuing: RequestBudget? = nil
+        continuing: RequestBudget? = nil, renewingRelay: Bool = false
     ) {
         guard !closed, !renderer.active, queue.tracks.indices.contains(at) else { return }
         renderer.invalidate()
@@ -327,7 +327,7 @@ final class PlaybackSession {
         intent.open(playing: startPlaying, sheet: showingSheet)
         startup.cancel()
         awaitingFrame = false
-        coordinator.startEpisode()
+        coordinator.startEpisode(renewingRelay: renewingRelay)
         sourcePerformance = nil
         trackGeneration = UUID()
         waitToken = trackGeneration
@@ -356,11 +356,11 @@ final class PlaybackSession {
         // must stop advancing the previous episode while the new one loads.
         remote.prepare(self)
         updateSystem(playing: false)
-        let selection = selectionPlan(recovering: false)
+        let selection = renewingRelay ? nil : selectionPlan(recovering: false)
         comparingSources = selection != nil
         startup.start(
             self, continuing: continuing, automatic: automaticSource, plan: selection,
-            resolve: model?.resolveTrack)
+            renewingRelay: renewingRelay, resolve: model?.resolveTrack)
     }
 
     var canKeepSpare: Bool { mayPrepareStandby && intent.shouldPlay }
@@ -386,12 +386,12 @@ final class PlaybackSession {
         if !intent.shouldPlay { engine.setPlaying(false) }
     }
 
-    func failOpening(_ failure: PlaybackFailure) {
+    func failOpening(_ failure: PlaybackFailure, preserveCheckpoint: Bool = false) {
         observations?.fail(failure)
         startup.cancel()
         queue.lookup?.cancelPending()
         coordinator.stopMonitoring()
-        if engine.ready { pendingResume = engine.position }
+        if engine.ready && !preserveCheckpoint { pendingResume = engine.position }
         engine.stop()
         resolving = false
         comparingSources = false
@@ -452,7 +452,7 @@ final class PlaybackSession {
             }
         }
         if coordinator.refreshedAddress {
-            flash("已刷新本集播放地址，从 " + MediaTime.string(pendingResume) + " 继续播放")
+            if !engine.usesRelay { showAddressRefresh() }
         } else if coordinator.didSwitch {
             flash("已切换到 " + track.provider + "，从 " + MediaTime.string(pendingResume) + " 继续播放")
         } else if pendingResume > 0 && engine.duration > pendingResume {
@@ -502,14 +502,20 @@ final class PlaybackSession {
         open(index, resume: openingPending ? nil : resume, startPlaying: intent.requested, keepChoice: true)
     }
 
+    private func showAddressRefresh() {
+        flash("已刷新本集播放地址，从 " + MediaTime.string(pendingResume) + " 继续播放")
+    }
+
     private func tick() {
         guard !closed, !renderer.active, !finished, seeking == nil, engine.ready else { return }
+        guard !awaitingFrame || coordinator.acceptsResume(self, at: pendingResume) else { return }
         observations?.update(engine)
         if awaitingFrame, engine.playing, engine.surface.isReadyForDisplay,
             engine.position > pendingResume + 0.01, let rule = track.rule
         {
             awaitingFrame = false
             startup.cancel()
+            if coordinator.refreshedAddress && engine.usesRelay { showAddressRefresh() }
             if !queue.isTest { model?.ruleStore.rememberSuccess(rule) }
         }
         if engine.position > 0.5, checkpoints.isDue {
@@ -866,7 +872,7 @@ extension PlaybackSession {
     func permitsRule(_ rule: SourceRule) -> Bool { model?.ruleStore.enabled.contains(rule) == true }
 
     private var automaticAllowed: Bool {
-        guard !engine.usesRelay, CatalogRouting.shared.route == .system, automaticSource, !queue.isTest,
+        guard engine.usesRelay || CatalogRouting.shared.route == .system, automaticSource, !queue.isTest,
             show.id > 0,
             !queue.request.download,
             let model, model.ruleStore.automaticMatching, let rule = track.rule,
@@ -876,7 +882,8 @@ extension PlaybackSession {
     }
 
     var canAutoSelect: Bool {
-        automaticAllowed && (queue.roads.count > 1 || (model?.ruleStore.enabled.count ?? 0) > 1)
+        !engine.usesRelay && automaticAllowed
+            && (queue.roads.count > 1 || (model?.ruleStore.enabled.count ?? 0) > 1)
     }
 
     var canRefreshAddress: Bool {
@@ -905,7 +912,9 @@ extension PlaybackSession {
     }
 
     func selectionPlan(recovering: Bool, at position: Double? = nil) -> SelectionPlan? {
-        guard allowsSelection(recovering: recovering), !picture.active, let model else { return nil }
+        guard !engine.usesRelay, allowsSelection(recovering: recovering), !picture.active, let model else {
+            return nil
+        }
         // The original lookup belongs to the episode that opened the player.
         // Rebuild the request after a manual or automatic episode change.
         let request =

@@ -53,7 +53,13 @@ import KazumiCore
 
     private func expire(_ session: PlaybackSession) {
         let phase = race?.currentStage ?? stage
-        session.failOpening(PlaybackFailure(phase, error: URLError(.timedOut)))
+        // During a resume seek AVFoundation can keep waiting after the
+        // current relay has already received the definitive HTTP failure.
+        if let failure = session.engine.relayFailure {
+            session.failOpening(failure, preserveCheckpoint: true)
+        } else {
+            session.failOpening(PlaybackFailure(phase, error: URLError(.timedOut)))
+        }
     }
 
     private func valid(_ session: PlaybackSession, _ token: PlaybackToken, epoch: NetworkEpoch) -> Bool {
@@ -66,7 +72,7 @@ import KazumiCore
 
     func start(
         _ session: PlaybackSession, continuing: RequestBudget?, automatic: Bool,
-        plan: PlaybackRecoveryCoordinator.Plan?,
+        plan: PlaybackRecoveryCoordinator.Plan?, renewingRelay: Bool = false,
         resolve: (@MainActor (PlayTrack) async throws -> URL)?
     ) {
         cancel()
@@ -78,6 +84,7 @@ import KazumiCore
         let epoch = snapshot.transportEpoch
         let openRelay = self.openRelay
         let track = session.track
+        let resume = renewingRelay ? session.recoveryPosition : nil
         stage = .page
         race = plan?.race
         arm(session)
@@ -121,17 +128,29 @@ import KazumiCore
                 if track.rule?.useWebView == true && !PageResolver.direct(track.url) {
                     session?.observations?.reached(.page)
                 }
+                if renewingRelay {
+                    guard let rule = track.rule, session?.permitsRule(rule) == true else {
+                        throw NetworkFailure(.policy)
+                    }
+                }
                 var relay: PlaybackRelay?
                 if let grant = try HLSGrant.selected(
                     page: track.url, media: url, rule: track.rule,
-                    snapshot: snapshot, token: token)
+                    snapshot: snapshot, token: token, resumeAt: resume)
                 {
                     self?.stage = .manifest
                     relay = try await openRelay(grant)
+                } else if renewingRelay {
+                    // A refreshed URL must not escape to a direct asset.
+                    throw NetworkFailure(.policy, proxy: snapshot.route != .system)
                 }
                 guard let self, let session, self.valid(session, token, epoch: epoch) else {
                     relay?.stop()
                     return
+                }
+                if renewingRelay, let rule = track.rule, !session.permitsRule(rule) {
+                    relay?.stop()
+                    throw NetworkFailure(.policy)
                 }
                 self.stage = .preparing
                 session.resolved(url, relay: relay)
