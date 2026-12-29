@@ -1,0 +1,196 @@
+import Foundation
+
+public struct RuleRepository: Sendable {
+    public static let official = "https://raw.githubusercontent.com/Predidit/KazumiRules/main/"
+    public let base: URL
+    private let isDefault: Bool
+    private let endpoints: [RuleEndpoint]
+    private let http: HTTPClient
+    private let store: RuleSnapshotStore?
+    private let publication: RulePublication
+    private let refresh: Bool
+    private let now: @Sendable () -> Date
+
+    public init(
+        _ address: String = Self.official, allowMirrors: Bool = false,
+        store: RuleSnapshotStore? = nil, refresh: Bool = false
+    ) throws {
+        try self.init(
+            address, allowMirrors: allowMirrors, store: store, refresh: refresh,
+            http: .shared, publication: .reviewed)
+    }
+
+    init(
+        _ address: String = Self.official, allowMirrors: Bool = false, store: RuleSnapshotStore? = nil,
+        refresh: Bool = false, http: HTTPClient, publication: RulePublication,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) throws {
+        let source = address.nonEmpty ?? Self.official
+        let url = try WebAddress.checked(source)
+        guard url.query == nil, url.fragment == nil else { throw MediaError.badAddress }
+        base = url
+        isDefault = source == Self.official
+        endpoints = isDefault && allowMirrors ? RuleEndpoint.allCases : [.raw]
+        self.store = isDefault ? store : nil
+        self.refresh = refresh
+        self.http = http
+        self.publication = publication
+        self.now = now
+    }
+
+    public func index() async throws -> [CatalogRule] { try await catalog().rules }
+
+    private func parse(_ value: RuleSnapshot, cached: Bool = false) throws -> RuleCatalogIndex {
+        let pinned = value.digest == publication.index
+        guard value.source == .raw || pinned else { throw NetworkFailure(.ruleMismatch) }
+        var index = try RuleCatalogIndex(data: value.data)
+        guard !index.rules.isEmpty, index.invalidCount == 0,
+            !pinned || publication.files.count == index.rules.count
+        else { throw NetworkFailure(.invalidData) }
+        for i in index.rules.indices {
+            index.rules[i].receipt = RuleReceipt(
+                source: value.source, indexDigest: value.digest,
+                fileDigest: pinned ? publication.files[i] : nil)
+        }
+        index.source = value.source.label
+        index.fetchedAt = value.date
+        index.cached = cached
+        return index
+    }
+
+    public func catalog() async throws -> RuleCatalogIndex {
+        let budget = RequestBudget(.seconds(10))
+        let snapshot = http.routing.snapshot
+        guard isDefault else {
+            let data = try await custom("index.json", snapshot: snapshot, budget: budget)
+            return try RuleCatalogIndex(data: data)
+        }
+        let date = now()
+        let ticket = await store?.begin(at: date)
+        try Task.checkCancellation()
+        guard http.routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
+        let baseline = ticket?.baseline.flatMap { try? parse($0, cached: true) }
+        let previous = ticket?.previous.map { endpoints.contains($0.source) } == true ? baseline : nil
+        if !refresh, let previous, let fetched = previous.fetchedAt, date.timeIntervalSince(fetched) < 6 * 3600 {
+            return previous
+        }
+        do {
+            let original = try RuleEndpoint.raw.request("index.json")
+            let candidates = try endpoints.map { source in
+                let request = try source.request("index.json")
+                return RequestCandidate<(RuleSnapshot, RuleCatalogIndex)>(host: source.host) { active, slice in
+                    let response = try await http.fetch(request, snapshot: active, budget: slice, limit: 1 << 20)
+                    let value = RuleSnapshot(
+                        data: response.data, source: source,
+                        digest: RulePublication.digest(response.data), date: date,
+                        validUntil: response.cacheExpiry(at: date))
+                    let index = try parse(value)
+                    if let previous = baseline {
+                        let incoming = Dictionary(uniqueKeysWithValues: index.rules.map { ($0.id, $0.version) })
+                        for item in previous.rules {
+                            if let version = incoming[item.id], item.newer(than: version) {
+                                throw NetworkFailure(.ruleMismatch)
+                            }
+                        }
+                    }
+                    return ValidatedResponse(value: (value, index))
+                }
+            }
+            let (value, result) = try await http.executor.run(
+                candidates, original: original,
+                category: .ruleIndex, service: .rules, snapshot: snapshot, budget: budget, hedgeAfter: .seconds(1))
+            if let ticket {
+                try? await store?.store(value, ticket: ticket, routing: http.routing, epoch: snapshot.epoch)
+            }
+            try Task.checkCancellation()
+            guard http.routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
+            return result
+        } catch {
+            try Task.checkCancellation()
+            let failure = NetworkFailure.classify(error)
+            guard failure.kind != .cancelled, http.routing.snapshot.epoch == snapshot.epoch else {
+                throw CancellationError()
+            }
+            if var previous {
+                previous.refreshFailure = failure
+                return previous
+            }
+            throw failure
+        }
+    }
+
+    private func custom(_ file: String, snapshot: NetworkSnapshot, budget: RequestBudget) async throws -> Data {
+        let query = URLRequest(url: base.appendingPathComponent(file))
+        // Keep a custom repository on the user's origin, including the one
+        // retry formerly performed by HTTPClient for transient GET failures.
+        let initial = budget.limited(to: budget.remaining * 2 / 3)
+        do {
+            return try await http.fetch(query, snapshot: snapshot, budget: initial, limit: 1 << 20).data
+        } catch {
+            try Task.checkCancellation()
+            let temporary =
+                (error as? URLError).map { [.networkConnectionLost, .timedOut].contains($0.code) } ?? false
+            let server = (error as? NetworkFailure)?.status.map { [502, 503, 504].contains($0) } ?? false
+            guard temporary || server, budget.remaining > .milliseconds(400) else { throw error }
+            try await budget.clock.sleep(budget.clock.now() + .milliseconds(400))
+            return try await http.fetch(query, snapshot: snapshot, budget: budget, limit: 1 << 20).data
+        }
+    }
+
+    public func download(_ item: CatalogRule) async throws -> SourceRule {
+        guard item.validEntry else { throw MediaError.badAddress }
+        let file = item.name + ".json"
+        let budget = RequestBudget(.seconds(10))
+        let snapshot = http.routing.snapshot
+        if !isDefault {
+            guard item.receipt == nil else { throw NetworkFailure(.ruleMismatch) }
+            return try decode(await custom(file, snapshot: snapshot, budget: budget), item: item)
+        }
+        guard let receipt = item.receipt else { throw NetworkFailure(.ruleMismatch) }
+        let original = try RuleEndpoint.raw.request(file)
+        var sources: [RuleEndpoint] = [.raw]
+        if receipt.fileDigest != nil, RequestCategory.ruleFile.allowsAlternates(for: original) {
+            sources = endpoints
+            if let i = sources.firstIndex(of: receipt.source) { sources.swapAt(i, 0) }
+        }
+        let candidates = try sources.map { source in
+            let request = try source.request(file)
+            return RequestCandidate<SourceRule>(host: source.host) { active, slice in
+                // Every alternate must reproduce the selected index before the rule is read.
+                if source != receipt.source {
+                    try await verifyIndex(source, receipt: receipt, snapshot: active, budget: slice)
+                }
+                let data = try await http.fetch(request, snapshot: active, budget: slice, limit: 1 << 20).data
+                if let digest = receipt.fileDigest {
+                    guard RulePublication.digest(data) == digest else { throw NetworkFailure(.ruleMismatch) }
+                } else {
+                    // Moving upstream branch with no published file digest. Only the
+                    // authoritative origin is eligible, and its index must still match.
+                    guard source == .raw else { throw NetworkFailure(.ruleMismatch) }
+                    try await verifyIndex(source, receipt: receipt, snapshot: active, budget: slice)
+                }
+                return ValidatedResponse(value: try decode(data, item: item))
+            }
+        }
+        return try await http.executor.run(
+            candidates, original: original, category: .ruleFile, service: .rules,
+            snapshot: snapshot, budget: budget, hedgeAfter: .seconds(1))
+    }
+
+    private func verifyIndex(
+        _ source: RuleEndpoint, receipt: RuleReceipt, snapshot: NetworkSnapshot,
+        budget: RequestBudget
+    ) async throws {
+        let data = try await http.fetch(
+            source.request("index.json"), snapshot: snapshot, budget: budget,
+            limit: 1 << 20
+        ).data
+        guard RulePublication.digest(data) == receipt.indexDigest else { throw NetworkFailure(.ruleMismatch) }
+    }
+
+    private func decode(_ data: Data, item: CatalogRule) throws -> SourceRule {
+        let rule = try SourceRule(JSONValue(data: data))
+        guard rule.id == item.id, rule.version == item.version else { throw NetworkFailure(.ruleMismatch) }
+        return rule
+    }
+}

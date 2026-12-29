@@ -102,6 +102,9 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
 struct HTTPPayload: Sendable {
     let data: Data
     var cacheControl: String?
+    var age: String?
+    var expires: String?
+    var serverDate: String?
 }
 
 public final class HTTPClient: Sendable {
@@ -278,7 +281,10 @@ public final class HTTPClient: Sendable {
                 }
                 return HTTPPayload(
                     data: data,
-                    cacheControl: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Cache-Control"))
+                    cacheControl: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Cache-Control"),
+                    age: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Age"),
+                    expires: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Expires"),
+                    serverDate: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"))
             } catch { stream.task.cancel(); throw error }
         }
         let (data, response) = try await current.session.data(for: request)

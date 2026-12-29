@@ -258,6 +258,12 @@ public struct CatalogRule: Identifiable, Codable, Hashable, Sendable {
     public let version: String
     public let lastUpdate: Int?
     public let antiCrawlerEnabled: Bool?
+    var receipt: RuleReceipt? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case name, version, lastUpdate, antiCrawlerEnabled
+    }
+
     public func newer(than local: String) -> Bool {
         version.compare(local, options: .numeric) == .orderedDescending
     }
@@ -274,7 +280,11 @@ public struct CatalogRule: Identifiable, Codable, Hashable, Sendable {
 }
 
 public struct RuleCatalogIndex: Sendable {
-    public let rules: [CatalogRule]
+    public internal(set) var rules: [CatalogRule]
+    public internal(set) var source: String?
+    public internal(set) var fetchedAt: Date?
+    public internal(set) var cached = false
+    public internal(set) var refreshFailure: NetworkFailure?
     public let invalidCount: Int
 
     /// Drop only malformed records and ambiguous names. The rest of the catalog remains usable.
@@ -303,35 +313,6 @@ public struct RuleCatalogIndex: Sendable {
         }
         rules = valid.filter { !conflicts.contains($0.id) }
         invalidCount = conflicts.reduce(invalid) { $0 + (counts[$1] ?? 0) }
-    }
-}
-
-public struct RuleRepository: Sendable {
-    public static let official = "https://raw.githubusercontent.com/Predidit/KazumiRules/main/"
-    public let base: URL
-    public init(_ address: String = Self.official) throws {
-        let url = try WebAddress.checked(address.nonEmpty ?? Self.official)
-        guard url.query == nil, url.fragment == nil else { throw MediaError.badAddress }
-        self.base = url
-    }
-    private func fetch(_ name: String) async throws -> Data {
-        var request = URLRequest(url: base.appendingPathComponent(name))
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        return try await HTTPClient.shared.data(for: request, limit: 1 << 20, bounded: true)
-    }
-    public func index() async throws -> [CatalogRule] {
-        try await catalog().rules
-    }
-    public func catalog() async throws -> RuleCatalogIndex {
-        try await RuleCatalogIndex(data: fetch("index.json"))
-    }
-    public func download(_ item: CatalogRule) async throws -> SourceRule {
-        guard item.validEntry else { throw MediaError.badAddress }
-        let rule = try SourceRule(JSONValue(data: await fetch(item.name + ".json")))
-        guard rule.id == item.id && rule.version == item.version else {
-            throw MediaError.message("规则名称或版本与索引不符，请刷新仓库后重试。")
-        }
-        return rule
     }
 }
 

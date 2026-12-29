@@ -22,18 +22,25 @@ public struct NetworkFailure: LocalizedError, Sendable, Equatable {
         self.proxy = proxy
     }
 
+    static func httpDate(_ value: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss z"
+        return formatter.date(from: value)
+    }
+
     static func http(_ code: Int, retryAfter: String? = nil, now: Date = Date()) -> Self {
         switch code {
         case 401, 403: return Self(.auth, status: code)
         case 407: return Self(.policy, status: code, proxy: true)
         case 429:
             let delay = retryAfter.flatMap { value -> Duration? in
-                if let seconds = Int(value.trimmed), seconds >= 0 { return .seconds(seconds) }
-                let formatter = DateFormatter()
-                formatter.locale = Locale(identifier: "en_US_POSIX")
-                formatter.timeZone = TimeZone(secondsFromGMT: 0)
-                formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss z"
-                guard let date = formatter.date(from: value) else { return nil }
+                // Never add an untrusted Int.max to a monotonic clock.
+                if value.trimmed.utf8.allSatisfy({ (48...57).contains($0) }), !value.trimmed.isEmpty {
+                    return .seconds(min(Int(value.trimmed) ?? Int.max, 253_402_300_800))
+                }
+                guard let date = Self.httpDate(value) else { return nil }
                 return .seconds(max(0, date.timeIntervalSince(now)))
             }
             return Self(.rateLimit, status: code, retryAfter: delay ?? .seconds(60))
@@ -77,7 +84,7 @@ public struct NetworkFailure: LocalizedError, Sendable, Equatable {
         return kind == .dns || kind == .connect
     }
     var connectionFailure: Bool { status == nil && (kind == .dns || kind == .connect) }
-    var permitsAlternate: Bool {
+    public var permitsAlternate: Bool {
         transient || kind == .ruleMismatch || (kind == .invalidData && (status == nil || status == 404))
     }
 
