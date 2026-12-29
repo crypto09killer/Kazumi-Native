@@ -835,16 +835,29 @@ final class KazumiUITests: XCTestCase {
         capture("RuleEpisodes")
         matched.tap()
         let play = app.buttons["playPause"].firstMatch
-        tap(play, "暂停第一集", timeout: 16)
+        let elapsed = app.staticTexts["elapsedTime"].firstMatch
+        // The player becomes accessible before the full-screen transition finishes.
+        let startDeadline = ContinuousClock.now + .seconds(16)
+        var firstPosition = 0
+        while ContinuousClock.now < startDeadline {
+            if elapsed.exists, let value = elapsed.value as? String {
+                firstPosition = playbackSeconds(value) ?? 0
+                if firstPosition > 0 { break }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertGreaterThan(firstPosition, 0, "第一集应在 16 秒内开始播放")
+        app.pauseAutoplayingVideo(timeout: 16)
         XCTAssertEqual(play.label, "播放")
+        XCTAssertGreaterThan(try app.elapsedPlaybackSeconds(), 0, "换线前第一集应已实际起播")
         let slider = app.sliders["timeline"].firstMatch
+        XCTAssertTrue(slider.wait(for: \.isEnabled, toEqual: true, timeout: 8))
         slider.adjust(toNormalizedSliderPosition: 0.50)
         let options = app.buttons["playerOptions"].firstMatch
         tap(options, "选项")
         tap(app.buttons["switchRoad"].firstMatch, "更换线路")
         tap(app.buttons["线路 2"].firstMatch, "第二条线路")
         XCTAssertTrue(slider.waitForExistence(timeout: 14))
-        let elapsed = app.staticTexts["elapsedTime"].firstMatch
         let deadline = Date().addingTimeInterval(12)
         while Date() < deadline, elapsed.exists,
             ((elapsed.value as? String).flatMap(playbackSeconds) ?? 0) < 12
