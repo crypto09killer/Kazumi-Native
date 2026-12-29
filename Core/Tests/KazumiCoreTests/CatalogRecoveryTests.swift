@@ -34,6 +34,37 @@ private actor CatalogServer {
 }
 
 @Suite struct CatalogRecoveryTests {
+    @Test func aSlowSingleOriginCanCompleteWithinTheFullResourceBudget() async throws {
+        let clock = NetworkTestClock()
+        let server = CatalogServer(
+            [.success(#"{"id":42,"name":"独立条目"}"#)], clock: clock, advance: [.milliseconds(7700)])
+        let api = server.api(clock: clock)
+        #expect(try await api.detail(42).id == 42)
+        #expect(await server.calls.map(\.timeoutInterval) == [8])
+        #expect(api.operation?.budget.remaining == .milliseconds(300))
+    }
+
+    @Test func fastTransportFailureRetriesOnceWithinTheOriginalDeadline() async throws {
+        let clock = NetworkTestClock()
+        let server = CatalogServer(
+            [.failure(.http(503)), .success(#"{"id":42,"name":"独立条目"}"#)],
+            clock: clock, advance: [.milliseconds(700), .milliseconds(6100)])
+        var timer = clock.clock
+        timer.sleep = { deadline in
+            if deadline == clock.now + .milliseconds(300) {
+                clock.advance(.milliseconds(300))
+            } else {
+                try await clock.clock.sleep(deadline)
+            }
+        }
+        let routing = CatalogRouting()
+        let client = HTTPClient(routing: routing, clock: timer, transport: { try await server.send($0, $1) })
+        let op = CatalogOperation(routing: routing, budget: .init(.seconds(8), clock: timer))
+        #expect(try await Bangumi(http: client, operation: op).detail(42).id == 42)
+        #expect(await server.calls.map(\.timeoutInterval) == [8, 7])
+        #expect(op.budget.remaining == .milliseconds(900))
+    }
+
     @Test func serialDetailRequestsGetIndependentDeadlinesWithoutCrossingEpochs() async throws {
         let clock = NetworkTestClock()
         let server = CatalogServer(
@@ -132,6 +163,41 @@ private actor CatalogServer {
         await #expect(throws: CancellationError.self) { try await api.detail(1) }
         #expect(await server.calls.isEmpty)
     }
+
+    @Test func publicReadsNeverBorrowAccountOrSiteCookies() async throws {
+        let server = CatalogServer([])
+        for account in [true, false] {
+            let client = HTTPClient(
+                temporaryCookies: !account, privateSession: account, routing: CatalogRouting(),
+                transport: { try await server.send($0, $1) })
+            let api = Bangumi(http: client)
+            await #expect(throws: NetworkFailure(.policy)) { try await api.calendar() }
+        }
+        #expect(await server.calls.isEmpty)
+    }
+
+    #if os(macOS)
+    @Test func desktopPublicDirectoriesUseManagedCacheFreeReads() async throws {
+        let server = CatalogServer([
+            .success(#"{"data":[{"id":18,"name":"甲","date":"2026-01-04"}],"total":2}"#),
+            .success(#"{"data":[{"subject":{"id":20,"name":"乙"}}],"total":2}"#),
+            .success(#"{"data":[{"id":21,"name":"丙"}],"total":2}"#),
+        ])
+        let api = server.api()
+        let today = try #require(
+            Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 1, day: 10)))
+        for (cursor, expected): (MacCatalogCursor, Int) in [
+            (.latest(year: 2026, month: 1, offset: 0), 18), (.popular(0), 20), (.ranking(0), 21),
+        ] {
+            let page = try await api.catalogPage(from: cursor, at: today)
+            #expect(page.shows.map(\.id) == [expected])
+            #expect(page.next != cursor)
+        }
+        let calls = await server.calls
+        #expect(calls.map { $0.url?.host } == ["api.bgm.tv", "next.bgm.tv", "api.bgm.tv"])
+        #expect(calls.allSatisfy { $0.cachePolicy == .reloadIgnoringLocalCacheData })
+    }
+    #endif
 
     @Test func cacheDeadlinesAreBoundedByTheServer() throws {
         let now = Date(timeIntervalSince1970: 1_600_000_000)

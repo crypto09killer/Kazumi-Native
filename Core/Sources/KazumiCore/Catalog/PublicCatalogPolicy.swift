@@ -102,10 +102,11 @@ extension Bangumi {
             retry && request.httpMethod == "GET" && sources.count == 1 && category.allowsAlternates(for: request)
             && time >= .seconds(1)
         do {
-            let initial = canRetry ? overall.limited(to: overall.remaining * 2 / 3) : overall
+            // A retry against the same origin cannot outrun a slow response by
+            // cutting it short. Only a distinct fallback gets reserved time.
             return try await http.executor.run(
                 candidates, original: request, category: category, service: .catalog,
-                snapshot: op.snapshot, budget: initial, hedgeAfter: .milliseconds(800))
+                snapshot: op.snapshot, budget: overall, hedgeAfter: .milliseconds(800))
         } catch {
             try Task.checkCancellation()
             guard op.current else { throw CancellationError() }
