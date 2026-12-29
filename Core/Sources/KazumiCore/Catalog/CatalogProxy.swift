@@ -1,6 +1,5 @@
 import Foundation
 import Network
-import Synchronization
 
 /// An explicit endpoint for fetching public metadata, artwork, and provider HTTP responses.
 /// Kept independent from accounts, WebDAV, AVPlayer, and system-managed transfers.
@@ -68,12 +67,4 @@ public enum CatalogRoute: Equatable, Sendable {
         case .invalid: throw MediaError.message("代理设置无法读取。请在“网络与缓存”中重新保存或选择“跟随系统”。")
         }
     }
-}
-
-public final class CatalogRouting: Sendable {
-    public static let shared = CatalogRouting()
-    private let selection: Mutex<CatalogRoute>
-    public init(_ selection: CatalogRoute = .system) { self.selection = Mutex(selection) }
-    public var route: CatalogRoute { selection.withLock { $0 } }
-    public func select(_ route: CatalogRoute) { selection.withLock { $0 = route } }
 }
