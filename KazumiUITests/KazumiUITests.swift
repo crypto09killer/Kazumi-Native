@@ -251,7 +251,12 @@ final class KazumiUITests: XCTestCase {
         XCTAssertTrue(acceleration.isEnabled)
         tap(app.buttons["diagnostic-play.rectangle"].firstMatch, "查看播放阶段")
         XCTAssertTrue(app.staticTexts["暂无播放记录。请先打开一集视频。"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["previewNetworkReport"].firstMatch.isEnabled)
+        // In the shorter iPad sheet the empty-state row can push the report
+        // section outside the Form's materialized rows.
+        let preview = app.buttons["previewNetworkReport"].firstMatch
+        if !preview.exists { app.swipeUp() }
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertFalse(preview.isEnabled)
     }
 
     private func catalogWindow(_ key: String, _ args: [String] = []) -> XCUIApplication {
